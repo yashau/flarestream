@@ -8,6 +8,13 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useId } from "react";
+import {
+  ITEM_ROW,
+  ITEM_ROW_ACTIONS,
+  ITEM_ROW_FOOTER,
+  ITEM_ROW_SLOT,
+  ITEM_ROW_TITLE,
+} from "@/components/item-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -76,20 +83,59 @@ export function SourceItem({ source, onEdit, onDelete }: SourceItemProps) {
   const facts = sourceSummary(source);
 
   return (
-    <Item variant="outline" className="flex-wrap">
-      <ItemContent className="min-w-48">
-        <div className="flex items-start justify-between gap-3">
-          <ItemTitle id={`${id}-name`} className="min-w-0 break-words">
-            {source.name}
-          </ItemTitle>
-          <Switch
-            checked={source.enabled}
-            disabled={source.readOnly || toggle.isPending}
-            onCheckedChange={(enabled) => toggle.mutate({ id: source.id, enabled })}
-            aria-labelledby={`${id}-name`}
-            aria-describedby={source.readOnly ? `${id}-ro` : undefined}
-          />
-        </div>
+    <Item variant="outline" className={ITEM_ROW}>
+      <ItemTitle id={`${id}-name`} className={ITEM_ROW_TITLE}>
+        {source.name}
+      </ItemTitle>
+      <div className={ITEM_ROW_SLOT}>
+        <Switch
+          checked={source.enabled}
+          disabled={source.readOnly || toggle.isPending}
+          onCheckedChange={(enabled) => toggle.mutate({ id: source.id, enabled })}
+          aria-labelledby={`${id}-name`}
+          aria-describedby={source.readOnly ? `${id}-ro` : undefined}
+        />
+      </div>
+      <ItemActions className={ITEM_ROW_ACTIONS}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={test.isPending}
+          onClick={() => test.mutate(source.id)}
+        >
+          {test.isPending ? (
+            <Spinner data-icon="inline-start" />
+          ) : (
+            <FlaskConicalIcon data-icon="inline-start" aria-hidden />
+          )}
+          Test
+        </Button>
+        {/* read-only: same-size invisible stand-ins keep Test and the switch in the other
+            cards' columns */}
+        <Button
+          variant="outline"
+          size="sm"
+          className={source.readOnly ? "invisible" : undefined}
+          disabled={source.readOnly}
+          aria-hidden={source.readOnly || undefined}
+          onClick={() => onEdit(source)}
+        >
+          <PencilIcon data-icon="inline-start" aria-hidden />
+          Edit
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={source.readOnly ? "invisible" : "text-destructive"}
+          disabled={source.readOnly}
+          aria-hidden={source.readOnly || undefined}
+          onClick={() => onDelete(source)}
+        >
+          <Trash2Icon data-icon="inline-start" aria-hidden />
+          Delete
+        </Button>
+      </ItemActions>
+      <ItemContent className="basis-full">
         <div className="flex flex-wrap gap-1.5">
           <Badge variant="secondary">{info?.label ?? source.kind}</Badge>
           <Badge variant="outline">
@@ -109,40 +155,8 @@ export function SourceItem({ source, onEdit, onDelete }: SourceItemProps) {
           <ItemDescription id={`${id}-ro`}>Always available; it can't be changed.</ItemDescription>
         )}
       </ItemContent>
-      <ItemActions className="w-full flex-wrap lg:w-auto">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={test.isPending}
-          onClick={() => test.mutate(source.id)}
-        >
-          {test.isPending ? (
-            <Spinner data-icon="inline-start" />
-          ) : (
-            <FlaskConicalIcon data-icon="inline-start" aria-hidden />
-          )}
-          Test
-        </Button>
-        {!source.readOnly && (
-          <>
-            <Button variant="outline" size="sm" onClick={() => onEdit(source)}>
-              <PencilIcon data-icon="inline-start" aria-hidden />
-              Edit
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-destructive"
-              onClick={() => onDelete(source)}
-            >
-              <Trash2Icon data-icon="inline-start" aria-hidden />
-              Delete
-            </Button>
-          </>
-        )}
-      </ItemActions>
       {lastTest && (
-        <ItemFooter>
+        <ItemFooter className={ITEM_ROW_FOOTER}>
           <TestResult result={lastTest} />
         </ItemFooter>
       )}
