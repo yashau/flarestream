@@ -47,6 +47,84 @@ describe("groupLibrary", () => {
   });
 });
 
+describe("groupLibrary on real library names", () => {
+  const key = (items: LibraryItem[]) =>
+    groupLibrary(items, parseRelease).map((g) => [g.type, g.key, g.entries.length]);
+
+  it("leaves out torrents with no video file (an ISO, a game); unknown file lists stay", () => {
+    expect(
+      key([
+        { ...item(1, "proxmox-ve 9 2-1"), videos: 0 },
+        {
+          ...item(2, "Assassins Creed Black Flag Resynced Deluxe Edition-InsaneRamZes"),
+          videos: 0,
+        },
+        { ...item(3, "Obscure.Film.1971.1080p"), videos: 1 },
+        item(4, "Other.Film.1980.720p"),
+      ]),
+    ).toEqual([
+      ["movie", "obscure-film.1971", 1],
+      ["movie", "other-film.1980", 1],
+    ]);
+  });
+
+  it("reads a hash-named torrent by its largest video file, and hides it without one", () => {
+    const hashName = "efbc295473ed9db9d1114e9045507da49a8d1e3a";
+    expect(
+      key([
+        { ...item(1, hashName), videos: 1, largestVideo: "Some.Film.2020.1080p.WEB-DL.mkv" },
+        { ...item(2, hashName), largestVideo: null },
+      ]),
+    ).toEqual([["movie", "some-film.2020", 1]]);
+  });
+
+  it("files the Russian Rings of Power pack as a series under its English title", () => {
+    expect(
+      key([
+        item(
+          1,
+          "Властелин колец Кольца власти The Lord of the Rings The Rings of Power Сезон 1 Серии 1-8 из 8",
+        ),
+        item(2, "The.Lord.of.the.Rings.The.Rings.of.Power.S02.2160p.AMZN.WEB-DL"),
+      ]),
+    ).toEqual([["series", "the-lord-of-the-rings-the-rings-of-power", 2]]);
+  });
+
+  it("files Chinese seasons (第四季 / 第三季) as one series", () => {
+    const groups = groupLibrary(
+      [item(1, "侠探杰克 第四季"), item(2, "侠探杰克 第三季")],
+      parseRelease,
+    );
+    expect(groups.map((g) => [g.type, g.title, g.entries.length])).toEqual([
+      ["series", "侠探杰克", 2],
+    ]);
+    expect(groups[0]?.key).toMatch(/^u-[0-9a-f]{8}$/);
+  });
+
+  it("files a year-named folder of episodes as the series ('Neagley 2026')", () => {
+    expect(
+      key([
+        { ...item(1, "Neagley 2026"), videos: 8, episodic: true },
+        item(2, "Neagley S01 1080p"),
+      ]),
+    ).toEqual([["series", "neagley", 2]]);
+  });
+
+  it("joins 'The Odyssey 2160pHD' with 'The Odyssey 2026'", () => {
+    expect(key([item(1, "The Odyssey 2160pHD"), item(2, "The Odyssey 2026")])).toEqual([
+      ["movie", "the-odyssey.2026", 2],
+    ]);
+    // two films of one title stay apart
+    expect(
+      key([item(1, "Dune 1984 1080p"), item(2, "Dune 2021 2160p"), item(3, "Dune 720p")]),
+    ).toEqual([
+      ["movie", "dune.1984", 1],
+      ["movie", "dune.2021", 1],
+      ["movie", "dune", 1],
+    ]);
+  });
+});
+
 describe("matchesQuery", () => {
   it("matches every word as a word prefix, ignoring case and punctuation", () => {
     expect(matchesQuery("Sousou no Frieren", "frier")).toBe(true);
@@ -54,5 +132,6 @@ describe("matchesQuery", () => {
     expect(matchesQuery("Sousou no Frieren", "ieren")).toBe(false);
     expect(matchesQuery("The Matrix", "matrix reloaded")).toBe(false);
     expect(matchesQuery("Anything", "  ")).toBe(true);
+    expect(matchesQuery("侠探杰克", "侠探杰克")).toBe(true);
   });
 });

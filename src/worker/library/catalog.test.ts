@@ -169,6 +169,88 @@ describe("catalogPage", () => {
   });
 });
 
+describe("catalogPage: one item per title", () => {
+  const RINGS_ID = "tt7631058";
+  const lib: LibraryItem[] = [
+    {
+      hash: h(1),
+      name: "Властелин колец Кольца власти The Lord of the Rings The Rings of Power Сезон 1 Серии 1-8 из 8",
+      size: 1,
+      added: day(2),
+    },
+    { hash: h(2), name: "Rings.of.Power.S02.1080p", size: 1, added: day(1) },
+  ];
+
+  it("gives an unmapped group the id of a mapped group with the same title", async () => {
+    const m = memoryStore();
+    const looked: string[] = [];
+    const page = await catalogPage(
+      lib,
+      "series",
+      { search: null, skip: 0 },
+      {
+        ...deps(m.store, looked),
+        match: async (g) => {
+          looked.push(g.title);
+          // TMDB finds the short name only; the long one is a miss
+          return g.title === "Rings of Power"
+            ? {
+                tmdbId: 84773,
+                imdbId: RINGS_ID,
+                name: "The Lord of the Rings: The Rings of Power",
+                year: 2022,
+                poster: "https://img/r.jpg",
+              }
+            : null;
+        },
+      },
+    );
+    expect(page.metas.map((x) => [x.id, x.description])).toEqual([
+      [RINGS_ID, "In your debrid library (2 torrents)"],
+    ]);
+    // the adopted mapping is remembered: no lookups next time
+    const again = await catalogPage(lib, "series", { search: null, skip: 0 }, deps(m.store));
+    expect([again.lookups, again.metas.map((x) => x.id)]).toEqual([0, [RINGS_ID]]);
+  });
+
+  it("never joins two films of one title from different years", async () => {
+    const films: LibraryItem[] = [
+      { hash: h(1), name: "Dune.1984.1080p", size: 1, added: day(1) },
+      { hash: h(2), name: "Dune.2021.2160p", size: 1, added: day(2) },
+    ];
+    const page = await catalogPage(
+      films,
+      "movie",
+      { search: null, skip: 0 },
+      {
+        ...deps(memoryStore().store),
+        match: async (g) =>
+          g.year === 2021
+            ? { tmdbId: 438631, imdbId: "tt1160419", name: "Dune", year: 2021, poster: null }
+            : null,
+      },
+    );
+    expect(page.metas.map((x) => x.id)).toEqual(["tt1160419", "fslib:dune.1984"]);
+  });
+
+  it("shows the placeholder poster where TMDB/Kitsu has none", async () => {
+    const page = await catalogPage(
+      LIB,
+      "movie",
+      { search: null, skip: 0 },
+      {
+        ...deps(memoryStore().store),
+        placeholderPoster: "https://stream.example.com/library-poster.png",
+      },
+    );
+    expect(page.metas.map((x) => x.poster)).toEqual([
+      "https://stream.example.com/library-poster.png",
+      "https://img/m.jpg",
+      "https://stream.example.com/library-poster.png",
+    ]);
+  });
+});
+
 describe("parseExtra", () => {
   it("reads search and skip, ignoring junk", () => {
     expect(parseExtra("search=the%20matrix&skip=100")).toEqual({ search: "the matrix", skip: 100 });
