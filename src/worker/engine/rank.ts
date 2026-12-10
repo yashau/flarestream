@@ -5,6 +5,7 @@ import type { Candidate, MediaMeta, RankHints } from "../core/types.ts";
 import type { AudioTag, FilterProfile, SortKey } from "@shared/filters.ts";
 import { RESOLUTIONS, SOURCES } from "@shared/filters.ts";
 import { groupScore, hasPreferences, regexScore } from "./name-rules.ts";
+import { channelCount, channelLayout, withPreference } from "./preferences.ts";
 import { originalLanguageScorer, releaseLanguages } from "./release-languages.ts";
 
 /**
@@ -69,8 +70,7 @@ function codecScore(c: Candidate): number {
 
 function audioScore(c: Candidate): number {
   const best = Math.max(0, ...c.parsed.audio.map((a) => AUDIO_SCORE[a]));
-  const ch = c.parsed.channels ? Number.parseFloat(c.parsed.channels) : 0;
-  return best * 10 + (Number.isFinite(ch) ? ch : 0);
+  return best * 10 + channelCount(c.parsed.channels);
 }
 
 /** Number of episodes a pack holds, from TMDB counts when known. */
@@ -167,10 +167,21 @@ export function scorers(
   return {
     cached: cachedScore,
     resolution: (c) => RESOLUTIONS.length - RESOLUTIONS.indexOf(c.parsed.resolution),
-    source: (c) => SOURCES.length - SOURCES.indexOf(c.parsed.source),
-    visual: (c) => visualScore(c, profile),
-    codec: codecScore,
-    audio: audioScore,
+    source: (c) =>
+      withPreference(
+        profile.preferSources,
+        [c.parsed.source],
+        SOURCES.length - SOURCES.indexOf(c.parsed.source),
+      ),
+    visual: (c) => withPreference(profile.preferVisual, c.parsed.visual, visualScore(c, profile)),
+    codec: (c) => withPreference(profile.preferCodecs, [c.parsed.codec], codecScore(c)),
+    audio: (c) => withPreference(profile.preferAudio, c.parsed.audio, audioScore(c)),
+    channels: (c) =>
+      withPreference(
+        profile.preferChannels,
+        [channelLayout(c.parsed.channels)],
+        channelCount(c.parsed.channels),
+      ),
     size: (c) => playableSize(c, meta, isMovie, true) ?? -1,
     seeders: (c) => c.result.seeders ?? -1,
     language: (c) => languageScore(rankingLanguages(c, meta), profile.preferredLanguages),

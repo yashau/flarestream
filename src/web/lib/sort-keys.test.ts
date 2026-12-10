@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  addItem,
   addSortKey,
+  availableItems,
   availableSortKeys,
   dropSlot,
   moveItem,
+  removeItem,
   removeSortKey,
   slotDelta,
 } from "./sort-keys.ts";
@@ -41,11 +44,20 @@ describe("removeSortKey / addSortKey", () => {
   });
 });
 
+describe("generic list helpers (prefer lists)", () => {
+  it("lets a prefer list become empty, unlike the sort order", () => {
+    expect(removeItem(["webdl"], "webdl")).toEqual([]);
+    expect(removeItem(["webdl"], "webdl", 1)).toEqual(["webdl"]);
+    expect(addItem(["a"], "b")).toEqual(["a", "b"]);
+    expect(availableItems(["a", "b", "c"], ["c", "a"])).toEqual(["b"]);
+  });
+});
+
 describe("availableSortKeys", () => {
   it("lists unused keys in canonical order", () => {
     expect(
       availableSortKeys(["size", "cached", "resolution", "source", "visual", "codec", "audio"]),
-    ).toEqual(["seeders", "language", "group", "regex", "bitrate"]);
+    ).toEqual(["seeders", "language", "group", "regex", "bitrate", "channels"]);
   });
 });
 

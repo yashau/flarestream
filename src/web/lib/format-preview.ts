@@ -48,6 +48,7 @@ export const DROP_REASON_LABEL: Record<DropReason, string> = {
   codec: "Excluded codec",
   visual: "Excluded video tag",
   audio: "Excluded audio",
+  channels: "Excluded audio channels",
   hdr: "HDR / Dolby Vision rule",
   uncached: "Cached only",
   "season-pack": "Season packs excluded",
