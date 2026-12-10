@@ -71,8 +71,49 @@ export function seedOwnAddon(h: ReturnType<typeof harness>) {
   return seedAddon(h.repo, { id: crypto.randomUUID() });
 }
 
+/**
+ * crypto.subtle calls still running (key decryption, cache-key digests, torrent info hashes):
+ * real work on Node's thread pool, not fake timers. Under load it takes real milliseconds, and
+ * a clock moved meanwhile would charge them to the search as seconds of fake time.
+ */
+const realWork = new Set<Promise<unknown>>();
+const SUBTLE_CALLS = ["decrypt", "digest", "encrypt", "importKey", "sign", "verify"] as const;
+let tracking = false;
+
+/** counts every crypto.subtle call into `realWork` (a pass-through, installed once) */
+function trackRealWork() {
+  if (tracking) return;
+  tracking = true;
+  const subtle = crypto.subtle as unknown as Record<
+    string,
+    ((...args: unknown[]) => Promise<unknown>) | undefined
+  >;
+  for (const name of SUBTLE_CALLS) {
+    const original = subtle[name]?.bind(crypto.subtle);
+    if (!original) continue;
+    subtle[name] = (...args: unknown[]) => {
+      const work = original(...args);
+      realWork.add(work);
+      const done = () => realWork.delete(work);
+      work.then(done, done);
+      return work;
+    };
+  }
+}
+
+/** moves fake time by `ms` once no real work is running: real work takes no fake time */
+async function step(ms: number) {
+  while (realWork.size > 0) {
+    await Promise.allSettled(realWork);
+    // what follows it runs before the clock moves (and may start more real work)
+    await vi.advanceTimersByTimeAsync(0);
+  }
+  await vi.advanceTimersByTimeAsync(ms);
+}
+
 /** a harness (clock: Date.now, so fake timers move it) with slow meta, sources and check */
 export function slowHarness(s: Slowness) {
+  trackRealWork();
   const h = harness({ clock: () => Date.now() });
   s.sources.forEach((src, i) => {
     if (src.id !== INDEXER_SOURCE_ID) {
@@ -111,7 +152,8 @@ export function slowHarness(s: Slowness) {
 }
 
 /**
- * GETs `path` on the app, moving fake time in 10 ms steps until the response is out.
+ * GETs `path` on the app, moving fake time in 10 ms steps until the response is out (never
+ * while crypto.subtle work runs: see `step`).
  * `ms`: how long the answer took; `background()` lets the work left after it finish.
  */
 export async function timedGet(
@@ -128,14 +170,15 @@ export async function timedGet(
     doneAt = Date.now();
     return res;
   });
-  while (doneAt === null && Date.now() - start < 60_000) await vi.advanceTimersByTimeAsync(10);
+  while (doneAt === null && Date.now() - start < 60_000) await step(10);
   const res = await pending;
   return {
     res,
     ms: (doneAt ?? Date.now()) - start,
     /** runs the clock on until the search left running (waitUntil) is done */
     background: async () => {
-      await vi.advanceTimersByTimeAsync(30_000);
+      const from = Date.now();
+      while (Date.now() - from < 30_000) await step(100);
       await exec.flush();
     },
   };
