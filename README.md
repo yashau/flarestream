@@ -319,6 +319,17 @@ Cloudflare. After adding an account, its **Test** button checks the key from you
 Each addon has its own overview (installs, plays), filters, a preview of the streams it would
 return, and settings (rename, disable, change account, replace the install link).
 
+### Debrid library catalog
+
+Every addon also has a **Debrid library** catalog (movies and series, with search) of what
+its debrid account has finished downloading, newest first. Torrents of the same title are one
+item. Titles found on TMDB (anime: also through Kitsu and the anime id mapping) open the
+normal title page and the addon's normal streams; the rest open a FlareStream page whose
+videos are the torrent's files. Lookups are remembered per torrent for 30 days (misses are
+retried after 7) and each catalog page spends at most 40 lookup requests, so a large library
+is mapped over a few views. The filters' **Show debrid library catalog** switch (on by
+default) empties the catalog; the manifest stays the same, so nobody has to reinstall.
+
 ## Development
 
 See `AGENTS.md`. In short:

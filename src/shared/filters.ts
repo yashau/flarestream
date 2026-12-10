@@ -255,6 +255,11 @@ export const filterProfileSchema = z.object({
    * person's debrid library still show. Unknown dates never hide anything.
    */
   hideUnreleased: z.boolean().optional(),
+  /**
+   * Show the debrid account's finished downloads as the "Debrid library" catalog in
+   * Stremio/Nuvio. Absent = on. Off empties the catalog; the manifest never changes.
+   */
+  libraryCatalog: z.boolean().optional(),
 });
 export type FilterProfile = z.infer<typeof filterProfileSchema>;
 

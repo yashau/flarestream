@@ -1,0 +1,179 @@
+import { describe, expect, it } from "vite-plus/test";
+import { parseRelease } from "../engine/title.ts";
+import type { TitleMatch } from "../meta/tmdb-search.ts";
+import type { LibraryItem } from "../sources/debrid-library.ts";
+import { catalogPage, CATALOG_PAGE_SIZE, parseExtra, type CatalogDeps } from "./catalog.ts";
+import type { LibraryGroup } from "./groups.ts";
+import { budgetFetch, type MappingTable } from "./mapping.ts";
+
+const h = (n: number) => n.toString(16).padStart(40, "0");
+const NOW = Date.parse("2026-12-10T12:00:00Z");
+const day = (d: number) => new Date(Date.UTC(2026, 0, d)).toISOString();
+
+function memoryStore() {
+  let table: MappingTable = {};
+  let saves = 0;
+  return {
+    store: {
+      load: async () => structuredClone(table),
+      save: async (t: MappingTable) => {
+        saves++;
+        table = structuredClone(t);
+      },
+    },
+    saves: () => saves,
+  };
+}
+
+const KNOWN: Record<string, TitleMatch> = {
+  "The Matrix": {
+    tmdbId: 603,
+    imdbId: "tt0133093",
+    name: "The Matrix",
+    year: 1999,
+    poster: "https://img/m.jpg",
+  },
+  Matrix: {
+    tmdbId: 603,
+    imdbId: "tt0133093",
+    name: "The Matrix",
+    year: 1999,
+    poster: "https://img/m.jpg",
+  },
+  "Tmdb Only": { tmdbId: 5, imdbId: null, name: "TMDB Only!", year: 2005, poster: null },
+};
+
+function deps(store: CatalogDeps["store"], looked: string[] = []): CatalogDeps {
+  return {
+    parse: parseRelease,
+    store,
+    budget: budgetFetch(fetch, 1000),
+    now: NOW,
+    match: async (g: LibraryGroup) => {
+      looked.push(g.title);
+      return KNOWN[g.title] ?? null;
+    },
+  };
+}
+
+const LIB: LibraryItem[] = [
+  { hash: h(1), name: "The.Matrix.1999.2160p.UHD.BluRay", size: 1, added: day(1) },
+  { hash: h(2), name: "Obscure.Film.1971.1080p", size: 1, added: day(5) },
+  { hash: h(3), name: "Matrix.1999.1080p.WEB-DL", size: 1, added: day(3) },
+  { hash: h(4), name: "Tmdb.Only.2005.720p", size: 1, added: day(2) },
+  { hash: h(5), name: "Some.Show.S01E01.1080p", size: 1, added: day(9) },
+];
+
+describe("catalogPage", () => {
+  it("maps titles to IMDb ids, merges torrents of one title, newest first; the rest get fslib ids", async () => {
+    const m = memoryStore();
+    const page = await catalogPage(LIB, "movie", { search: null, skip: 0 }, deps(m.store));
+    expect(page.metas).toEqual([
+      {
+        id: "fslib:obscure-film.1971",
+        type: "movie",
+        name: "Obscure Film",
+        posterShape: "poster",
+        releaseInfo: "1971",
+        description: "In your debrid library (1 torrent)",
+      },
+      {
+        id: "tt0133093",
+        type: "movie",
+        name: "The Matrix",
+        poster: "https://img/m.jpg",
+        posterShape: "poster",
+        releaseInfo: "1999",
+        description: "In your debrid library (2 torrents)",
+      },
+      {
+        id: "fslib:tmdb-only.2005",
+        type: "movie",
+        name: "TMDB Only!",
+        posterShape: "poster",
+        releaseInfo: "2005",
+        description: "In your debrid library (1 torrent)",
+      },
+    ]);
+    expect(page.lookups).toBe(4);
+    expect(m.saves()).toBe(1);
+  });
+
+  it("serves a repeat page from the mapping table without lookups or writes", async () => {
+    const m = memoryStore();
+    const first = await catalogPage(LIB, "movie", { search: null, skip: 0 }, deps(m.store));
+    const looked: string[] = [];
+    const again = await catalogPage(LIB, "movie", { search: null, skip: 0 }, deps(m.store, looked));
+    expect(again.metas).toEqual(first.metas);
+    expect([again.lookups, looked.length, m.saves()]).toEqual([0, 0, 1]);
+  });
+
+  it("lists series in the series catalog only", async () => {
+    const page = await catalogPage(
+      LIB,
+      "series",
+      { search: null, skip: 0 },
+      deps(memoryStore().store),
+    );
+    expect(page.metas.map((x) => x.id)).toEqual(["fslib:some-show"]);
+  });
+
+  it("searches parsed and mapped titles", async () => {
+    const m = memoryStore();
+    await catalogPage(LIB, "movie", { search: null, skip: 0 }, deps(m.store));
+    const byMapped = await catalogPage(
+      LIB,
+      "movie",
+      { search: "tmdb only", skip: 0 },
+      deps(m.store),
+    );
+    expect(byMapped.metas.map((x) => x.id)).toEqual(["fslib:tmdb-only.2005"]);
+    const looked: string[] = [];
+    const obscure = await catalogPage(
+      LIB,
+      "movie",
+      { search: "obscure", skip: 0 },
+      deps(memoryStore().store, looked),
+    );
+    expect(obscure.metas.map((x) => x.id)).toEqual(["fslib:obscure-film.1971"]);
+    // only the matching group was looked up
+    expect(looked).toEqual(["Obscure Film"]);
+  });
+
+  it("pages with skip and only looks up the requested page", async () => {
+    const many: LibraryItem[] = Array.from({ length: 150 }, (_, i) => ({
+      hash: h(100 + i),
+      name: `Film${i}.${1950 + (i % 50)}.1080p`,
+      size: 1,
+      added: new Date(NOW - i * 60_000).toISOString(),
+    }));
+    const looked: string[] = [];
+    const first = await catalogPage(
+      many,
+      "movie",
+      { search: null, skip: 0 },
+      deps(memoryStore().store, looked),
+    );
+    expect(first.metas).toHaveLength(CATALOG_PAGE_SIZE);
+    expect(first.metas[0]?.name).toBe("Film0");
+    expect(looked).toHaveLength(CATALOG_PAGE_SIZE);
+    const second = await catalogPage(
+      many,
+      "movie",
+      { search: null, skip: 100 },
+      deps(memoryStore().store),
+    );
+    expect(second.metas.map((x) => x.name)).toEqual(
+      Array.from({ length: 50 }, (_, i) => `Film${100 + i}`),
+    );
+  });
+});
+
+describe("parseExtra", () => {
+  it("reads search and skip, ignoring junk", () => {
+    expect(parseExtra("search=the%20matrix&skip=100")).toEqual({ search: "the matrix", skip: 100 });
+    expect(parseExtra("skip=-5")).toEqual({ search: null, skip: 0 });
+    expect(parseExtra("skip=abc&search=%20")).toEqual({ search: null, skip: 0 });
+    expect(parseExtra(undefined)).toEqual({ search: null, skip: 0 });
+  });
+});

@@ -87,6 +87,7 @@ export function summarizeFilters(f: FilterProfile): string[] {
   const rules = f.originalLanguageRules?.length ?? 0;
   if (rules > 0) parts.push(rules === 1 ? "1 language rule" : `${rules} language rules`);
 
+  if (f.libraryCatalog === false) parts.push("No library catalog");
   parts.push(`Top ${f.maxResults}`);
   if ((f.maxPerLanguage ?? 0) > 0) parts.push(`${f.maxPerLanguage} per language`);
   return parts;
