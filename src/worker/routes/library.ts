@@ -7,6 +7,7 @@
  * empties it.
  */
 import { createAnimeIdResolver } from "../anime/ids.ts";
+import { withAttribution } from "../browse/attribution.ts";
 import { rawCatalogExtra } from "../browse/extra.ts";
 import type { DebridFile, EngineApi, MediaType, ParsedRelease } from "../core/types.ts";
 import { accountKeyHash } from "../debrid/common.ts";
@@ -217,7 +218,7 @@ export async function metaResponse(
   if (!item) return null;
   c.header("Cache-Control", `private, max-age=${LIBRARY_CACHE_S}`);
   return c.json({
-    meta: libraryMeta(item.group, item.mapping, item.videos, placeholderPoster(c)),
+    meta: withAttribution(libraryMeta(item.group, item.mapping, item.videos, placeholderPoster(c))),
     cacheMaxAge: LIBRARY_CACHE_S,
   });
 }

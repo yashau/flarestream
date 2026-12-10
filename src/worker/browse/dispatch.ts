@@ -26,6 +26,7 @@ import {
 } from "@shared/browse.ts";
 import type { AddonRecord, Repo } from "../db/repo.ts";
 import { browseKeys, errorMessage, redact, type BrowseKeys } from "../lib/env.ts";
+import { withAttribution } from "./attribution.ts";
 import { FSLIB_PREFIX } from "../library/groups.ts";
 import { defer, originOf, type C, type ServerCtx } from "../routes/context.ts";
 import { catalogResponse, metaResponse, stripJson } from "../routes/library.ts";
@@ -192,7 +193,8 @@ export async function browseMeta(
       "Cache-Control",
       `private, max-age=${Math.min(out.ttlSeconds, 86_400)}, stale-while-revalidate=${STALE_REVALIDATE_S}`,
     );
-    return c.json({ meta: out.meta, cacheMaxAge: Math.min(out.ttlSeconds, 86_400) });
+    const meta = withAttribution(out.meta);
+    return c.json({ meta, cacheMaxAge: Math.min(out.ttlSeconds, 86_400) });
   } catch (err) {
     console.warn(redact(`browse meta ${type}/${id}: ${errorMessage(err)}`, c.env));
     return null;
