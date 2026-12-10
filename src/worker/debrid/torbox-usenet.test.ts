@@ -72,8 +72,15 @@ describe("TorBox Usenet: Pro detection", () => {
   });
 
   it("is off for other plans and when the account can't be read", async () => {
-    mockFetch(route({ [ME]: () => ok({ plan: 1 }) }));
-    expect(await createTorboxUsenet(KEY, { selectFile }).enabled()).toBe(false);
+    const kv = memoryKv();
+    for (const plan of [0, 1, 3]) {
+      kv.store.clear();
+      mockFetch(route({ [ME]: () => ok({ plan }) }));
+      const u = createTorboxUsenet(KEY, { selectFile, cache: kv });
+      expect(await u.enabled()).toBe(false);
+      // and from the remembered plan
+      expect(await u.enabled()).toBe(false);
+    }
     mockFetch(route({ [ME]: () => tbError("BAD_TOKEN", 401) }));
     expect(await createTorboxUsenet(KEY, { selectFile }).enabled()).toBe(false);
   });
