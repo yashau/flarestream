@@ -128,4 +128,10 @@ export class MemoryRepo implements Repo {
   async recentErrors(addonId: string, limit: number) {
     return this.#recent(addonId, "error", limit).map((e) => ({ at: e.at, detail: e.detail ?? "" }));
   }
+  async deleteEventsBefore(before: string) {
+    const kept = this.events.filter((e) => e.at >= before);
+    const deleted = this.events.length - kept.length;
+    this.events = kept;
+    return deleted;
+  }
 }

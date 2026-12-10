@@ -6,6 +6,7 @@ import type { ApiError } from "@shared/api.ts";
 import { accessAuth, createAccessVerifier } from "./auth/access.ts";
 import { D1Repo } from "./db/d1-repo.ts";
 import type { AppDeps, AppOptions } from "./deps.ts";
+import { defaultEdgeCache } from "./lib/edge-cache.ts";
 import { errorMessage, redact, type HonoEnv } from "./lib/env.ts";
 import { addonRoutes } from "./routes/admin-addons.ts";
 import { instanceRoutes } from "./routes/admin-instance.ts";
@@ -18,6 +19,7 @@ export function createApp(deps: AppDeps, opts: AppOptions = {}) {
     deps,
     repo: opts.repo ?? ((env) => new D1Repo(env.DB)),
     now: opts.now ?? (() => Date.now()),
+    edgeCache: opts.edgeCache ?? defaultEdgeCache,
   };
   const verifier = createAccessVerifier({
     ...(opts.jwksFetch ? { fetch: opts.jwksFetch } : {}),

@@ -6,12 +6,15 @@ import type { ApiError } from "@shared/api.ts";
 import type { z } from "zod";
 import type { Repo } from "../db/repo.ts";
 import type { AppDeps } from "../deps.ts";
+import type { EdgeCache } from "../lib/edge-cache.ts";
 import { errorMessage, redact, type AppEnv, type HonoEnv } from "../lib/env.ts";
 
 export interface ServerCtx {
   deps: AppDeps;
   repo(env: AppEnv): Repo;
   now(): number;
+  /** Cache API (caches.default) for short-lived markers; null when unavailable */
+  edgeCache(): EdgeCache | null;
 }
 
 export type C = Context<HonoEnv>;

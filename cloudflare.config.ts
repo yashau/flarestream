@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, triggers } from "cf/config";
 import * as entrypoint from "./src/worker/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
@@ -12,6 +12,8 @@ export default defineConfig({
       runWorkerFirst: ["/api/*", "/u/*"],
     },
     observability: { enabled: true },
+    // Daily at 03:17 UTC: delete usage events older than EVENT_RETENTION_DAYS (src/worker/scheduled.ts).
+    triggers: [triggers.scheduled({ schedule: "17 3 * * *" })],
     env: {
       DB: bindings.d1({ name: "flarestream" }),
       CACHE: bindings.kv(),
