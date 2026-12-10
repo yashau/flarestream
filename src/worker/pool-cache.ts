@@ -23,7 +23,7 @@
  * new results are merged into the previous ones, or the previous list is kept.
  */
 import type { FilterProfile } from "@shared/filters.ts";
-import { msLeft } from "./deadline.ts";
+import { msLeft, SERVE_MARGIN_MS } from "./deadline.ts";
 import { FRESH_WAIT_MS, type FreshnessBounds } from "./freshness.ts";
 import { sha256Hex } from "./lib/crypto.ts";
 import type { SearchRun } from "./search-run.ts";
@@ -238,9 +238,11 @@ function refresh(ctx: PoolCacheContext, previous: PoolCacheEntry | null): Refres
   return running;
 }
 
-/** ms this request may still wait (no deadline: unbounded) */
+/** ms this request may still wait for a pool (no deadline: unbounded) */
 function waitLeft(ctx: PoolCacheContext): number {
-  return ctx.deadlineAt === undefined ? Infinity : msLeft(ctx.deadlineAt, ctx.now);
+  return ctx.deadlineAt === undefined
+    ? Infinity
+    : msLeft(ctx.deadlineAt - SERVE_MARGIN_MS, ctx.now);
 }
 
 /** A miss: the stored pool, or by the deadline the early one (partial: the search goes on). */

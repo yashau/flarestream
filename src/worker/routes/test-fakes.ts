@@ -269,6 +269,8 @@ export function harness(
     edgeCache?: boolean;
     /** false: start without the default configured source (indexerSource) */
     indexer?: boolean;
+    /** the app's clock (default: a fixed T0 moved by setNow), e.g. Date.now under fake timers */
+    clock?: () => number;
   } = {},
 ) {
   const repo = new MemoryRepo();
@@ -281,11 +283,12 @@ export function harness(
     ...opts.deps,
   };
   let now = T0;
-  const edge = new MemoryEdgeCache(() => now);
+  const clock = opts.clock ?? (() => now);
+  const edge = new MemoryEdgeCache(clock);
   const build = () =>
     createApp(deps, {
       repo: () => repo,
-      now: () => now,
+      now: clock,
       edgeCache: () => (opts.edgeCache === false ? null : edge),
       diagnosticsFetch: opts.diagnosticsFetch,
       warmupWaitMs: opts.warmupWaitMs,

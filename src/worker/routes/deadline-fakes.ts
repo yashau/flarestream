@@ -1,0 +1,128 @@
+/**
+ * Slow fakes for the deadline tests (stream-deadline.test.ts, search-latency.test.ts): a
+ * harness on fake timers whose meta, sources and cache check take set times, and a request
+ * helper that moves the clock until the answer is out. Only imported by *.test.ts files.
+ */
+import { vi } from "vite-plus/test";
+import type { Availability, SourceResult } from "../core/types.ts";
+import type { SourceRecord } from "../db/source-store.ts";
+import {
+  harness,
+  INDEXER_SOURCE_ID,
+  makeExecCtx,
+  SAMPLE_META,
+  T0,
+  TEST_ORIGIN,
+} from "./test-fakes.ts";
+
+export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export interface SlowSource {
+  id: string;
+  ms: number;
+  results: SourceResult[];
+}
+
+export interface Slowness {
+  metaMs?: number;
+  /** the harness indexer first; more are added as configured sources */
+  sources: SlowSource[];
+  /** each cache-check request takes this long */
+  checkMs?: number;
+  /** which hashes are cached (default: all) */
+  cached?: (hash: string) => boolean;
+}
+
+export function sourceRecord(id: string, name: string, position: number): SourceRecord {
+  return {
+    id,
+    kind: "torznab",
+    name,
+    enabled: true,
+    position,
+    config: { url: `https://${id}.example.com/torznab` },
+    secretEnc: null,
+    keyHint: null,
+    createdAt: new Date(T0).toISOString(),
+    updatedAt: new Date(T0).toISOString(),
+  };
+}
+
+export function release(title: string, infoHash: string, over: Partial<SourceResult> = {}) {
+  const r: SourceResult = {
+    infoHash,
+    title,
+    sizeBytes: 2_000_000_000,
+    seeders: 10,
+    origin: "idx",
+    magnet: null,
+    downloadUrl: null,
+    ...over,
+  };
+  return r;
+}
+
+/** a harness (clock: Date.now, so fake timers move it) with slow meta, sources and check */
+export function slowHarness(s: Slowness) {
+  const h = harness({ clock: () => Date.now() });
+  s.sources.forEach((src, i) => {
+    if (src.id !== INDEXER_SOURCE_ID) {
+      h.repo.sourceStore.sources.set(src.id, sourceRecord(src.id, `Slow${i}`, i + 1));
+    }
+  });
+  h.integ.resolveMeta.mockImplementation(async () => {
+    await sleep(s.metaMs ?? 0);
+    return SAMPLE_META;
+  });
+  const original = h.integ.factories.createSource.bind(h.integ.factories);
+  h.integ.factories.createSource = (spec, ctx) => {
+    const src = s.sources.find((x) => x.id === spec.id);
+    if (!src) return original(spec, ctx);
+    return {
+      id: spec.id,
+      search: async () => {
+        await sleep(src.ms);
+        return src.results.map((r) => ({ ...r }));
+      },
+    };
+  };
+  const cached = s.cached ?? (() => true);
+  h.integ.availability.mockImplementation(async (hashes: string[]) => {
+    await sleep(s.checkMs ?? 0);
+    return new Map<string, Availability>(
+      hashes.map((hash) => [
+        hash,
+        cached(hash)
+          ? { cached: true, files: [{ id: "1", name: `${hash.slice(0, 4)}.mkv`, sizeBytes: 5 }] }
+          : { cached: false },
+      ]),
+    );
+  });
+  return h;
+}
+
+/**
+ * GETs `path` on the app, moving fake time in 10 ms steps until the response is out.
+ * `ms`: how long the answer took; `background()` lets the work left after it finish.
+ */
+export async function timedGet(h: ReturnType<typeof harness>, path: string) {
+  const exec = makeExecCtx();
+  const start = Date.now();
+  let doneAt: number | null = null;
+  const answer = h.app.request(`${TEST_ORIGIN}${path}`, {}, h.env, exec.ctx);
+  const pending = Promise.resolve(answer).then((res) => {
+    doneAt = Date.now();
+    return res;
+  });
+  while (doneAt === null && Date.now() - start < 60_000) await vi.advanceTimersByTimeAsync(10);
+  const res = await pending;
+  return {
+    res,
+    ms: (doneAt ?? Date.now()) - start,
+    /** runs the clock on until the search left running (waitUntil) is done */
+    background: async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+      await exec.flush();
+    },
+  };
+}
