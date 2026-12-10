@@ -263,3 +263,44 @@ describe("createMetaProvider wiring", () => {
     expect(calls.every((c) => c.url.hostname === "api.themoviedb.org")).toBe(true);
   });
 });
+
+describe("meta provider latency", () => {
+  const slow = <T>(ms: number, value: T) =>
+    vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      return value;
+    });
+
+  it("asks TMDB and TVDB at once when the request names the IMDb id", async () => {
+    vi.useFakeTimers();
+    try {
+      const tvdbLookup = slow(800, frag({ source: "tvdb", tvdbId: 81797, title: "One Piece" }));
+      const sources: MetaSources = {
+        tmdb: {
+          lookup: slow(800, frag({ source: "tmdb", imdbId: "tt0388629", title: "One Piece" })),
+        },
+        tvdb: { lookup: tvdbLookup },
+        imdb: [],
+      };
+      const start = Date.now();
+      let doneAt = 0;
+      const resolving = createMetaProviderFrom(sources)
+        .resolve(must(parseMediaRequest("series", "tt0388629:1:1000")))
+        .finally(() => {
+          doneAt = Date.now();
+        });
+      await vi.advanceTimersByTimeAsync(2_000);
+      const meta = await resolving;
+      // one lookup's time, not two
+      expect(doneAt - start).toBe(800);
+      expect(meta?.title).toBe("One Piece");
+      expect(meta?.tvdbId).toBe(81797);
+      expect(tvdbLookup).toHaveBeenCalledWith(expect.anything(), {
+        imdbId: "tt0388629",
+        tvdbId: null,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

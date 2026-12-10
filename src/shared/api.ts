@@ -346,6 +346,25 @@ export interface PreviewResult {
   warnings?: string[];
   /** with ?explain=1 (admins only): what became of every candidate */
   explain?: PreviewExplain;
+  /** with ?timings=1 or ?explain=1 (admins only): how long each stage of the search took */
+  timings?: PreviewTiming[];
+  /**
+   * with ?deadline=1 (admins only): the search ran under the stream route's deadline and this
+   * is what a player got; true when it was cut short (the rest finishes in the background)
+   */
+  partial?: boolean;
+}
+
+/** One stage of a preview search, in the order it started. */
+export interface PreviewTiming {
+  /** "meta", "sources:list", "source:torznab:Jackett", "early/check:1", "full/rank", ... */
+  stage: string;
+  /** when it started, ms after the search began */
+  atMs: number;
+  /** how long it took (null: still running when the answer went out) */
+  ms: number | null;
+  /** counts and sizes, e.g. "500 hashes, 212 cached, 3412 files, ~1.2 MB" */
+  detail: string | null;
 }
 
 /**

@@ -14,7 +14,9 @@ import { DEFAULT_FILTERS, type FilterProfile } from "@shared/filters.ts";
 import { EMPTY_SUMMARY, type AccountRecord, type AddonRecord, type Repo } from "../db/repo.ts";
 import { EncryptionKeyError, newId, newToken } from "../lib/crypto.ts";
 import type { HonoEnv } from "../lib/env.ts";
+import { STREAM_DEADLINE_MS } from "../deadline.ts";
 import { SearchExplain } from "../explain.ts";
+import { SearchTimings } from "../timings.ts";
 import { searchStreams } from "../pipeline.ts";
 import {
   capacityRefusal,
@@ -303,11 +305,17 @@ export function addonRoutes(sc: ServerCtx) {
     if (!req) return apiError(c, 400, "unsupported type or id");
     // what became of every candidate: a diagnostic, admins only (explain.ts)
     const explain = c.req.query("explain") === "1" ? new SearchExplain() : undefined;
-    if (explain && !isAdmin(c)) return apiError(c, 403, "explain is for admins only");
+    // per-stage timings (timings.ts) and the stream route's deadline (deadline.ts): admins only
+    const timed = c.req.query("timings") === "1" || explain !== undefined;
+    const deadline = c.req.query("deadline") === "1";
+    if ((explain || timed || deadline) && !isAdmin(c)) {
+      return apiError(c, 403, "explain, timings and deadline are for admins only");
+    }
+    const started = sc.now();
+    const timings = timed ? new SearchTimings(() => sc.now(), started) : undefined;
     // the same account resolution as the addon's own stream requests (grants, disabled owner)
     const opened = await openAddonAccount(c.env, repo, addon);
     if (!opened.ok) return apiError(c, 400, opened.message);
-    const started = sc.now();
     const out = await searchStreams({
       addon,
       account: opened.account,
@@ -321,6 +329,8 @@ export function addonRoutes(sc: ServerCtx) {
       repo,
       now: () => sc.now(),
       explain,
+      timings,
+      ...(deadline ? { deadlineAt: started + STREAM_DEADLINE_MS } : {}),
     });
     const res: PreviewResult = {
       id,
@@ -334,6 +344,8 @@ export function addonRoutes(sc: ServerCtx) {
         ...out.warnings,
       ],
       ...(explain ? { explain: explain.result() } : {}),
+      ...(timings ? { timings: timings.result() } : {}),
+      ...(deadline ? { partial: out.partial } : {}),
     };
     return c.json(res);
   });

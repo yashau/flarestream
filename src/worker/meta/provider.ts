@@ -74,16 +74,26 @@ export function createMetaProviderFrom(sources: MetaSources, ns?: KVNamespace): 
       }
     };
 
-    if (sources.tmdb) {
-      const tmdb = sources.tmdb;
-      await attempt(() => tmdb.lookup(req));
-    }
     const known = <K extends "imdbId" | "tvdbId">(k: K) =>
       req[k] ?? fragments.find((f) => f[k] != null)?.[k] ?? null;
-
-    if (req.type === "series" && sources.tvdb) {
-      const tvdb = sources.tvdb;
-      await attempt(() => tvdb.lookup(req, { imdbId: known("imdbId"), tvdbId: known("tvdbId") }));
+    const tmdb = sources.tmdb;
+    const tvdb = req.type === "series" ? sources.tvdb : null;
+    if (tmdb && tvdb && (req.imdbId || req.tvdbId)) {
+      // TVDB needs no TMDB answer when the request names an IMDb/TVDB id: both at once (a
+      // cold stream request waits on this); the fragments keep their order (TMDB first)
+      const [a, b] = await Promise.allSettled([
+        tmdb.lookup(req),
+        tvdb.lookup(req, { imdbId: req.imdbId, tvdbId: req.tvdbId ?? null }),
+      ]);
+      for (const r of [a, b]) {
+        if (r.status === "rejected") errors.push(r.reason);
+        else if (r.value) fragments.push(r.value);
+      }
+    } else {
+      if (tmdb) await attempt(() => tmdb.lookup(req));
+      if (tvdb) {
+        await attempt(() => tvdb.lookup(req, { imdbId: known("imdbId"), tvdbId: known("tvdbId") }));
+      }
     }
 
     for (const provider of sources.imdb) {

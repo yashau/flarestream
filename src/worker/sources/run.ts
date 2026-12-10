@@ -2,7 +2,8 @@
  * Runs every loaded source of one search in parallel over one connection pool, each with
  * its own time limit inside the overall budget, then merges the results across sources
  * (merge.ts). A failing or slow source only costs its own results: the search answers by
- * the budget with what the others found.
+ * the budget with what the others found. startSources also lets the caller read what the
+ * finished sources found while the others still run (the stream route's deadline).
  *
  * Two kinds of source are not asked at all: an anime-only one when the request is not anime
  * (anime-gate.ts; left out of the runs), and one whose site stopped answering in an earlier
@@ -83,15 +84,17 @@ function withDeadline<T>(
 /** The source's requests that are out and waiting for their response, and since when. */
 function requestClock(now: () => number) {
   const waiting = new Set<{ at: number }>();
+  let firstSent: number | null = null;
   const watch: RequestWatch = {
     sent() {
       const entry = { at: now() };
+      firstSent ??= entry.at;
       waiting.add(entry);
       return () => waiting.delete(entry);
     },
   };
   const longestWaitMs = () => Math.max(0, ...[...waiting].map((w) => now() - w.at));
-  return { watch, longestWaitMs };
+  return { watch, longestWaitMs, firstSent: () => firstSent };
 }
 
 interface Ran {
@@ -100,7 +103,26 @@ interface Ran {
   results: SourceResult[];
 }
 
-export async function runSources(opts: {
+/** One finished source, for the preview's timings (sources/search.ts). */
+export interface SourceTiming {
+  run: SourceRun;
+  /** clock ms it started */
+  startedAt: number;
+  /** ms before its first request got a connection (null: none went through the pool) */
+  queuedMs: number | null;
+}
+
+/** Sources still running: what the finished ones found so far. */
+export interface RunningSources {
+  /** every source done (or past its deadline) */
+  settled: Promise<SourcesOutcome>;
+  /** the finished sources' results, merged, and the labels of those still running */
+  snapshot(): SourcesOutcome & { pending: string[] };
+  /** settles when a source finishes with results, or when none is left running */
+  nextResults(): Promise<void>;
+}
+
+export interface RunSourcesOptions {
   sources: LoadedSource[];
   ctx: SourceContext;
   meta: MediaMeta;
@@ -113,7 +135,16 @@ export async function runSources(opts: {
   /** the search's pool: tells a site that sends nothing from a request queued for a slot */
   pool?: Pick<ConnectionPool, "watchedFetch">;
   now?: () => number;
-}): Promise<SourcesOutcome> {
+  /** told about each source as it finishes (the preview's timings) */
+  track?: (t: SourceTiming) => void;
+}
+
+export function runSources(opts: RunSourcesOptions): Promise<SourcesOutcome> {
+  return startSources(opts).settled;
+}
+
+/** Starts every source; what the finished ones found can be read before all are done. */
+export function startSources(opts: RunSourcesOptions): RunningSources {
   const now = opts.now ?? Date.now;
   const { ctx, pool } = opts;
   // asked once, only when needed; a failed lookup runs the anime-only sources
@@ -123,8 +154,24 @@ export async function runSources(opts: {
   const pausable = (s: LoadedSource) => !UNPAUSABLE.has(s.spec.kind);
   const stalls = opts.sources.some(pausable) ? readStalls(ctx.cache) : Promise.resolve({});
   const stalledIds: string[] = [];
+  const done: Ran[] = [];
+  const pending = new Set(opts.sources.map((s) => s.label));
+  const waiters: (() => void)[] = [];
+  const finished = (s: LoadedSource, r: Ran | null): Ran | null => {
+    pending.delete(s.label);
+    if (r) done.push(r);
+    if ((r !== null && r.results.length > 0) || pending.size === 0) {
+      for (const wake of waiters.splice(0)) wake();
+    }
+    return r;
+  };
+  const merged = (list: Ran[]) =>
+    mergeSourceResults(
+      list.map((r) => ({ source: r.source.spec.name, results: r.results })),
+      opts.score,
+    );
 
-  const runs = await Promise.all(
+  const all = Promise.all(
     opts.sources.map(async (s): Promise<Ran | null> => {
       const started = now();
       const limit = Math.min(s.timeoutMs, opts.budgetMs);
@@ -136,18 +183,19 @@ export async function runSources(opts: {
       const sourceCtx = pool ? { ...ctx, fetch: pool.watchedFetch(clock.watch) } : ctx;
       const stalled = () =>
         pool !== undefined && pausable(s) && clock.longestWaitMs() >= stallWaitMs(limit);
-      const ran = (results: SourceResult[], err: unknown = null): Ran => ({
-        source: s,
-        results,
-        run: {
+      const ran = (results: SourceResult[], err: unknown = null): Ran => {
+        const run: SourceRun = {
           id: s.spec.id,
           label: s.label,
           count: results.length,
           ms: now() - started,
           error: err === null ? null : errorMessage(err),
           ...(err instanceof DebridError ? { code: err.code } : {}),
-        },
-      });
+        };
+        const sent = clock.firstSent();
+        opts.track?.({ run, startedAt: started, queuedMs: sent === null ? null : sent - started });
+        return { source: s, results, run };
+      };
       try {
         const work = (async () => {
           if (isAnimeOnlyKind(s.spec.kind) && !(await anime)) return SKIPPED;
@@ -158,20 +206,29 @@ export async function runSources(opts: {
           return s.create(sourceCtx).search(opts.meta, opts.req, signal);
         })();
         const results = await withDeadline(work, limit, controller, stalled);
-        return results === SKIPPED ? null : ran(results);
+        return finished(s, results === SKIPPED ? null : ran(results));
       } catch (err) {
         if (err instanceof SourceTimeout && err.stalled) stalledIds.push(s.spec.id);
-        return ran([], err);
+        return finished(s, ran([], err));
       }
     }),
   );
-  await markStalled(ctx.cache, stalledIds, now());
-  const done = runs.filter((r): r is Ran => r !== null);
-  const results = mergeSourceResults(
-    done.map((r) => ({ source: r.source.spec.name, results: r.results })),
-    opts.score,
-  );
-  return { results, runs: done.map((r) => r.run) };
+  const settled = (async () => {
+    const runs = await all;
+    await markStalled(ctx.cache, stalledIds, now());
+    const ok = runs.filter((r): r is Ran => r !== null);
+    return { results: merged(ok), runs: ok.map((r) => r.run) };
+  })();
+  return {
+    settled,
+    snapshot: () => ({
+      results: merged(done),
+      runs: done.map((r) => r.run),
+      pending: [...pending],
+    }),
+    nextResults: () =>
+      pending.size === 0 ? Promise.resolve() : new Promise<void>((wake) => waiters.push(wake)),
+  };
 }
 
 /** "learned 12, zilean:Zilean 30, torznab:Jackett failed" */
