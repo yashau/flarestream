@@ -17,7 +17,8 @@
  * A field one side doesn't name (resolution/source/codec "unknown") is no conflict; a
  * missing group is none only when both sizes are exact and equal.
  *
- * Of each group the cached torrent is kept, else the most seeded; it gets the union of the
+ * Of each group the torrent already in the account is kept, else the cached one, else the most
+ * seeded; it gets the union of the
  * origins and the most seeders, and (same release only) the most informative title.
  */
 import type { DebridFile, ParsedRelease, SourceResult } from "../core/types.ts";
@@ -31,6 +32,7 @@ export interface Collapsible {
   result: SourceResult;
   parsed: ParsedRelease;
   cached: boolean | null;
+  inLibrary?: boolean;
   file?: DebridFile;
 }
 
@@ -127,7 +129,9 @@ function fileKey(c: Collapsible): string | null {
   return name ? `${name}|${f.sizeBytes}` : null;
 }
 
-const rank = (c: Collapsible) => (c.cached === true ? 2 : c.cached === null ? 1 : 0);
+/** in the account's library, then cached, unknown, not cached (engine/rank.ts debridTier) */
+const rank = (c: Collapsible) =>
+  c.inLibrary ? 3 : c.cached === true ? 2 : c.cached === null ? 1 : 0;
 
 function better(a: Collapsible, b: Collapsible): boolean {
   if (rank(a) !== rank(b)) return rank(a) > rank(b);

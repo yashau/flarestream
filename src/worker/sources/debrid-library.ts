@@ -110,6 +110,9 @@ export const createDebridLibrarySource: SourceFactory<"debrid-library"> = (
       });
       await ctx.cache.put(key, items, LIBRARY_CACHE_S);
     }
+    // every hash the account holds, for the debrid tier (an indexer result whose library
+    // name didn't pass the title pre-match still ranks as in the library)
+    for (const i of items) ctx.libraryHashes?.add(i.hash);
     return items
       .filter((i) => titleMatches(i.name, meta))
       .map((i): SourceResult => ({

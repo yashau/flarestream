@@ -112,9 +112,22 @@ export const SEASON_PACK_INFO: Record<SeasonPackMode, Explained> = {
   exclude: { title: "Exclude", description: "Only single-episode releases are shown." },
 };
 
+/**
+ * Shown under the sort editor: the Worker ranks by debrid tier before the sort keys
+ * (engine/rank.ts DEBRID_TIERS_FIRST), so moving "Cached" down changes nothing.
+ */
+export const DEBRID_TIERS_NOTE =
+  "Whatever the order, streams the person's debrid account can play now always come first: " +
+  "torrents already in their TorBox / Real-Debrid library, then cached ones, then the rest. " +
+  "This order applies within each of those groups.";
+
 /** What each sort key does when it is ranked. */
 export const SORT_KEY_INFO: Record<SortKey, Explained> = {
-  cached: { title: "Cached", description: "Instantly playable (cached) results first." },
+  cached: {
+    title: "Cached",
+    description:
+      "Instantly playable (cached) results first. Always applied first, wherever it sits.",
+  },
   resolution: { title: "Resolution", description: "Higher resolution first (4K → 480p)." },
   source: { title: "Source", description: "Better source first (REMUX → BluRay → WEB-DL → …)." },
   visual: { title: "HDR / Dolby Vision", description: "HDR and Dolby Vision before SDR." },
