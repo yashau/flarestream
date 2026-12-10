@@ -93,6 +93,7 @@ export async function searchAllSources(opts: {
       signal: opts.signal,
       budgetMs: opts.budgetMs,
       score: (title) => titleScore(opts.parse(title)),
+      pool,
       now: opts.now,
     }),
     resolveRankHints({ sources: loaded.sources, ctx, meta: opts.meta, req: opts.req }),

@@ -194,6 +194,8 @@ export interface SourceKindInfo {
   secretLabel: string;
   /** false: built in, cannot be created / edited through the API */
   creatable: boolean;
+  /** the site indexes anime only: searched only for an anime request (sources/anime-gate.ts) */
+  animeOnly?: boolean;
 }
 
 export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
@@ -249,6 +251,7 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     secret: "none",
     secretLabel: "",
     creatable: true,
+    animeOnly: true,
   },
   yts: {
     label: "YTS (films)",
@@ -297,6 +300,7 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     secret: "none",
     secretLabel: "",
     creatable: true,
+    animeOnly: true,
   },
   nekobt: {
     label: "nekoBT (anime)",
@@ -305,6 +309,7 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     secret: "none",
     secretLabel: "",
     creatable: true,
+    animeOnly: true,
   },
   tokyotosho: {
     label: "TokyoTosho (anime)",
@@ -313,6 +318,7 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     secret: "none",
     secretLabel: "",
     creatable: true,
+    animeOnly: true,
   },
   "torrent-db": {
     label: "Shared torrent database",

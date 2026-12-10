@@ -66,6 +66,7 @@ import {
   type CachedPage as AnimetoshoPage,
 } from "./sources/animetosho.ts";
 import { COOLDOWN_CACHE_PREFIX, type Marker as CooldownMarker } from "./sources/cooldown.ts";
+import { STALL_CACHE_PREFIX, type StallMarkers } from "./sources/stall.ts";
 import { LIBRARY_CACHE_PREFIX, type LibraryItem } from "./sources/debrid-library.ts";
 import { EZTV_CACHE_PREFIX, type EztvList } from "./sources/eztv.ts";
 import { HINTS_CACHE_PREFIX } from "./sources/hints.ts";
@@ -453,6 +454,11 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
     COOLDOWN_CACHE_PREFIX,
     [{ status: 429, until: 1 } satisfies Full<CooldownMarker>],
     { "cooldown:v1:": "6b4c0e4abb9e45c0" },
+  ],
+  [
+    STALL_CACHE_PREFIX,
+    [{ "source-id": 1 } satisfies StallMarkers],
+    { "stall:v1:": "8d6c4e5e17798d40" },
   ],
   [
     HINTS_CACHE_PREFIX,
