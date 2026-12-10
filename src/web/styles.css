@@ -181,6 +181,16 @@ fieldset {
 }
 
 /*
+ * The dialog's close (X) button sits on the title's centre line: the title is one 16 px line
+ * under the content's 16 px padding (centre 1.5rem), and the button is centred on that whatever
+ * its height (28 px, or 44 px on touch screens).
+ */
+[data-slot="dialog-content"] > [data-slot="dialog-close"] {
+  top: 1.5rem;
+  transform: translateY(-50%);
+}
+
+/*
  * Touch screens: every control is at least 44 px tall (and icon buttons 44 px wide), per
  * WCAG 2.5.5. The registry components size for mouse use; this raises them only for coarse
  * pointers, by component slot, without editing them. Unlayered on purpose so it wins over the

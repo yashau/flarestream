@@ -28,7 +28,7 @@ export function AppHeader() {
   return (
     <header className="sticky top-0 z-10 flex h-12 shrink-0 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/60">
       <SidebarTrigger />
-      <Separator orientation="vertical" className="h-4" />
+      <Separator orientation="vertical" className="h-4 data-vertical:self-center" />
       <span className="text-sm font-medium md:hidden">FlareStream</span>
       <div className="ml-auto flex min-w-0 items-center gap-2">
         <AccessUser />

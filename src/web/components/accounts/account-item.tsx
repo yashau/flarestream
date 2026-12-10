@@ -7,6 +7,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useState } from "react";
+import { ITEM_ROW, ITEM_ROW_ACTIONS, ITEM_ROW_FOOTER, ITEM_ROW_TITLE } from "@/components/item-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,24 +51,9 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
   const full = isFull(account);
 
   return (
-    <Item variant="outline" className="flex-wrap">
-      <ItemContent className="min-w-48">
-        <ItemTitle className="break-words">{account.name}</ItemTitle>
-        <div className="flex flex-wrap gap-1.5">
-          <Badge variant="secondary">{PROVIDER_LABELS[account.provider]}</Badge>
-          <Badge variant={full ? "outline" : "secondary"}>
-            {usageLabel(account)}
-            {full && account.provider === "torbox" && " · full"}
-          </Badge>
-        </div>
-        <ItemDescription>
-          Key ••••{account.keyHint} ·{" "}
-          <span title={formatDateTime(account.createdAt)}>
-            added {formatDateTime(account.createdAt)}
-          </span>
-        </ItemDescription>
-      </ItemContent>
-      <ItemActions>
+    <Item variant="outline" className={ITEM_ROW}>
+      <ItemTitle className={ITEM_ROW_TITLE}>{account.name}</ItemTitle>
+      <ItemActions className={ITEM_ROW_ACTIONS}>
         <Button
           variant="outline"
           size="sm"
@@ -95,8 +81,23 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
           Delete
         </Button>
       </ItemActions>
+      <ItemContent className="basis-full">
+        <div className="flex flex-wrap gap-1.5">
+          <Badge variant="secondary">{PROVIDER_LABELS[account.provider]}</Badge>
+          <Badge variant={full ? "outline" : "secondary"}>
+            {usageLabel(account)}
+            {full && account.provider === "torbox" && " · full"}
+          </Badge>
+        </div>
+        <ItemDescription>
+          Key ••••{account.keyHint} ·{" "}
+          <span title={formatDateTime(account.createdAt)}>
+            added {formatDateTime(account.createdAt)}
+          </span>
+        </ItemDescription>
+      </ItemContent>
       {result && (
-        <ItemFooter>
+        <ItemFooter className={ITEM_ROW_FOOTER}>
           <TestResult result={result} />
         </ItemFooter>
       )}
