@@ -61,7 +61,8 @@ describe("POST /api/addons/:id/browse-preview", () => {
   it("previews unsaved settings: a list slot bound only in the editor", async () => {
     const list = vi.fn(async (_q: CatalogQuery) => ({ metas: [item(7)] }));
     withProvider("fs.list.2", list);
-    const { preview } = await setup();
+    // saved settings bind nothing; the editor's unsaved ones win
+    const { preview } = await setup({ region: "GB" });
     const slot = { slot: 2, type: "series", source: "tmdb-list", ref: "8288" } as const;
     const { body } = await preview({
       type: "series",
