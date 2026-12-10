@@ -1,0 +1,78 @@
+/**
+ * Typed view of the Worker bindings (see cloudflare.config.ts) plus small helpers.
+ * Secrets are optional here: an unset secret is `undefined` at runtime.
+ */
+import type { ProwlarrConfig } from "../core/types.ts";
+
+export interface AppEnv {
+  DB: D1Database;
+  CACHE: KVNamespace;
+  ACCESS_TEAM_DOMAIN?: string;
+  ACCESS_AUD?: string;
+  ENCRYPTION_KEY?: string;
+  TMDB_API_KEY?: string;
+  PROWLARR_URL?: string;
+  PROWLARR_API_KEY?: string;
+  PROWLARR_ACCESS_CLIENT_ID?: string;
+  PROWLARR_ACCESS_CLIENT_SECRET?: string;
+}
+
+/** Hono environment used by every router in the app. */
+export interface HonoEnv {
+  Bindings: AppEnv;
+  Variables: {
+    /** Cloudflare Access identity (email, or service-token common name) */
+    userEmail: string;
+  };
+}
+
+function nonEmpty(v: string | undefined): string | undefined {
+  const t = v?.trim();
+  return t ? t : undefined;
+}
+
+export function prowlarrConfig(env: AppEnv): ProwlarrConfig | null {
+  const url = nonEmpty(env.PROWLARR_URL);
+  const apiKey = nonEmpty(env.PROWLARR_API_KEY);
+  if (!url || !apiKey) return null;
+  const cfg: ProwlarrConfig = { url, apiKey };
+  const id = nonEmpty(env.PROWLARR_ACCESS_CLIENT_ID);
+  const secret = nonEmpty(env.PROWLARR_ACCESS_CLIENT_SECRET);
+  if (id && secret) {
+    cfg.accessClientId = id;
+    cfg.accessClientSecret = secret;
+  }
+  return cfg;
+}
+
+export function tmdbKey(env: AppEnv): string | undefined {
+  return nonEmpty(env.TMDB_API_KEY);
+}
+
+const SECRET_NAMES = [
+  "ACCESS_AUD",
+  "ENCRYPTION_KEY",
+  "TMDB_API_KEY",
+  "PROWLARR_API_KEY",
+  "PROWLARR_ACCESS_CLIENT_SECRET",
+] as const;
+
+/**
+ * Remove secret values (instance secrets + any extra, e.g. a decrypted debrid key)
+ * and api-key-looking query params from a message before it is logged or returned.
+ */
+export function redact(message: string, env: AppEnv | null, extra: string[] = []): string {
+  let out = message;
+  const secrets = [...extra];
+  if (env) for (const name of SECRET_NAMES) secrets.push(env[name] ?? "");
+  for (const s of secrets) {
+    if (s.length >= 4) out = out.split(s).join("***");
+  }
+  out = out.replace(/([?&](?:api_?key|apikey|token|key)=)[^&\s]+/gi, "$1***");
+  return out.length > 300 ? `${out.slice(0, 297)}...` : out;
+}
+
+export function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message || err.name;
+  return typeof err === "string" ? err : "unknown error";
+}
