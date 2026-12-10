@@ -165,13 +165,24 @@ only see a hint.
   magnets named for the requested title and year (or season) are kept, using the Portuguese
   title from TMDB or the IMDb link on the site's own post. Its domain changes often: point the
   source's URL at the current one.
-- Knaben, Torrents-CSV, Rutor and Comando are not retried: when one answers HTTP 429 or 403,
-  it is paused for its Retry-After (one to fifteen minutes) and reported as failing until then.
+- **AnimeTosho** (anime): its JSON feed, an index of Nyaa, nekoBT and TokyoTosho releases
+  tagged with AniDB ids. Looked up by AniDB id (Kitsu requests, or shows in the anime id
+  index) and the episode number, else by title; only releases that can hold the episode are
+  kept. The original site stopped updating in 2026; the default feed is its successor at
+  `feed.animetosho.net`.
+- **nekoBT** (anime): its JSON search by title, then the show it recognises, read by season
+  and episode.
+- **TokyoTosho** (anime): its RSS search (anime and batch categories) by title and episode
+  number. It reports no seeders.
+- Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho, nekoBT and TokyoTosho are not retried:
+  when one answers HTTP 429 or 403, it is paused for its Retry-After (one to fifteen minutes)
+  and reported as failing until then.
 - **DMM hash lists**: see below.
 
-YTS, EZTV, Knaben, Torrents-CSV, Rutor and Comando are public sites that need no account.
-Each source's base URL can point at a mirror. **They may block datacenter IP addresses,
-including Cloudflare's**, so expect them to fail from a Worker at times.
+YTS, EZTV, Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho, nekoBT and TokyoTosho are public
+sites that need no account. Each source's base URL can point at a mirror. **They may block
+datacenter IP addresses, including Cloudflare's**, so expect them to fail from a Worker at
+times.
 
 Results are merged by info hash (also read from magnet links), keeping the most seeders, a
 known size and the most informative title. Releases with the same title and exact size under
