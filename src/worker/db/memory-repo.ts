@@ -11,6 +11,7 @@ import type {
   Repo,
   TemplateRecord,
 } from "./repo.ts";
+import { MemorySourceStore, type SourceRecord } from "./source-store.ts";
 
 export class MemoryRepo implements Repo {
   accounts = new Map<string, AccountRecord>();
@@ -18,6 +19,23 @@ export class MemoryRepo implements Repo {
   addons = new Map<string, AddonRecord>();
   events: (EventInput & { id: number })[] = [];
   #seq = 0;
+  readonly sourceStore = new MemorySourceStore();
+
+  listSources() {
+    return this.sourceStore.listSources();
+  }
+  getSource(id: string) {
+    return this.sourceStore.getSource(id);
+  }
+  insertSource(rec: SourceRecord) {
+    return this.sourceStore.insertSource(rec);
+  }
+  updateSource(rec: SourceRecord) {
+    return this.sourceStore.updateSource(rec);
+  }
+  deleteSource(id: string) {
+    return this.sourceStore.deleteSource(id);
+  }
 
   async listAccounts() {
     return [...this.accounts.values()].map((a) => ({
