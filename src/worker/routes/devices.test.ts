@@ -51,6 +51,13 @@ describe("device tracking on /u/<token>/...", () => {
     expect(h.repo.deviceStore.devices.size).toBe(0);
   });
 
+  it("the install page is a browser visit, not a device", async () => {
+    const { h, addon, devices } = await setup();
+    expect((await h.call(`/u/${addon.token}`, from(IP), O)).status).toBe(200);
+    expect((await h.call(`/u/${addon.token}/`, from(IP), O)).status).toBe(200);
+    expect(await devices()).toEqual([]);
+  });
+
   it("coalesces writes per device within the window, then writes the count held", async () => {
     const { h, devices, manifest } = await setup();
     for (let i = 0; i < 4; i++) await h.call(manifest, from(IP), O);
