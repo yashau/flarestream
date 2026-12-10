@@ -102,7 +102,6 @@ const SERIES_TEST_SAMPLE: SourceTestSample = {
 
 /** per-kind sample search for /test; kinds not listed search SOURCE_TEST_META (a film) */
 export const SOURCE_TEST_SAMPLES: Partial<Record<SourceKind, SourceTestSample>> = {
-  nyaa: ANIME_TEST_SAMPLE,
   seadex: ANIME_TEST_SAMPLE,
   animetosho: ANIME_TEST_SAMPLE,
   nekobt: ANIME_TEST_SAMPLE,

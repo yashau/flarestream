@@ -23,13 +23,11 @@ import { createDmmSource } from "./dmm/source.ts";
 import { createEztvSource } from "./eztv.ts";
 import { createLearnedSource } from "./learned.ts";
 import { createNekoBtSource } from "./nekobt.ts";
-import { createNyaaSource } from "./nyaa.ts";
 import { createSeadexSource } from "./seadex.ts";
 import { createStremioAddonSource } from "./stremio-addon.ts";
 import { createTokyoToshoSource } from "./tokyotosho.ts";
 import { createTorboxSearchSource } from "./torbox-search.ts";
 import { createTorznabSource } from "./torznab.ts";
-import { createTpbSource } from "./tpb.ts";
 import { createYtsSource } from "./yts.ts";
 import { createZileanSource } from "./zilean.ts";
 
@@ -59,13 +57,11 @@ export const SOURCE_FACTORIES: Record<SourceKind, AnyFactory> = {
   eztv: defineSource("eztv", createEztvSource),
   learned: defineSource("learned", createLearnedSource),
   nekobt: defineSource("nekobt", createNekoBtSource),
-  nyaa: defineSource("nyaa", createNyaaSource),
   seadex: defineSource("seadex", createSeadexSource),
   "stremio-addon": defineSource("stremio-addon", createStremioAddonSource),
   tokyotosho: defineSource("tokyotosho", createTokyoToshoSource),
   "torbox-search": defineSource("torbox-search", createTorboxSearchSource),
   torznab: defineSource("torznab", createTorznabSource),
-  tpb: defineSource("tpb", createTpbSource),
   yts: defineSource("yts", createYtsSource),
   zilean: defineSource("zilean", createZileanSource),
 };

@@ -1,5 +1,5 @@
 /**
- * Small helpers shared by the free-text sources (Torznab, Nyaa, ...): query titles and the
+ * Small helpers shared by the free-text sources (Torznab, ...): query titles and the
  * per-source dedupe before the cross-source merge (merge.ts).
  */
 import type { MediaMeta, SourceResult } from "../core/types.ts";
