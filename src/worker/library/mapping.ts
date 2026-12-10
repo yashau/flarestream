@@ -23,10 +23,11 @@ export const MAX_FETCHES_PER_LOOKUP = 5;
 /** lookups in flight at once (Workers allow 6 open connections) */
 export const MAP_CONCURRENCY = 4;
 /**
+ * Key prefix of the mapping tables: bump its version when Mapping changes (cache-shapes.test.ts).
  * v2: v1 tables could hold misses that weren't real answers (no TMDB key, titles the
  * matcher read too strictly); they are left behind and every title is looked up again.
  */
-const STORE_VERSION = "v2";
+export const MAPPING_CACHE_PREFIX = "libmap:v2:";
 /** tables kept in this isolate (KV reads can lag a write by up to a minute) */
 const MEMO_MAX = 64;
 
@@ -56,7 +57,7 @@ export function mappingStore(
   accountHash: string,
   type: MediaType,
 ): MappingStore {
-  const key = `libmap:${STORE_VERSION}:${type}:${accountHash}`;
+  const key = `${MAPPING_CACHE_PREFIX}${type}:${accountHash}`;
   return {
     async load() {
       const stored = (await cache.get<MappingTable>(key)) ?? {};

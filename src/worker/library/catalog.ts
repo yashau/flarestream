@@ -4,6 +4,8 @@
  * normal streams); the rest get a FlareStream id (fslib:<group key>) served by
  * library/meta.ts. Newest first; `search` filters by title; `skip` pages.
  */
+import { LIBRARY_CATALOG_ID } from "@shared/browse.ts";
+import { parseCatalogExtra } from "../browse/extra.ts";
 import type { MediaType, ParsedRelease } from "../core/types.ts";
 import type { TitleMatch } from "../meta/tmdb-search.ts";
 import type { LibraryItem } from "../sources/debrid-library.ts";
@@ -21,8 +23,7 @@ import {
 
 /** metas per page (Stremio asks for the next page with skip = metas so far) */
 export const CATALOG_PAGE_SIZE = 100;
-export const LIBRARY_CATALOG_ID = "fslib-library";
-export const LIBRARY_CATALOG_NAME = "Debrid library";
+export { LIBRARY_CATALOG_ID };
 
 export interface MetaPreview {
   id: string;
@@ -163,11 +164,6 @@ export async function catalogPage(
 
 /** Stremio's catalog extra path segment ("search=foo&skip=100") */
 export function parseExtra(raw: string | undefined): { search: string | null; skip: number } {
-  const params = new URLSearchParams(raw ?? "");
-  const skip = Number(params.get("skip") ?? 0);
-  const search = params.get("search");
-  return {
-    search: search?.trim() ? search.trim().slice(0, 100) : null,
-    skip: Number.isInteger(skip) && skip > 0 ? Math.min(skip, 100_000) : 0,
-  };
+  const { search, skip } = parseCatalogExtra(raw);
+  return { search, skip };
 }

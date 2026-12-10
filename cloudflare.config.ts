@@ -62,6 +62,13 @@ export default defineConfig(({ mode }) => ({
       TVDB_PIN: bindings.secret(),
       // Optional GitHub token for source imports that read GitHub; set an empty string when unused.
       GITHUB_TOKEN: bindings.secret(),
+      // Optional catalog/metadata keys; set an empty string for any you do not use.
+      // MyAnimeList API client id (official MAL anime catalogs; a keyless fallback otherwise).
+      MAL_CLIENT_ID: bindings.secret(),
+      // fanart.tv personal key (logos, backgrounds; TMDB images otherwise).
+      FANART_API_KEY: bindings.secret(),
+      // MDBList key (list slots bound to MDBList lists, ratings line).
+      MDBLIST_API_KEY: bindings.secret(),
     },
   },
 }));

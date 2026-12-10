@@ -21,6 +21,9 @@ import type { SourceFactory } from "./registry.ts";
 import { anilistIdFor } from "./seadex.ts";
 import { uniqueByHash } from "./unique.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const KNABEN_CACHE_PREFIX = "knaben:v1:";
+
 /** Knaben's top-level categories (its search form): 3000000 Movies, 2000000 TV, 6000000 Anime */
 export const KNABEN_MOVIE_CATEGORIES: readonly number[] = [3_000_000];
 export const KNABEN_TV_CATEGORIES: readonly number[] = [2_000_000];
@@ -49,7 +52,7 @@ interface KnabenAnswer {
   hits?: KnabenHit[] | null;
 }
 
-interface CachedPage {
+export interface CachedPage {
   results: SourceResult[];
   /** the query matched more than one page */
   truncated: boolean;
@@ -202,7 +205,7 @@ export const createKnabenSource: SourceFactory<"knaben"> = (config, _secret, ctx
     categories: readonly number[],
     signal: AbortSignal,
   ): Promise<CachedPage & { fetched: boolean }> {
-    const key = `knaben:v1:${(await sha256Hex(`${url}|${categories.join(",")}|${query}`)).slice(0, 32)}`;
+    const key = `${KNABEN_CACHE_PREFIX}${(await sha256Hex(`${url}|${categories.join(",")}|${query}`)).slice(0, 32)}`;
     const cached = await ctx.cache.get<CachedPage>(key, { results: true });
     if (cached) return { ...cached, fetched: false };
     const answer = await cooldown.run(() =>

@@ -7,6 +7,7 @@
  * empties it.
  */
 import { createAnimeIdResolver } from "../anime/ids.ts";
+import { rawCatalogExtra } from "../browse/extra.ts";
 import type { DebridFile, EngineApi, MediaType, ParsedRelease } from "../core/types.ts";
 import { accountKeyHash } from "../debrid/common.ts";
 import type { AddonRecord, Repo } from "../db/repo.ts";
@@ -144,7 +145,7 @@ export async function catalogResponse(
     await accountKeyHash(lib.account.provider, lib.account.apiKey),
     type,
   );
-  const page = await catalogPage(lib.items, type, parseExtra(stripJson(c.req.param("extra"))), {
+  const page = await catalogPage(lib.items, type, parseExtra(rawCatalogExtra(c.req.url)), {
     parse: memoParse(sc.deps.engine),
     store,
     match: (g) => matchGroup(g, { tmdb, ids, fetch: budget.fetch }),
