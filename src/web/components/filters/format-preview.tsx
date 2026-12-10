@@ -120,7 +120,7 @@ export function FormatPreview({
           <SelectTrigger id={`${id}-original`} className="w-full sm:w-56">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent alignItemWithTrigger={false}>
             {PREVIEW_ORIGINALS.map((o) => (
               <SelectItem key={o.value} value={o.value}>
                 {o.label}
@@ -205,7 +205,7 @@ export function FormatPreview({
                   >
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent alignItemWithTrigger={false}>
                     {CACHE_ITEMS.map((c) => (
                       <SelectItem key={c.value} value={c.value}>
                         {c.label}

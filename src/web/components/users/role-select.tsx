@@ -37,7 +37,7 @@ export function RoleSelect({ id, value, onChange, disabled, ...aria }: RoleSelec
       <SelectTrigger id={id} className="w-full" {...aria}>
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent alignItemWithTrigger={false}>
         {ITEMS.map((i) => (
           <SelectItem key={i.value} value={i.value}>
             {i.label}

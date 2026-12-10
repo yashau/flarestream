@@ -44,7 +44,7 @@ function Picker({ id, label, items, value, onChange }: PickerProps) {
         <SelectTrigger id={id} className="w-full">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent alignItemWithTrigger={false}>
           {items.map((c) => (
             <SelectItem key={c.value} value={c.value}>
               {c.label}

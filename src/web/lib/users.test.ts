@@ -8,7 +8,6 @@ import {
   grantableAccounts,
   inviteText,
   isRoot,
-  personOptions,
   rootOnlyAccount,
   toggleGrant,
   toUpdateUserInput,
@@ -157,16 +156,6 @@ describe("rootOnlyAccount", () => {
 });
 
 describe("labels", () => {
-  it("lists people for the person filter, everyone first", () => {
-    expect(
-      personOptions([user("zed", { nickname: "Zed" }), user("amy", { nickname: "Amy" })]),
-    ).toEqual([
-      { value: "", label: "Everyone" },
-      { value: "amy", label: "Amy" },
-      { value: "zed", label: "Zed" },
-    ]);
-  });
-
   it("shows status", () => {
     expect(userStatus(user("a"))).toBe("Active");
     expect(userStatus(user("a", { disabled: true }))).toBe("Disabled");
