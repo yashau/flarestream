@@ -354,7 +354,7 @@ export interface DebridProvider {
 
 /** Stremio stream object returned by /stream (subset we use). */
 export interface StremioStream {
-  /** left column in Stremio, e.g. "FlareStream ⚡\n2160p DV" */
+  /** left column in Stremio, e.g. "[TB⚡] FlareStream\n2160p DV" */
   name: string;
   /** multi-line details */
   description: string;
@@ -373,6 +373,8 @@ export interface FormatContext {
   playUrl: string;
   meta: MediaMeta;
   req: MediaRequest;
+  /** the addon's debrid service, named in the stream name's tag ("[TB⚡]"); absent: glyph only */
+  debrid?: DebridProviderId;
 }
 
 /**

@@ -202,6 +202,7 @@ async function loadItem(
     group,
     mapping: known && known !== "miss" ? known : null,
     videos: groupVideos(group, files, parse),
+    provider: lib.account.provider,
   };
 }
 
@@ -244,6 +245,7 @@ export async function fslibStreams(
         token: found.addon.token,
         addonName: found.addon.name,
         parse,
+        debrid: item?.provider,
       }),
     );
   const maxAge = streams.length > 0 ? LIBRARY_CACHE_S : RETRY_CACHE_S;

@@ -1,5 +1,5 @@
 /**
- * Stremio stream formatting: compact left column (addon + resolution + cache glyph) and a
+ * Stremio stream formatting: compact left column (service tag + addon + resolution) and a
  * multi-line description: release, quality, audio + audio/subtitle languages, size/seeders/
  * origin, pack note.
  */
@@ -11,13 +11,31 @@ import type {
   ParsedRelease,
   StremioStream,
 } from "../core/types.ts";
+import type { DebridProviderId } from "@shared/api.ts";
 import type { AudioTag, Codec, Resolution, Source, VisualTag } from "@shared/filters.ts";
 import { VISUAL_TAGS } from "@shared/filters.ts";
 import { BYTES_PER_GB } from "./rank.ts";
 import { releaseLanguages } from "./release-languages.ts";
 import { basename } from "./text.ts";
 
-export const CACHE_GLYPH = { library: "📚", cached: "⚡", uncached: "⏳", unknown: "⏳" } as const;
+/** What the debrid service can do with a release right now, as the stream name shows it. */
+export type CacheState = "cached" | "uncached" | "unknown";
+
+/**
+ * ⚡ = plays at once (cached, or already in the person's own debrid account); ⬇️ = not cached,
+ * playing it starts a download; ❓ = the service can't tell before playing (Real-Debrid).
+ */
+export const CACHE_GLYPH: Record<CacheState, string> = {
+  cached: "⚡",
+  uncached: "⬇️",
+  unknown: "❓",
+};
+
+/** short service names in the stream name's tag: "[TB⚡]", "[RD❓]" */
+export const SERVICE_SHORT: Record<DebridProviderId, string> = {
+  torbox: "TB",
+  realdebrid: "RD",
+};
 
 /** description line of a torrent already in the person's debrid account */
 export const LIBRARY_NOTE = "📚 In your library";
@@ -105,10 +123,15 @@ function packNote(c: Candidate): string | null {
   return null;
 }
 
-function cacheGlyph(c: Pick<Candidate, "cached" | "inLibrary">): string {
-  if (c.inLibrary) return CACHE_GLYPH.library;
-  if (c.cached === true) return CACHE_GLYPH.cached;
-  return c.cached === false ? CACHE_GLYPH.uncached : CACHE_GLYPH.unknown;
+/** a library release counts as cached: it is already in the person's account */
+export function cacheState(c: Pick<Candidate, "cached" | "inLibrary">): CacheState {
+  if (c.inLibrary || c.cached === true) return "cached";
+  return c.cached === false ? "uncached" : "unknown";
+}
+
+/** "[TB⚡]", "[RD❓]"; without a known service just the glyph ("[⚡]") */
+export function serviceTag(debrid: DebridProviderId | undefined, state: CacheState): string {
+  return `[${debrid ? SERVICE_SHORT[debrid] : ""}${CACHE_GLYPH[state]}]`;
 }
 
 /** Strongest HDR marker for the short name: DV, else HDR10+, else HDR (HDR10/HDR/HLG). */
@@ -120,12 +143,13 @@ function hdrMarker(visual: readonly VisualTag[]): string {
 }
 
 /**
- * Left column in Stremio: "FlareStream ⚡\n2160p DV". 📚 = already in the person's debrid
- * account; ⚡ = cached; ⏳ = not cached or unknown (Real-Debrid can't tell before playing).
+ * Left column in Stremio: "[TB⚡] FlareStream\n2160p DV": the service tag (see serviceTag),
+ * the addon name, then the resolution and the strongest HDR marker.
  */
-export function shortName(c: Candidate, addonName: string): string {
+export function shortName(c: Candidate, addonName: string, debrid?: DebridProviderId): string {
   const quality = [RESOLUTION_LABEL[c.parsed.resolution], hdrMarker(c.parsed.visual)];
-  return `${addonName} ${cacheGlyph(c)}\n${quality.filter(Boolean).join(" ")}`;
+  const tag = serviceTag(debrid, cacheState(c));
+  return `${tag} ${addonName}\n${quality.filter(Boolean).join(" ")}`;
 }
 
 /**
@@ -258,7 +282,7 @@ export function formatStream(candidate: Candidate, ctx: FormatContext): StremioS
   if (notWebReady(candidate, NOT_WEB_READY_POLICY)) behaviorHints.notWebReady = true;
 
   return {
-    name: shortName(candidate, ctx.addonName),
+    name: shortName(candidate, ctx.addonName, ctx.debrid),
     description: lines.join("\n"),
     url: ctx.playUrl,
     behaviorHints,

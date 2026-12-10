@@ -36,7 +36,18 @@ describe("previewSamples", () => {
     // the exact short-name layout belongs to the engine's formatter; check what it must carry
     const name = first?.kind === "shown" ? first.name : "";
     expect(name).toContain("FlareStream");
-    expect(name).toContain("⚡");
+    expect(name).toContain("[TB⚡]");
+    // TorBox unless the preview says otherwise
+    const onRd = previewSamples(
+      [sample("Movie.2023.1080p.WEB-DL.x264-A")],
+      profile(),
+      "movie",
+      "FS",
+      "en",
+      false,
+      "realdebrid",
+    );
+    expect(onRd[0]?.kind === "shown" && onRd[0].name).toContain("[RD⚡]");
     expect(first?.kind === "shown" && first.description.split("\n")[0]).toBe(
       "Movie.2023.2160p.WEB-DL.x265-B",
     );

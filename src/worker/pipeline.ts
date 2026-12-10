@@ -206,7 +206,7 @@ function formatPool(
   input: SearchInput,
   pool: StreamPool,
 ): Pick<SearchOutput, "streams" | "previewRows" | "hashes"> {
-  const { addon, req, origin, deps } = input;
+  const { addon, req, origin, deps, account } = input;
   const meta = pool.meta;
   const streams: StremioStream[] = [];
   const previewRows: PreviewStream[] = [];
@@ -222,7 +222,13 @@ function formatPool(
       d: meta.airDate ?? null,
       m,
     });
-    const stream = deps.engine.formatStream(c, { addonName: addon.name, playUrl: url, meta, req });
+    const stream = deps.engine.formatStream(c, {
+      addonName: addon.name,
+      playUrl: url,
+      meta,
+      req,
+      debrid: account.provider,
+    });
     streams.push(stream);
     hashes.push(c.infoHash);
     previewRows.push({
