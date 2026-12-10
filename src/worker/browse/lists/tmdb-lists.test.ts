@@ -47,12 +47,13 @@ describe("TMDB list slots", () => {
       },
     ]);
     // subrequests for a cold page: 2 list pages + 2 id lookups (the adult title is skipped)
-    expect(t.urls.map((u) => u.pathname)).toEqual([
-      "/3/list/8136",
-      "/3/list/8136",
-      "/3/movie/2/external_ids",
-      "/3/movie/6/external_ids",
-    ]);
+    const paths = t.urls.map((u) => u.pathname);
+    expect(paths.slice(0, 2)).toEqual(["/3/list/8136", "/3/list/8136"]);
+    // the id lookups run in parallel, so the order they reach fetch in is not fixed
+    expect(new Set(paths.slice(2))).toEqual(
+      new Set(["/3/movie/2/external_ids", "/3/movie/6/external_ids"]),
+    );
+    expect(paths).toHaveLength(4);
     const series = await tmdbListPage(t.api, 8136, "series", 0, t.ctx);
     expect(series.map((m) => m.id)).toEqual(["tt4"]);
     // the list and the movie ids come from the cache now: only the series lookup was new
