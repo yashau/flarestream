@@ -1,9 +1,10 @@
 /**
- * "Airing Tonight": TVmaze's keyless TV schedule for one country and day
- * (GET https://api.tvmaze.com/schedule?country=US&date=YYYY-MM-DD), one row per show (its
+ * "Airing Tonight": TVmaze's keyless schedules for one country and day, broadcast
+ * (GET https://api.tvmaze.com/schedule?country=US&date=YYYY-MM-DD) and streaming
+ * (GET /schedule/web?country=…&date=…, show under _embedded), merged into one row per show (its
  * first episode of the day), in airing order, news and talk shows left out. The day is the
  * country's own date. TVmaze allows 20 requests per 10 s per IP and every addon on a
- * datacenter shares one egress, so each (country, day) is kept in the Cache API for
+ * datacenter shares one egress, so each (country, day) row (two calls) is kept in the Cache API for
  * SCHEDULE_TTL_S.
  *
  * Ids: the show's IMDb id when TVmaze has it, else "tvdb:<id>" (served by this addon); shows
@@ -19,7 +20,8 @@ export const SCHEDULE_TTL_S = 3600;
 export const TVMAZE_TIMEOUT_MS = 6000;
 /** most shows in the row (the catalog is not paged) */
 export const MAX_SCHEDULE_ITEMS = 100;
-const NS = "browse-tvmaze-v1";
+/** Cache API namespace of schedule rows (MetaPreview[]): bump when the stored shape changes */
+export const TVMAZE_EDGE_NS = "browse-tvmaze-v1";
 const SKIPPED_TYPES = new Set(["news", "talk show"]);
 
 /** Time zone that decides "today" per country (others: UTC). */
@@ -47,8 +49,13 @@ interface TvmazeShow {
 
 interface TvmazeEpisode {
   airstamp?: string | null;
+  /** broadcast schedule */
   show?: TvmazeShow;
+  /** streaming schedule */
+  _embedded?: { show?: TvmazeShow } | null;
 }
+
+const showOf = (e: TvmazeEpisode) => e.show ?? e._embedded?.show;
 
 /** The country a request is for: a known genre option, else the settings region. */
 export function scheduleCountry(genre: string | null, region: string): string {
@@ -100,13 +107,13 @@ function preview(show: TvmazeShow): MetaPreview | null {
 /** The schedule's shows as previews: first airing per show, in airing order. */
 export function scheduleToPreviews(episodes: readonly TvmazeEpisode[]): MetaPreview[] {
   const sorted = episodes
-    .filter((e) => e.show && !SKIPPED_TYPES.has((e.show.type ?? "").toLowerCase()))
-    .map((e, i) => ({ e, i, t: Date.parse(e.airstamp ?? "") }))
+    .map((e, i) => ({ show: showOf(e), i, t: Date.parse(e.airstamp ?? "") }))
+    .filter(({ show }) => show && !SKIPPED_TYPES.has((show.type ?? "").toLowerCase()))
     .sort((a, b) => (a.t || 0) - (b.t || 0) || a.i - b.i);
   const seen = new Set<string>();
   const out: MetaPreview[] = [];
-  for (const { e } of sorted) {
-    const p = e.show ? preview(e.show) : null;
+  for (const { show } of sorted) {
+    const p = show ? preview(show) : null;
     if (!p || seen.has(p.id)) continue;
     seen.add(p.id);
     out.push(p);
@@ -118,21 +125,32 @@ export function scheduleToPreviews(episodes: readonly TvmazeEpisode[]): MetaPrev
 /** Tonight's shows in a country. */
 export async function schedule(country: string, ctx: BrowseCtx): Promise<MetaPreview[]> {
   const date = localDate(country, ctx.now);
-  const store = edgeJson(ctx.edge, ctx.origin, NS);
+  const store = edgeJson(ctx.edge, ctx.origin, TVMAZE_EDGE_NS);
   const key = `${country}:${date}`;
   const hit = await store.get<MetaPreview[]>(key);
   if (Array.isArray(hit)) return hit;
-  const url = new URL(`${TVMAZE_API}/schedule`);
-  url.searchParams.set("country", country);
-  url.searchParams.set("date", date);
-  const body = await fetchJson<TvmazeEpisode[] | null>(url.toString(), {
-    label: "TVmaze",
-    timeoutMs: TVMAZE_TIMEOUT_MS,
-    retries: 1,
-    signal: ctx.signal,
-    fetch: ctx.fetch,
-  });
-  const metas = scheduleToPreviews(Array.isArray(body) ? body : []);
-  if (metas.length > 0) await store.put(key, metas, SCHEDULE_TTL_S);
+  const day = async (path: string) => {
+    const url = new URL(`${TVMAZE_API}${path}`);
+    url.searchParams.set("country", country);
+    url.searchParams.set("date", date);
+    const body = await fetchJson<TvmazeEpisode[] | null>(url.toString(), {
+      label: "TVmaze",
+      timeoutMs: TVMAZE_TIMEOUT_MS,
+      retries: 1,
+      signal: ctx.signal,
+      fetch: ctx.fetch,
+    });
+    return Array.isArray(body) ? body : [];
+  };
+  const [tv, web] = await Promise.allSettled([day("/schedule"), day("/schedule/web")]);
+  if (tv.status === "rejected" && web.status === "rejected") throw tv.reason;
+  const episodes = [
+    ...(tv.status === "fulfilled" ? tv.value : []),
+    ...(web.status === "fulfilled" ? web.value : []),
+  ];
+  // a half answer is served but not kept, so the next request asks again
+  const complete = tv.status === "fulfilled" && web.status === "fulfilled";
+  const metas = scheduleToPreviews(episodes);
+  if (complete && metas.length > 0) await store.put(key, metas, SCHEDULE_TTL_S);
   return metas;
 }

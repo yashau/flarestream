@@ -56,18 +56,37 @@ describe("TVmaze schedule", () => {
     expect(plainText("<p>A&#39;s <i>b</i></p>\n")).toBe("A's b");
   });
 
-  it("asks once per country and day, then serves the cached row for an hour", async () => {
+  it("merges broadcast and streaming schedules, asks once per country and day, caches an hour", async () => {
     const t = testCtx((u) =>
       u.pathname === "/schedule"
         ? [{ airstamp: "2026-12-10T23:00:00+00:00", show: show(9) }]
-        : undefined,
+        : u.pathname === "/schedule/web"
+          ? [
+              { airstamp: "2026-12-10T08:00:00+00:00", _embedded: { show: show(8) } },
+              { airstamp: "2026-12-10T09:00:00+00:00", _embedded: { show: show(9) } },
+            ]
+          : undefined,
     );
     const metas = await schedule("US", t.ctx);
-    expect(metas.map((m) => m.id)).toEqual(["tt9"]);
-    expect(t.urls.map((u) => u.href)).toEqual([
-      `https://api.tvmaze.com/schedule?country=US&date=${localDate("US", NOW)}`,
+    expect(metas.map((m) => m.id)).toEqual(["tt8", "tt9"]);
+    const date = localDate("US", NOW);
+    expect(t.urls.map((u) => u.href).sort()).toEqual([
+      `https://api.tvmaze.com/schedule/web?country=US&date=${date}`,
+      `https://api.tvmaze.com/schedule?country=US&date=${date}`,
     ]);
     await schedule("US", t.ctx);
-    expect(t.urls).toHaveLength(1);
+    expect(t.urls).toHaveLength(2);
+  });
+
+  it("serves half a schedule when one call fails, without caching it", async () => {
+    const t = testCtx((u) =>
+      u.pathname === "/schedule"
+        ? [{ airstamp: "2026-12-10T23:00:00+00:00", show: show(9) }]
+        : new Response("down", { status: 500 }),
+    );
+    expect((await schedule("GB", t.ctx)).map((m) => m.id)).toEqual(["tt9"]);
+    const before = t.urls.length;
+    await schedule("GB", t.ctx);
+    expect(t.urls.length).toBeGreaterThan(before);
   });
 });

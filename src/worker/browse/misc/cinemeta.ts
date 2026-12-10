@@ -1,7 +1,9 @@
 /**
- * "IMDb Top": Cinemeta's keyless `top` catalog
+ * "IMDb Top" without MDBList (imdb-top.ts): Cinemeta's keyless `top` catalog
  * (GET https://v3-cinemeta.strem.io/catalog/{type}/top[/genre=…&skip=…].json), 50 items a page,
- * already keyed by IMDb id. "All" asks without a genre.
+ * already keyed by IMDb id. "All" asks without a genre. Cinemeta has no catalog ranked by IMDb
+ * rating (its `imdbRating` catalog is "Featured", unordered), so this is its popularity order.
+ * Every item is kept (tmdb: when it lacks an IMDb id) so the client's next skip stays aligned.
  */
 import type { BrowseType } from "@shared/browse.ts";
 import { fetchJson } from "../../lib/http.ts";
@@ -16,6 +18,7 @@ export const CINEMETA_TIMEOUT_MS = 6000;
 interface CinemetaItem {
   id?: string;
   imdb_id?: string;
+  moviedb_id?: number;
   name?: string;
   poster?: string;
   background?: string;
@@ -43,9 +46,11 @@ function str(v: unknown): string | undefined {
 }
 
 export function cinemetaPreview(item: CinemetaItem, type: BrowseType): MetaPreview | null {
-  const id = [item.imdb_id, item.id].find((v) => typeof v === "string" && /^tt\d+$/.test(v));
-  const name = str(item.name);
-  if (!id || !name) return null;
+  const tt = [item.imdb_id, item.id].find((v) => typeof v === "string" && /^tt\d+$/.test(v));
+  const tmdb = Number.isInteger(item.moviedb_id) ? `tmdb:${item.moviedb_id}` : undefined;
+  const id = tt ?? tmdb;
+  if (!id) return null;
+  const name = str(item.name) ?? id;
   const out: MetaPreview = { id, type, name };
   const fields = {
     poster: str(item.poster),

@@ -12,7 +12,7 @@ import { edgeJson } from "../../lib/edge-cache.ts";
 import { MAX_OUTBOUND_CONNECTIONS, settledWithLimit } from "../../lib/http.ts";
 import type { TmdbApi } from "../tmdb/api.ts";
 import type { BrowseCtx, MetaPreview } from "../types.ts";
-import { itemIsType, tmdbKind, tmdbPreviews, type TmdbItem } from "./tmdb-items.ts";
+import { itemIsType, tmdbKind, tmdbPreviews, usableItem, type TmdbItem } from "./tmdb-items.ts";
 
 /** items per catalog page (TMDB's own page size) */
 export const TMDB_PAGE_SIZE = 20;
@@ -22,7 +22,8 @@ export const MAX_LIST_PAGES = 20;
 export const MAX_DISCOVER_PAGE = 500;
 /** how long a whole TMDB list or collection is kept */
 export const LIST_TTL_S = 6 * 3600;
-const NS = "browse-tmdb-lists-v1";
+/** Cache API namespace of whole lists/collections (TmdbItem[]): bump when the stored shape changes */
+export const TMDB_LISTS_EDGE_NS = "browse-tmdb-lists-v1";
 
 interface Paged<T> {
   page?: number;
@@ -44,7 +45,7 @@ async function cachedItems(
   key: string,
   load: () => Promise<TmdbItem[]>,
 ): Promise<TmdbItem[]> {
-  const store = edgeJson(ctx.edge, ctx.origin, NS);
+  const store = edgeJson(ctx.edge, ctx.origin, TMDB_LISTS_EDGE_NS);
   const hit = await store.get<TmdbItem[]>(key);
   if (Array.isArray(hit)) return hit;
   const items = await load();
@@ -59,7 +60,7 @@ async function slicePage(
   skip: number,
   ctx: BrowseCtx,
 ): Promise<MetaPreview[]> {
-  let items = all;
+  let items = all.filter((i) => usableItem(i, ctx));
   if (ctx.settings.hideUnreleased) items = items.filter((i) => released(i, type, ctx.now));
   return tmdbPreviews(api, items.slice(skip, skip + TMDB_PAGE_SIZE), type, ctx);
 }
@@ -158,6 +159,9 @@ export async function tmdbDiscoverPage(
     `/discover/${tmdbKind(type)}`,
     discoverQuery(params, sort, page, ctx),
   );
-  const items = (res?.results ?? []).slice(skip % TMDB_PAGE_SIZE);
+  // nothing is left out (TMDB applies include_adult), so pages stay aligned with skip
+  const items = (res?.results ?? [])
+    .filter((i) => Number.isInteger(i.id))
+    .slice(skip % TMDB_PAGE_SIZE);
   return tmdbPreviews(api, items, type, ctx);
 }

@@ -444,8 +444,8 @@ export const CATALOGS: readonly CatalogDef[] = [
     "misc",
     { movie: IMDB_TOP_GENRES, series: IMDB_TOP_GENRES },
     { movie: "IMDb Top", series: "IMDb Top" },
-    "IMDb's top titles (Cinemeta, keyless).",
-  ),
+    "IMDb Top 250 in rank order (MDBList); without MDBLIST_API_KEY, Cinemeta's popular titles.",
+  ).map((d): CatalogDef => ({ ...d, improvedBy: "MDBLIST_API_KEY" })),
   ...search(
     "fs.search",
     "tmdb",

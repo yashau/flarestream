@@ -2,16 +2,18 @@
  * MDBList lists for list slots (needs MDBLIST_API_KEY; empty without it).
  *
  * GET https://api.mdblist.com/lists/{id | user/slug}/items?limit&offset&mediatype&sort&order
- * with `unified=true` (one array, list order) and `append_to_response=poster`. The free tier
- * allows about 1000 requests a day, so a page is MDBLIST_PAGE_SIZE items (Stremio then asks
- * for skip = 100, 200, …) and each (list, type, sort, page) is kept in the Cache API for
- * MDBLIST_TTL_S, shared by every addon of the instance. The key goes in the `apikey` query
+ * with `unified=true` (one array, list order) and `append_to_response=genres,poster`. The free tier
+ * allows about 1000 requests a day, so the list is read in blocks of MDBLIST_PAGE_SIZE items,
+ * each (list, type, sort, block) kept in the Cache API for MDBLIST_TTL_S and shared by every
+ * addon of the instance. Pages are cut from the filtered blocks (paging.ts), so leaving adult
+ * titles out never repeats items on the next page. The key goes in the `apikey` query
  * parameter, so the URL is treated as secret (fetchJson never prints it).
  */
 import type { BrowseType } from "@shared/browse.ts";
 import { parseSort } from "@shared/list-refs.ts";
 import { edgeJson } from "../../lib/edge-cache.ts";
 import { fetchJson } from "../../lib/http.ts";
+import { filteredPage } from "./paging.ts";
 import { TMDB_IMAGE_BASE } from "../tmdb/api.ts";
 import type { BrowseCtx, MetaPreview } from "../types.ts";
 
@@ -21,7 +23,10 @@ export const MDBLIST_PAGE_SIZE = 100;
 /** how long one list page is kept */
 export const MDBLIST_TTL_S = 6 * 3600;
 export const MDBLIST_TIMEOUT_MS = 6000;
-const NS = "browse-mdblist-v1";
+/** Cache API namespace of list blocks (MdblistItem[]): bump when the stored shape changes */
+export const MDBLIST_EDGE_NS = "browse-mdblist-v2";
+/** most blocks read for one page */
+export const MDBLIST_MAX_BLOCKS = 20;
 
 /** The fields of an MDBList list item we read. */
 export interface MdblistItem {
@@ -33,6 +38,8 @@ export interface MdblistItem {
   release_year?: number | string | null;
   poster?: string | null;
   adult?: number | boolean | null;
+  /** with append_to_response=genres: lowercase genre names */
+  genres?: string[] | null;
 }
 
 const mediatype = (type: BrowseType) => (type === "movie" ? "movie" : "show");
@@ -87,7 +94,7 @@ export function mdblistItemsUrl(
   url.searchParams.set("offset", String(offset));
   url.searchParams.set("mediatype", mediatype(type));
   url.searchParams.set("unified", "true");
-  url.searchParams.set("append_to_response", "poster");
+  url.searchParams.set("append_to_response", "genres,poster");
   const s = sort && sort !== "default" ? parseSort(sort) : null;
   if (s) {
     url.searchParams.set("sort", s.field);
@@ -112,14 +119,18 @@ export async function mdblistPage(
   skip: number,
   sort: string | undefined,
   ctx: BrowseCtx,
+  /** further filter (e.g. a genre), applied before pages are cut */
+  filter: (item: MdblistItem) => boolean = () => true,
 ): Promise<MetaPreview[]> {
   const apiKey = ctx.keys.mdblist;
   if (!apiKey) return [];
-  const store = edgeJson(ctx.edge, ctx.origin, NS);
-  const key = JSON.stringify([list.toLowerCase(), type, sort ?? null, skip]);
-  let items = await store.get<MdblistItem[]>(key);
-  if (!Array.isArray(items)) {
-    const body = await fetchJson<ItemsBody>(mdblistItemsUrl(list, type, skip, sort, apiKey), {
+  const store = edgeJson(ctx.edge, ctx.origin, MDBLIST_EDGE_NS);
+  const block = async (index: number): Promise<MdblistItem[]> => {
+    const offset = index * MDBLIST_PAGE_SIZE;
+    const key = JSON.stringify([list.toLowerCase(), type, sort ?? null, offset]);
+    const hit = await store.get<MdblistItem[]>(key);
+    if (Array.isArray(hit)) return hit;
+    const body = await fetchJson<ItemsBody>(mdblistItemsUrl(list, type, offset, sort, apiKey), {
       label: "MDBList",
       secrets: [apiKey],
       timeoutMs: MDBLIST_TIMEOUT_MS,
@@ -127,14 +138,19 @@ export async function mdblistPage(
       signal: ctx.signal,
       fetch: ctx.fetch,
     });
-    items = itemsOf(body, type);
+    const items = itemsOf(body, type);
     if (items.length > 0) await store.put(key, items, MDBLIST_TTL_S);
-  }
-  const metas: MetaPreview[] = [];
-  for (const item of items) {
-    if (!ctx.settings.includeAdult && (item.adult === 1 || item.adult === true)) continue;
-    const p = mdblistPreview(item, type);
-    if (p) metas.push(p);
-  }
-  return metas;
+    return items;
+  };
+  const adultOk = ctx.settings.includeAdult;
+  const items = await filteredPage({
+    skip,
+    size: MDBLIST_PAGE_SIZE,
+    blockSize: MDBLIST_PAGE_SIZE,
+    maxBlocks: MDBLIST_MAX_BLOCKS,
+    block,
+    keep: (i) =>
+      (adultOk || !(i.adult === 1 || i.adult === true)) && filter(i) && !!mdblistPreview(i, type),
+  });
+  return items.flatMap((i) => mdblistPreview(i, type) ?? []);
 }

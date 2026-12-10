@@ -27,7 +27,7 @@ describe("MDBList list pages", () => {
       offset: "100",
       mediatype: "show",
       unified: "true",
-      append_to_response: "poster",
+      append_to_response: "genres,poster",
       sort: "imdbrating",
       order: "desc",
       apikey: KEY,
@@ -76,6 +76,32 @@ describe("MDBList list pages", () => {
     const err = await mdblistPage("1", "movie", 0, undefined, t.ctx).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HttpError);
     expect(String((err as Error).message)).not.toContain(KEY);
+  });
+
+  it("pages over the filtered list: no repeats or gaps when adult titles are left out", async () => {
+    const block0 = Array.from({ length: 100 }, (_, i) => ({
+      title: `M${i}`,
+      imdb_id: `tt${i}`,
+      mediatype: "movie",
+      adult: i === 5 ? 1 : 0,
+    }));
+    const block1 = Array.from({ length: 50 }, (_, i) => ({
+      title: `M${100 + i}`,
+      imdb_id: `tt${100 + i}`,
+      mediatype: "movie",
+    }));
+    const t = testCtx((u) => (u.searchParams.get("offset") === "0" ? block0 : block1), {
+      keys: { mdblist: KEY },
+    });
+    const first = await mdblistPage("1", "movie", 0, undefined, t.ctx);
+    const second = await mdblistPage("1", "movie", first.length, undefined, t.ctx);
+    const ids = [...first, ...second].map((m) => m.id);
+    expect(first).toHaveLength(100);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toHaveLength(149);
+    expect(ids).not.toContain("tt5");
+    // two blocks fetched once each; the second page re-reads both from the cache
+    expect(t.urls.map((u) => u.searchParams.get("offset"))).toEqual(["0", "100"]);
   });
 
   it("drops items of the other type", () => {
