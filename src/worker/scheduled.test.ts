@@ -1,6 +1,14 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { MemoryRepo } from "./db/memory-repo.ts";
-import { EVENT_RETENTION_DAYS, runRetention } from "./scheduled.ts";
+import type { LibraryAdmin } from "./debrid/library-admin.ts";
+import { makeEnv } from "./routes/test-fakes.ts";
+import {
+  DAILY_CRON,
+  EVENT_RETENTION_DAYS,
+  IMPORT_CRON,
+  runRetention,
+  runScheduled,
+} from "./scheduled.ts";
 import { PACK_PIN_TTL_DAYS } from "./pack-pin.ts";
 import { LEARNED_RETENTION_DAYS } from "./sources/learned.ts";
 
@@ -76,5 +84,34 @@ describe("runRetention", () => {
     });
     await runRetention(repo, now);
     expect([...repo.failed.keys()]).toEqual(["b".repeat(40)]);
+  });
+});
+
+describe("runScheduled", () => {
+  it("the daily cron also runs the opt-in library clean-up; the import cron doesn't", async () => {
+    const repo = new MemoryRepo();
+    const now = Date.parse("2026-12-10T03:17:00.000Z");
+    await repo.recordLibraryAdd({
+      accountId: "acc1",
+      itemId: "1",
+      hash: "a".repeat(40),
+      title: null,
+      addedAt: "2026-11-01T00:00:00.000Z",
+      playedAt: "2026-11-01T00:00:00.000Z",
+    });
+    await repo.setCleanupSetting("acc1", { enabled: true, days: 14 });
+    const removed: string[] = [];
+    const admin: LibraryAdmin = {
+      list: async () => [{ id: "1", hash: "a".repeat(40), name: "x", finished: true }],
+      remove: async (id) => {
+        removed.push(id);
+      },
+    };
+    const open = vi.fn(async () => admin);
+    const env = makeEnv();
+    await runScheduled(IMPORT_CRON, env, repo, now, {}, open);
+    expect(open).not.toHaveBeenCalled();
+    await runScheduled(DAILY_CRON, env, repo, now, {}, open);
+    expect(removed).toEqual(["1"]);
   });
 });

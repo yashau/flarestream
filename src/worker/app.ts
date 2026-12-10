@@ -10,6 +10,7 @@ import { defaultEdgeCache } from "./lib/edge-cache.ts";
 import { errorMessage, redact, type HonoEnv } from "./lib/env.ts";
 import { addonRoutes } from "./routes/admin-addons.ts";
 import { browseRoutes } from "./routes/admin-browse.ts";
+import { cleanupRoutes } from "./routes/admin-cleanup.ts";
 import { instanceRoutes } from "./routes/admin-instance.ts";
 import { accountRoutes, templateRoutes } from "./routes/admin-library.ts";
 import { sourceRoutes } from "./routes/admin-sources.ts";
@@ -40,6 +41,7 @@ export function createApp(deps: AppDeps, opts: AppOptions = {}) {
   app.get("/api/health", (c) => c.json({ ok: true }));
   app.route("/api/instance", instanceRoutes(sc));
   app.route("/api/accounts", accountRoutes(sc));
+  app.route("/api/accounts", cleanupRoutes(sc));
   app.route("/api/templates", templateRoutes(sc));
   app.route("/api/addons", addonRoutes(sc));
   app.route("/api/addons", browseRoutes(sc));

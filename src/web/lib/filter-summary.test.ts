@@ -28,6 +28,11 @@ describe("summarizeFilters: languages", () => {
     expect(summarizeFilters(profile({ hideUnreleased: true }))).toContain("Hides unreleased");
     expect(summarizeFilters(profile({}))).not.toContain("Hides unreleased");
   });
+
+  it("mentions next-episode preparation only when it is on", () => {
+    expect(summarizeFilters(profile({ precacheNext: true }))).toContain("Prepares next episode");
+    expect(summarizeFilters(profile({}))).not.toContain("Prepares next episode");
+  });
 });
 
 describe("summarizeFilters", () => {

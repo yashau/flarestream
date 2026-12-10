@@ -198,6 +198,8 @@ describe("pool cache key", () => {
       "libraryCatalog:catalog",
       "maxPerResolution:serve",
       "maxResults:serve",
+      // acts after a play only (precache-next.ts)
+      "precacheNext:serve",
     ]);
   });
 

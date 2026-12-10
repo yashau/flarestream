@@ -19,6 +19,11 @@ import {
   type TemplateRecord,
 } from "./repo.ts";
 import { D1LearnedStore, type LearnedEntry, type LearnedQuery } from "./learned-store.ts";
+import {
+  D1LibraryStore,
+  type LibraryAddRecord,
+  type LibraryCleanupSetting,
+} from "./library-store.ts";
 import { D1PackPinStore } from "./pack-pin-store.ts";
 import { D1SourceStore, type SourceRecord } from "./source-store.ts";
 
@@ -169,11 +174,35 @@ export class D1Repo implements Repo {
   readonly #sources: D1SourceStore;
   readonly #learned: D1LearnedStore;
   readonly #pins: D1PackPinStore;
+  readonly #library: D1LibraryStore;
   constructor(db: SqlDatabase) {
     this.#db = db;
     this.#sources = new D1SourceStore(db);
     this.#learned = new D1LearnedStore(db);
     this.#pins = new D1PackPinStore(db);
+    this.#library = new D1LibraryStore(db);
+  }
+
+  recordLibraryAdd(rec: LibraryAddRecord) {
+    return this.#library.recordLibraryAdd(rec);
+  }
+  touchLibraryAdd(accountId: string, hash: string, at: string) {
+    return this.#library.touchLibraryAdd(accountId, hash, at);
+  }
+  listLibraryAdds(accountId: string) {
+    return this.#library.listLibraryAdds(accountId);
+  }
+  forgetLibraryAdds(accountId: string, itemIds: string[]) {
+    return this.#library.forgetLibraryAdds(accountId, itemIds);
+  }
+  getCleanupSetting(accountId: string) {
+    return this.#library.getCleanupSetting(accountId);
+  }
+  setCleanupSetting(accountId: string, s: LibraryCleanupSetting) {
+    return this.#library.setCleanupSetting(accountId, s);
+  }
+  listCleanupAccounts() {
+    return this.#library.listCleanupAccounts();
   }
 
   setPackPin(addonId: string, titleId: string, hash: string | null, at: string) {

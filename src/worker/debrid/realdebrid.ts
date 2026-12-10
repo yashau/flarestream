@@ -243,6 +243,13 @@ export function createRealDebridProvider(
     }
 
     const id = await addMagnet(target);
+    const out = await afterAdd(id, target);
+    // recorded for the library clean-up (an error result means it was removed or failed)
+    return out.status === "error" ? out : { ...out, added: id };
+  }
+
+  /** A torrent this resolve has just added: play it, or report why not. */
+  async function afterAdd(id: string, target: PlayTarget): Promise<ResolveResult> {
     const i = await poll(id, (x) => !CONVERTING.has(x.status ?? ""));
     if (i.status !== "waiting_files_selection") {
       if (i.status === "downloaded") {
