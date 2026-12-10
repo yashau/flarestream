@@ -1,5 +1,11 @@
 import type { AccountTestResult, DebridAccount } from "@shared/api.ts";
-import { CircleAlertIcon, CircleCheckIcon, FlaskConicalIcon, Trash2Icon } from "lucide-react";
+import {
+  CircleAlertIcon,
+  CircleCheckIcon,
+  FlaskConicalIcon,
+  PencilIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,12 +18,14 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Spinner } from "@/components/ui/spinner";
+import { isFull, usageLabel } from "@/lib/accounts";
 import { useTestAccount } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { PROVIDER_LABELS } from "@/lib/providers";
 
 interface AccountItemProps {
   account: DebridAccount;
+  onEdit: (account: DebridAccount) => void;
   onDelete: (account: DebridAccount) => void;
 }
 
@@ -36,13 +44,10 @@ function TestResult({ result }: { result: AccountTestResult }) {
   );
 }
 
-export function AccountItem({ account, onDelete }: AccountItemProps) {
+export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
   const test = useTestAccount();
   const [result, setResult] = useState<AccountTestResult | null>(null);
-  const usage =
-    account.addonCount === 0
-      ? "Not used yet"
-      : `Used by ${account.addonCount} addon${account.addonCount === 1 ? "" : "s"}`;
+  const full = isFull(account);
 
   return (
     <Item variant="outline" className="flex-wrap">
@@ -50,9 +55,13 @@ export function AccountItem({ account, onDelete }: AccountItemProps) {
         <ItemTitle>
           {account.name}
           <Badge variant="secondary">{PROVIDER_LABELS[account.provider]}</Badge>
+          <Badge variant={full ? "outline" : "secondary"}>
+            {usageLabel(account)}
+            {full && account.provider === "torbox" && " · full"}
+          </Badge>
         </ItemTitle>
         <ItemDescription>
-          Key ••••{account.keyHint} · {usage} ·{" "}
+          Key ••••{account.keyHint} ·{" "}
           <span title={formatDateTime(account.createdAt)}>
             added {formatDateTime(account.createdAt)}
           </span>
@@ -71,6 +80,10 @@ export function AccountItem({ account, onDelete }: AccountItemProps) {
             <FlaskConicalIcon data-icon="inline-start" aria-hidden />
           )}
           Test
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => onEdit(account)}>
+          <PencilIcon data-icon="inline-start" aria-hidden />
+          Edit
         </Button>
         <Button
           variant="ghost"

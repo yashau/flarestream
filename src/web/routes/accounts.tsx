@@ -6,6 +6,7 @@ import { useState } from "react";
 import { AccountItem } from "@/components/accounts/account-item";
 import { AddAccountDialog } from "@/components/accounts/add-account-dialog";
 import { DeleteAccountDialog } from "@/components/accounts/delete-account-dialog";
+import { EditAccountDialog } from "@/components/accounts/edit-account-dialog";
 import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -32,6 +33,7 @@ export const Route = createFileRoute("/accounts")({
 function AccountsPage() {
   const accounts = useQuery(accountsQuery);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<DebridAccount | null>(null);
   const [deleting, setDeleting] = useState<DebridAccount | null>(null);
 
   const addButton = (
@@ -45,7 +47,7 @@ function AccountsPage() {
     <>
       <PageHeader
         title="Debrid accounts"
-        description="The accounts your addons stream through. Several addons can share one account."
+        description="The accounts your addons stream through. A TorBox account can be shared by as many people as you allow; a Real-Debrid key serves one person."
         actions={accounts.data?.length ? addButton : undefined}
       />
       <Alert>
@@ -79,11 +81,22 @@ function AccountsPage() {
       ) : (
         <ItemGroup>
           {accounts.data.map((account) => (
-            <AccountItem key={account.id} account={account} onDelete={setDeleting} />
+            <AccountItem
+              key={account.id}
+              account={account}
+              onEdit={setEditing}
+              onDelete={setDeleting}
+            />
           ))}
         </ItemGroup>
       )}
       <AddAccountDialog open={adding} onOpenChange={setAdding} />
+      <EditAccountDialog
+        account={editing}
+        onOpenChange={(open) => {
+          if (!open) setEditing(null);
+        }}
+      />
       <DeleteAccountDialog
         account={deleting}
         onOpenChange={(open) => {

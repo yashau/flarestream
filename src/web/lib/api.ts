@@ -14,6 +14,7 @@ import type {
   PreviewResult,
   Template,
   TemplateInput,
+  UpdateAccountInput,
   UpdateAddonInput,
 } from "@shared/api.ts";
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -97,6 +98,7 @@ function cacheAddon(qc: QueryClient, addon: Addon) {
   void qc.invalidateQueries({ queryKey: queryKeys.accounts });
 }
 
+/** Errors (e.g. 409 account full, 400 bad key) are shown inline in the new-addon form. */
 export function useCreateAddon() {
   const qc = useQueryClient();
   return useMutation({
@@ -105,11 +107,11 @@ export function useCreateAddon() {
       cacheAddon(qc, addon);
       toast.success(`Addon for ${addon.recipient} created`);
     },
-    onError,
   });
 }
 
-export function useUpdateAddon(id: string, successMessage = "Addon saved") {
+/** `toastErrors: false` when the caller shows errors inline (e.g. 409 account full). */
+export function useUpdateAddon(id: string, successMessage = "Addon saved", toastErrors = true) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: UpdateAddonInput) =>
@@ -119,7 +121,7 @@ export function useUpdateAddon(id: string, successMessage = "Addon saved") {
       if (input.filters) void qc.invalidateQueries({ queryKey: queryKeys.preview(id) });
       toast.success(successMessage);
     },
-    onError,
+    onError: toastErrors ? onError : undefined,
   });
 }
 
@@ -174,7 +176,20 @@ export function useCreateAccount() {
       void qc.invalidateQueries({ queryKey: queryKeys.accounts });
       toast.success(`Added ${account.name}`);
     },
-    onError,
+    // errors (400 bad key / limit) are shown inline in the form
+  });
+}
+
+/** Errors (400 Real-Debrid limit, 409 limit below usage) are shown inline by the caller. */
+export function useUpdateAccount(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateAccountInput) =>
+      apiRequest<DebridAccount>("PATCH", `/api/accounts/${enc(id)}`, input),
+    onSuccess: (account) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.accounts });
+      toast.success(`Saved ${account.name}`);
+    },
   });
 }
 

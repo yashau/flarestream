@@ -69,18 +69,16 @@ function AddonsPage() {
             </EmptyMedia>
             <EmptyTitle>No addons yet</EmptyTitle>
             <EmptyDescription>
-              {accounts.data.length === 0
-                ? "Start by adding the TorBox or Real-Debrid account the addons will stream through. Then create one addon per person you share with."
-                : "Create one addon per person you share with. They get their own install link, filters and stats."}
+              Create one addon per person you share with. They get their own install link, filters
+              and stats. Use their own TorBox or Real-Debrid key, or a TorBox account you share.
             </EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            {accounts.data.length === 0 ? (
-              <Button nativeButton={false} render={<Link to="/accounts" />}>
-                Add debrid account
+          <EmptyContent className="flex-row flex-wrap justify-center">
+            {newButton}
+            {accounts.data.length === 0 && (
+              <Button variant="outline" nativeButton={false} render={<Link to="/accounts" />}>
+                Add a shared account
               </Button>
-            ) : (
-              newButton
             )}
           </EmptyContent>
         </Empty>

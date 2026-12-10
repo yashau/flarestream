@@ -29,14 +29,51 @@ export interface DebridAccount {
   createdAt: string;
   /** number of addons using this account */
   addonCount: number;
+  /**
+   * How many addons may use this account. Always 1 for Real-Debrid (one stream at a time);
+   * for TorBox an owner-set number (default 1), editable via PATCH.
+   */
+  maxAddons: number;
 }
 
-export const createAccountSchema = z.object({
-  name: z.string().trim().min(1).max(60),
-  provider: z.enum(DEBRID_PROVIDERS),
-  apiKey: z.string().trim().min(8).max(200),
-});
+export const MAX_ADDONS_LIMIT = 100;
+/** Real-Debrid allows one stream at a time, so each of its keys serves exactly one addon. */
+export const REALDEBRID_MAX_ADDONS = 1;
+export const REALDEBRID_MAX_ADDONS_MESSAGE =
+  "Real-Debrid allows one stream at a time, so a Real-Debrid account serves exactly one addon";
+
+const accountNameSchema = z.string().trim().min(1).max(60);
+const apiKeySchema = z.string().trim().min(8).max(200);
+const maxAddonsSchema = z.number().int().min(1).max(MAX_ADDONS_LIMIT);
+
+export const createAccountSchema = z
+  .object({
+    name: accountNameSchema,
+    provider: z.enum(DEBRID_PROVIDERS),
+    apiKey: apiKeySchema,
+    /** TorBox: owner-set, default 1. Real-Debrid accepts only 1 (400 otherwise). */
+    maxAddons: maxAddonsSchema.optional(),
+  })
+  .refine(
+    (v) =>
+      v.provider !== "realdebrid" ||
+      v.maxAddons === undefined ||
+      v.maxAddons === REALDEBRID_MAX_ADDONS,
+    { path: ["maxAddons"], message: REALDEBRID_MAX_ADDONS_MESSAGE },
+  );
 export type CreateAccountInput = z.infer<typeof createAccountSchema>;
+
+/** PATCH /api/accounts/:id body. */
+export const updateAccountSchema = z
+  .object({
+    name: accountNameSchema,
+    /** replaces the stored (encrypted) key */
+    apiKey: apiKeySchema,
+    /** 409 when below the account's addonCount; 400 for Real-Debrid unless it is 1 */
+    maxAddons: maxAddonsSchema,
+  })
+  .partial();
+export type UpdateAccountInput = z.infer<typeof updateAccountSchema>;
 
 export interface AccountTestResult {
   ok: boolean;
@@ -98,15 +135,38 @@ export interface Addon {
   stats: AddonSummaryStats;
 }
 
-export const createAddonSchema = z.object({
-  name: z.string().trim().min(1).max(40).default("FlareStream"),
-  recipient: z.string().trim().min(1).max(60),
-  note: z.string().trim().max(300).default(""),
-  debridAccountId: z.string().min(1),
-  /** copy filters from this template; ignored when `filters` is given */
-  templateId: z.string().min(1).nullable().default(null),
-  filters: filterProfileSchema.optional(),
+/** A dedicated debrid account created together with an addon (POST /api/addons). */
+export const newAccountSchema = z.object({
+  provider: z.enum(DEBRID_PROVIDERS),
+  apiKey: apiKeySchema,
+  /** default "<recipient> · TorBox" / "<recipient> · Real-Debrid" */
+  name: accountNameSchema.optional(),
 });
+export type NewAccountInput = z.infer<typeof newAccountSchema>;
+
+export const ADDON_ACCOUNT_CHOICE_MESSAGE =
+  "Pick an existing debrid account (debridAccountId) or add a new key (newAccount), not both";
+
+export const createAddonSchema = z
+  .object({
+    name: z.string().trim().min(1).max(40).default("FlareStream"),
+    recipient: z.string().trim().min(1).max(60),
+    note: z.string().trim().max(300).default(""),
+    /** exactly one of debridAccountId / newAccount */
+    debridAccountId: z.string().min(1).optional(),
+    /**
+     * Creates a dedicated account (maxAddons 1; raise it later via PATCH for TorBox) and the
+     * addon in one transaction: if the addon cannot be written, no account is left behind.
+     */
+    newAccount: newAccountSchema.optional(),
+    /** copy filters from this template; ignored when `filters` is given */
+    templateId: z.string().min(1).nullable().default(null),
+    filters: filterProfileSchema.optional(),
+  })
+  .refine((v) => (v.debridAccountId === undefined) !== (v.newAccount === undefined), {
+    path: ["debridAccountId"],
+    message: ADDON_ACCOUNT_CHOICE_MESSAGE,
+  });
 export type CreateAddonInput = z.input<typeof createAddonSchema>;
 
 export const updateAddonSchema = z
@@ -203,6 +263,8 @@ export interface PreviewResult {
  *   POST   /api/instance/test                 -> InstanceInfo (integrations probed)
  *   GET    /api/accounts                      -> DebridAccount[]
  *   POST   /api/accounts         CreateAccountInput -> DebridAccount
+ *   PATCH  /api/accounts/:id     UpdateAccountInput -> DebridAccount
+ *            (400 maxAddons other than 1 on Real-Debrid; 409 maxAddons below addonCount)
  *   DELETE /api/accounts/:id                  -> { ok: true }   (409 if used by an addon)
  *   POST   /api/accounts/:id/test             -> AccountTestResult
  *   GET    /api/templates                     -> Template[]  (builtins first)
@@ -211,8 +273,9 @@ export interface PreviewResult {
  *   DELETE /api/templates/:id                 -> { ok: true } (403 for builtins)
  *   GET    /api/addons                        -> Addon[]
  *   POST   /api/addons           CreateAddonInput -> Addon
+ *            (409 when the account is full, i.e. addonCount = maxAddons)
  *   GET    /api/addons/:id                    -> Addon
- *   PATCH  /api/addons/:id       UpdateAddonInput -> Addon
+ *   PATCH  /api/addons/:id       UpdateAddonInput -> Addon  (409 when moving to a full account)
  *   DELETE /api/addons/:id                    -> { ok: true }
  *   POST   /api/addons/:id/rotate-token       -> Addon  (old install links stop working)
  *   GET    /api/addons/:id/stats?days=30      -> AddonStats

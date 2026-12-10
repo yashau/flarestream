@@ -16,6 +16,7 @@ export function accountDto(a: AccountRecord, addonCount: number): DebridAccount 
     keyHint: a.keyHint,
     createdAt: a.createdAt,
     addonCount,
+    maxAddons: a.maxAddons,
   };
 }
 
