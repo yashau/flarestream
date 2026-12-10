@@ -55,7 +55,13 @@ function migrate(db: NodeDb): D1Repo {
 
 describe(`migration ${MIGRATION}`, () => {
   it("deletes removed-kind sources and keeps the others", async () => {
-    const repo = migrate(legacyDb());
+    const db = legacyDb();
+    const repo = migrate(db);
+    // the rows themselves are gone (the store would only hide them)
+    expect(db.prepare("SELECT id, kind FROM sources ORDER BY position").all()).toEqual([
+      { id: "j1", kind: "torznab" },
+      { id: "z1", kind: "zilean" },
+    ]);
     expect((await repo.listSources()).map((s) => [s.id, s.kind])).toEqual([
       ["j1", "torznab"],
       ["z1", "zilean"],
