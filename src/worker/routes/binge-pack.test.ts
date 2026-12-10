@@ -197,7 +197,7 @@ describe("next episode from the pack the person chose", () => {
     expect(hashOf(autoplayNext(list, pack1))).toBe(PACK);
   });
 
-  it("keeps the pack past the pipeline's pre-filter cap", async () => {
+  it("keeps the pack past the pipeline's pre-filter and pool caps", async () => {
     const many = PREFILTER_MAX_RESULTS + 20;
     const { streams, play } = await setup(
       { maxResults: 5, maxPerResolution: 0 },

@@ -168,6 +168,11 @@ describe("formatStream: DV, binge group, filename, notWebReady", () => {
     expect(formatStream(c, ctx).behaviorHints?.bingeGroup).toBe(
       "flarestream|1080p|bluray|sdr|avc|grp",
     );
+    const box = candidate("Inception.COMPLETE.1080p.BluRay.x264-GRP", { hash: "e".repeat(40) });
+    expect(box.parsed.isComplete).toBe(true);
+    expect(formatStream(box, ctx).behaviorHints?.bingeGroup).toBe(
+      "flarestream|1080p|bluray|sdr|avc|grp",
+    );
   });
 
   it("digests hashes to 8 stable hex characters", () => {
