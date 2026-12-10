@@ -1,15 +1,13 @@
 /**
  * TMDB (api.themoviedb.org/3) client: ids → title, aliases, year, season episode counts,
- * original language, whether it is animation, and the release / air dates that make a title
- * "hot" (freshness.ts): movies append release_dates (type 4 = digital), TV details carry
- * last_air_date and next_episode_to_air.
+ * original language and whether it is animation.
  * Verified against developer.themoviedb.org: GET /3/find/{external_id}?external_source=
  * imdb_id|tvdb_id returns movie_results / tv_results; movie alternative titles come as
  * `titles[]`, TV alternative titles as `results[]` (both {iso_3166_1, title, type}).
  */
 import type { MediaRequest, MediaType } from "../core/types.ts";
 import { fetchJson, HttpError } from "../lib/http.ts";
-import { parseYear, uniqueTitles, type MetaFragment } from "./fragment.ts";
+import { parseRuntime, parseYear, uniqueTitles, type MetaFragment } from "./fragment.ts";
 
 export const TMDB_BASE = "https://api.themoviedb.org/3";
 /** Countries whose alternative titles we treat as English aliases. */
@@ -55,29 +53,54 @@ interface DetailsResponse {
   /** ISO 639-1 ("ja"); TMDB uses "xx" for no language */
   original_language?: string;
   genres?: { id?: number; name?: string }[];
-  /** movies, with append_to_response=release_dates */
-  release_dates?: {
-    results?: { iso_3166_1?: string; release_dates?: { release_date?: string; type?: number }[] }[];
-  };
-  last_air_date?: string | null;
-  next_episode_to_air?: { air_date?: string | null } | null;
+  /** movies: minutes */
+  runtime?: number | null;
+  /** TV: typical episode minutes (often empty for newer shows) */
+  episode_run_time?: number[];
+  last_episode_to_air?: TmdbEpisodeRef | null;
+  next_episode_to_air?: TmdbEpisodeRef | null;
+  release_dates?: TmdbReleaseDates;
 }
 
-/** TMDB release type of a digital (VOD / streaming) release */
-export const TMDB_DIGITAL_RELEASE = 4;
+interface TmdbEpisodeRef {
+  runtime?: number | null;
+  air_date?: string | null;
+  season_number?: number;
+  episode_number?: number;
+}
 
-const day = (v: string | null | undefined): string | null =>
-  typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null;
+/** append_to_response=release_dates (movies): per country, typed dates. */
+interface TmdbReleaseDates {
+  results?: { iso_3166_1?: string; release_dates?: { type?: number; release_date?: string }[] }[];
+}
 
-/** earliest digital release date in any country (YYYY-MM-DD), or null */
-export function digitalReleaseOf(d: DetailsResponse): string | null {
-  const dates = (d.release_dates?.results ?? [])
-    .flatMap((r) => r.release_dates ?? [])
-    .filter((r) => r.type === TMDB_DIGITAL_RELEASE)
-    .map((r) => day(r.release_date))
-    .filter((v): v is string => v !== null)
-    .sort();
-  return dates[0] ?? null;
+/** TMDB release types: 1 premiere, 2 limited theatrical, 3 theatrical, 4 digital, 5 physical, 6 TV. */
+const THEATRICAL_TYPES = new Set([1, 2, 3]);
+const HOME_TYPES = new Set([4, 5, 6]);
+
+/** YYYY-MM-DD of an ISO date or date-time, else null. */
+export function isoDay(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
+  return m?.[1] ?? null;
+}
+
+/** Earliest theatrical and earliest home (digital, physical or TV) release, across countries. */
+export function releaseWindows(rd: TmdbReleaseDates | undefined): {
+  theatrical: string | null;
+  digital: string | null;
+} {
+  let theatrical: string | null = null;
+  let digital: string | null = null;
+  for (const country of rd?.results ?? []) {
+    for (const r of country.release_dates ?? []) {
+      const day = isoDay(r.release_date);
+      if (!day || typeof r.type !== "number") continue;
+      if (THEATRICAL_TYPES.has(r.type) && (!theatrical || day < theatrical)) theatrical = day;
+      if (HOME_TYPES.has(r.type) && (!digital || day < digital)) digital = day;
+    }
+  }
+  return { theatrical, digital };
 }
 
 /** TMDB's Animation genre id (the same for movies and TV). */
@@ -135,7 +158,10 @@ export function createTmdbClient(apiKey: string, opts: { timeoutMs?: number } = 
       const path = req.type === "movie" ? `/movie/${id}` : `/tv/${id}`;
       const d = await get<DetailsResponse>(path, {
         language: "en-US",
-        append_to_response: `alternative_titles,external_ids,translations${req.type === "movie" ? ",release_dates" : ""}`,
+        append_to_response:
+          req.type === "movie"
+            ? "alternative_titles,external_ids,translations,release_dates"
+            : "alternative_titles,external_ids,translations",
       });
       if (!d) return null;
       return detailsToFragment(req.type, d);
@@ -182,16 +208,29 @@ export function detailsToFragment(type: MediaType, d: DetailsResponse): MetaFrag
   const lang = d.original_language?.trim().toLowerCase();
   if (lang && /^[a-z]{2}$/.test(lang) && lang !== "xx") fragment.originalLanguage = lang;
   if (d.genres?.some((g) => g.id === TMDB_ANIMATION_GENRE)) fragment.animation = true;
+  const runtime = parseRuntime(
+    type === "movie" ? d.runtime : (d.episode_run_time?.[0] ?? d.last_episode_to_air?.runtime),
+  );
+  if (runtime !== null) fragment.runtimeMinutes = runtime;
   if (type === "movie") {
-    const released = day(d.release_date);
-    if (released) fragment.releaseDate = released;
-    const digital = digitalReleaseOf(d);
-    if (digital) fragment.digitalReleaseDate = digital;
+    const windows = releaseWindows(d.release_dates);
+    const primary = isoDay(d.release_date);
+    if (windows.theatrical || windows.digital || primary) {
+      fragment.releaseDates = { ...windows, primary };
+    }
   } else {
-    const last = day(d.last_air_date);
+    // how recently the show aired (freshness.ts)
+    const last = isoDay(d.last_episode_to_air?.air_date);
     if (last) fragment.lastAirDate = last;
-    const next = day(d.next_episode_to_air?.air_date);
-    if (next) fragment.nextAirDate = next;
+    const next = d.next_episode_to_air;
+    const airDate = isoDay(next?.air_date);
+    if (
+      airDate &&
+      typeof next?.season_number === "number" &&
+      typeof next.episode_number === "number"
+    ) {
+      fragment.nextEpisode = { season: next.season_number, episode: next.episode_number, airDate };
+    }
   }
   if (type === "series" && d.seasons?.length) {
     const counts: Record<number, number> = {};

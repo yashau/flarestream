@@ -86,10 +86,11 @@ const META: Full<MediaMeta> = {
   localTitles: { "ru-RU": "Во все тяжкие" },
   originalLanguage: "en",
   animation: true,
-  releaseDate: "2008-01-20",
-  digitalReleaseDate: "2008-02-01",
+  runtimeMinutes: 47,
+  releaseDates: { theatrical: "2008-01-20", digital: "2008-02-01", primary: "2008-01-20" },
+  nextEpisode: { season: 6, episode: 1, airDate: "2026-12-11" },
+  episodeAirDate: "2008-01-27",
   lastAirDate: "2013-09-29",
-  nextAirDate: "2026-12-11",
 };
 
 const RESULT: Full<SourceResult> = {
@@ -155,18 +156,23 @@ describe("cache shapes", () => {
       },
     };
     const history: Record<string, string> = {
-      "6": "024c067871355ca6",
+      "6": "f70c812587d2705d",
     };
     await expectRecorded(history, String(POOL_CACHE_VERSION), await fingerprint(entry));
   });
 
   it("metadata (meta:<META_CACHE_VERSION>:)", async () => {
     const hit: Full<Extract<MetaCacheEntry, { hit: unknown }>> = {
-      hit: { meta: META, absoluteByEpisode: { "1:2": 2 }, sources: ["tmdb"] },
+      hit: {
+        meta: META,
+        absoluteByEpisode: { "1:2": 2 },
+        episodeAirDates: { "1:2": "2008-01-27" },
+        sources: ["tmdb"],
+      },
     };
     const miss: Full<Extract<MetaCacheEntry, { miss: true }>> = { miss: true };
     const history: Record<string, string> = {
-      v4: "1b05475a70bc0faf",
+      v6: "5375850dcc66057c",
     };
     await expectRecorded(history, META_CACHE_VERSION, await fingerprint(hit, miss));
   });

@@ -52,6 +52,8 @@ export const HOT_MOVIE_DIGITAL_DAYS = 30;
 export const HOT_MOVIE_RELEASE_DAYS = 120;
 /** a series is hot while an episode aired within this many days */
 export const HOT_SERIES_AIRED_DAYS = 14;
+/** ... and while the requested episode aired within this many days */
+export const HOT_EPISODE_AIRED_DAYS = 7;
 /** hot from this many days before a dated release (early uploads, time zones) */
 export const HOT_LEAD_DAYS = 2;
 
@@ -79,14 +81,16 @@ function recent(date: string | null | undefined, afterDays: number, nowMs: numbe
 export function freshnessOf(meta: MediaMeta | null, nowMs: number): Freshness {
   if (!meta) return "cold";
   if (meta.type === "movie") {
-    const hot = meta.digitalReleaseDate
-      ? recent(meta.digitalReleaseDate, HOT_MOVIE_DIGITAL_DAYS, nowMs)
-      : recent(meta.releaseDate, HOT_MOVIE_RELEASE_DAYS, nowMs);
+    const dates = meta.releaseDates;
+    const hot = dates?.digital
+      ? recent(dates.digital, HOT_MOVIE_DIGITAL_DAYS, nowMs)
+      : recent(dates?.primary ?? dates?.theatrical, HOT_MOVIE_RELEASE_DAYS, nowMs);
     return hot ? "hot" : "cold";
   }
-  // the meta cache may predate the latest episode: an announced date that has come counts too
   const aired =
     recent(meta.lastAirDate, HOT_SERIES_AIRED_DAYS, nowMs) ||
-    recent(meta.nextAirDate, HOT_SERIES_AIRED_DAYS, nowMs);
+    // the meta cache may predate the latest episode: an announced date that has come counts
+    recent(meta.nextEpisode?.airDate, HOT_SERIES_AIRED_DAYS, nowMs) ||
+    recent(meta.episodeAirDate, HOT_EPISODE_AIRED_DAYS, nowMs);
   return aired ? "hot" : "cold";
 }

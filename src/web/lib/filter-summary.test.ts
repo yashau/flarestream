@@ -23,6 +23,11 @@ describe("summarizeFilters: languages", () => {
     expect(parts).toContain("1 language rule");
     expect(summarizeFilters(profile({})).some((p) => /audio|language/i.test(p))).toBe(false);
   });
+
+  it("mentions the release-date gate only when it is on", () => {
+    expect(summarizeFilters(profile({ hideUnreleased: true }))).toContain("Hides unreleased");
+    expect(summarizeFilters(profile({}))).not.toContain("Hides unreleased");
+  });
 });
 
 describe("summarizeFilters", () => {
@@ -33,6 +38,39 @@ describe("summarizeFilters", () => {
       "Cached only",
       "Top 20",
     ]);
+  });
+
+  it("mentions name, group, size-by-resolution, bitrate, channel and preference rules", () => {
+    const parts = summarizeFilters(
+      profile({
+        excludeRegex: ["\\bHC\\b"],
+        preferRegex: ["remux"],
+        preferGroups: ["FLUX"],
+        excludeGroups: ["YIFY"],
+        sizeByResolution: { "2160p": { movie: { min: 15, max: null } } },
+        bitrateMbps: { min: 5, max: null },
+        excludeChannels: ["2.0", "1.0"],
+        preferSources: ["webdl"],
+        preferAudio: ["ddp"],
+        maxPerLanguage: 3,
+      }),
+    );
+    for (const p of [
+      "2 name patterns",
+      "Prefers FLUX",
+      "No YIFY",
+      "1 size limit by resolution",
+      "Bitrate ≥ 5 Mb/s",
+      "No Stereo 2.0, Mono audio",
+      "2 preference lists",
+      "3 per language",
+    ]) {
+      expect(parts).toContain(p);
+    }
+    // empty lists and an unbounded bitrate add nothing
+    expect(
+      summarizeFilters(profile({ preferGroups: [], bitrateMbps: { min: null, max: null } })),
+    ).toEqual(summarizeFilters(DEFAULT_FILTERS));
   });
 
   it("describes resolution sets", () => {

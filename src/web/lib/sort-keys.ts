@@ -10,20 +10,35 @@ export function moveItem<T>(list: readonly T[], from: number, delta: number): T[
   return next;
 }
 
+/** Remove an item, unless the list would fall below `min` items. */
+export function removeItem<T>(list: readonly T[], item: T, min = 0): T[] {
+  if (list.length <= min) return [...list];
+  return list.filter((k) => k !== item);
+}
+
+/** Append an item at the lowest priority, unless already present. */
+export function addItem<T>(list: readonly T[], item: T): T[] {
+  return list.includes(item) ? [...list] : [...list, item];
+}
+
+/** Items of `all` not yet in the list, in `all`'s order. */
+export function availableItems<T>(all: readonly T[], list: readonly T[]): T[] {
+  return all.filter((k) => !list.includes(k));
+}
+
 /** Remove a sort key; the last remaining key cannot be removed (schema requires at least one). */
 export function removeSortKey(sort: readonly SortKey[], key: SortKey): SortKey[] {
-  if (sort.length <= 1) return [...sort];
-  return sort.filter((k) => k !== key);
+  return removeItem(sort, key, 1);
 }
 
 /** Append a key at the lowest priority, unless already present. */
 export function addSortKey(sort: readonly SortKey[], key: SortKey): SortKey[] {
-  return sort.includes(key) ? [...sort] : [...sort, key];
+  return addItem(sort, key);
 }
 
 /** Keys not yet in the sort list, in canonical order. */
 export function availableSortKeys(sort: readonly SortKey[]): SortKey[] {
-  return SORT_KEYS.filter((k) => !sort.includes(k));
+  return availableItems(SORT_KEYS, sort);
 }
 
 /**

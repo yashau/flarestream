@@ -4,6 +4,8 @@
 import type { Candidate, MediaMeta, RankHints } from "../core/types.ts";
 import type { AudioTag, FilterProfile, SortKey } from "@shared/filters.ts";
 import { RESOLUTIONS, SOURCES } from "@shared/filters.ts";
+import { groupScore, hasPreferences, regexScore } from "./name-rules.ts";
+import { channelCount, channelLayout, withPreference } from "./preferences.ts";
 import { originalLanguageScorer, releaseLanguages } from "./release-languages.ts";
 
 /**
@@ -68,8 +70,7 @@ function codecScore(c: Candidate): number {
 
 function audioScore(c: Candidate): number {
   const best = Math.max(0, ...c.parsed.audio.map((a) => AUDIO_SCORE[a]));
-  const ch = c.parsed.channels ? Number.parseFloat(c.parsed.channels) : 0;
-  return best * 10 + (Number.isFinite(ch) ? ch : 0);
+  return best * 10 + channelCount(c.parsed.channels);
 }
 
 /** Number of episodes a pack holds, from TMDB counts when known. */
@@ -117,6 +118,24 @@ export function playableSize(
   return size / (Math.max(1, p.seasons.length) * DEFAULT_EPISODES_PER_SEASON);
 }
 
+/**
+ * Estimated video bitrate in Mb/s (10⁶ bits per second, as players show it): the size of what
+ * will play over the title's runtime (a typical episode's for series). Null when either is
+ * unknown. `estimate` allows a default episode count for packs (ranking only).
+ */
+export function bitrateMbps(
+  c: Candidate,
+  meta: MediaMeta,
+  isMovie: boolean,
+  estimate: boolean,
+): number | null {
+  const minutes = meta.runtimeMinutes;
+  if (!minutes || minutes <= 0) return null;
+  const size = playableSize(c, meta, isMovie, estimate);
+  if (size === null || size <= 0) return null;
+  return (size * 8) / (minutes * 60) / 1e6;
+}
+
 export function languageScore(languages: string[], preferred: string[]): number {
   if (preferred.length === 0) return 0;
   const named = languages.filter((l) => l !== "multi");
@@ -148,13 +167,28 @@ export function scorers(
   return {
     cached: cachedScore,
     resolution: (c) => RESOLUTIONS.length - RESOLUTIONS.indexOf(c.parsed.resolution),
-    source: (c) => SOURCES.length - SOURCES.indexOf(c.parsed.source),
-    visual: (c) => visualScore(c, profile),
-    codec: codecScore,
-    audio: audioScore,
+    source: (c) =>
+      withPreference(
+        profile.preferSources,
+        [c.parsed.source],
+        SOURCES.length - SOURCES.indexOf(c.parsed.source),
+      ),
+    visual: (c) => withPreference(profile.preferVisual, c.parsed.visual, visualScore(c, profile)),
+    codec: (c) => withPreference(profile.preferCodecs, [c.parsed.codec], codecScore(c)),
+    audio: (c) => withPreference(profile.preferAudio, c.parsed.audio, audioScore(c)),
+    channels: (c) =>
+      withPreference(
+        profile.preferChannels,
+        [channelLayout(c.parsed.channels)],
+        channelCount(c.parsed.channels),
+      ),
     size: (c) => playableSize(c, meta, isMovie, true) ?? -1,
     seeders: (c) => c.result.seeders ?? -1,
     language: (c) => languageScore(rankingLanguages(c, meta), profile.preferredLanguages),
+    group: (c) => groupScore(c, profile),
+    regex: (c) => regexScore(c, profile),
+    // unknown runtime: every release scores 0, so the key changes nothing (neutral)
+    bitrate: (c) => bitrateMbps(c, meta, isMovie, true) ?? 0,
   };
 }
 
@@ -172,6 +206,23 @@ export function preferGroupScorer(hints: RankHints | undefined): Scorer | null {
     if (!group) return 0;
     return best.has(group) ? 2 : alt.has(group) ? 1 : 0;
   };
+}
+
+/**
+ * Owner-facing default: preferred patterns and groups rank above the quality keys when the
+ * person set some but didn't place their key in the sort order themselves (patterns first,
+ * then groups, then the community best-group hint). Placing the key in the sort order wins.
+ */
+export const AUTO_PLACE_PREFERENCES = true;
+
+/** "regex" / "group" keys to add automatically (see AUTO_PLACE_PREFERENCES). */
+export function automaticKeys(profile: FilterProfile): SortKey[] {
+  if (!AUTO_PLACE_PREFERENCES) return [];
+  const has = hasPreferences(profile);
+  const out: SortKey[] = [];
+  if (has.regex && !profile.sort.includes("regex")) out.push("regex");
+  if (has.group && !profile.sort.includes("group")) out.push("group");
+  return out;
 }
 
 /**
@@ -193,10 +244,12 @@ function sortScorers(
 ): Scorer[] {
   const all = scorers(profile, meta, isMovie);
   const keys = profile.sort.map((k) => all[k]);
+  const automatic = automaticKeys(profile).map((k) => all[k]);
   const groups = preferGroupScorer(hints);
-  if (groups) {
+  if (groups) automatic.push(groups);
+  if (automatic.length > 0) {
     const at = profile.sort.findIndex((k) => QUALITY_KEYS.includes(k));
-    keys.splice(at < 0 ? keys.length : at, 0, groups);
+    keys.splice(at < 0 ? keys.length : at, 0, ...automatic);
   }
   const rule = originalLanguageScorer(profile, meta);
   if (rule) {

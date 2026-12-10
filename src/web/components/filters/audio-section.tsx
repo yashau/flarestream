@@ -1,7 +1,7 @@
-import { AUDIO_TAGS, DEFAULT_FILTERS } from "@shared/filters.ts";
+import { AUDIO_TAGS, CHANNEL_LAYOUTS, DEFAULT_FILTERS } from "@shared/filters.ts";
 import { useId } from "react";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
-import { AUDIO_LABELS } from "@/lib/filter-labels";
+import { AUDIO_LABELS, CHANNEL_LABELS } from "@/lib/filter-labels";
 import { withFieldGroup } from "@/lib/form";
 import { FilterSection } from "./filter-section.tsx";
 import { OptionToggles } from "./option-toggles.tsx";
@@ -29,6 +29,27 @@ export const AudioSection = withFieldGroup({
                 value={field.state.value}
                 onChange={field.handleChange}
                 aria-labelledby={`${id}-audio`}
+              />
+            </FieldSet>
+          )}
+        </group.Field>
+        <group.Field name="excludeChannels">
+          {(field) => (
+            <FieldSet>
+              <FieldLegend variant="label" id={`${id}-channels`}>
+                Hide audio channels
+              </FieldLegend>
+              <FieldDescription>
+                E.g. hide Stereo and Mono to keep only surround releases. Most names don't state
+                their channels; hide "Not stated" too to drop those.
+              </FieldDescription>
+              <OptionToggles
+                mode="exclude"
+                options={CHANNEL_LAYOUTS}
+                labels={CHANNEL_LABELS}
+                value={field.state.value ?? []}
+                onChange={field.handleChange}
+                aria-labelledby={`${id}-channels`}
               />
             </FieldSet>
           )}

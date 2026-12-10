@@ -10,12 +10,16 @@ import type {
 } from "../core/types.ts";
 import type { FilterProfile, HdrMode, VisualTag } from "@shared/filters.ts";
 import { matchesRequest } from "./match.ts";
-import { BYTES_PER_GB, playableSize, rankCandidates } from "./rank.ts";
+import { channelLayout, limitLanguage } from "./preferences.ts";
+import { rankCandidates, rankingLanguages } from "./rank.ts";
 import {
   languageDropReason,
   releaseLanguages,
   type LanguageDropReason,
 } from "./release-languages.ts";
+import { nameDropReason, type NameDropReason } from "./name-rules.ts";
+import { notYetReleased } from "./release-gate.ts";
+import { sizeRuleDropReason } from "./size-rules.ts";
 import { dvLayer } from "./tags.ts";
 
 /** Re-check title/season coverage here so the server can't show a wrong release by accident. */
@@ -39,13 +43,6 @@ function hdrAllowed(p: ParsedRelease, mode: HdrMode): boolean {
   }
 }
 
-function withinBounds(sizeBytes: number, bounds: { min: number | null; max: number | null }) {
-  const gb = sizeBytes / BYTES_PER_GB;
-  if (bounds.min !== null && gb < bounds.min) return false;
-  if (bounds.max !== null && gb > bounds.max) return false;
-  return true;
-}
-
 function haystack(c: Candidate): string {
   return `${c.result.title} ${c.file?.name ?? ""}`.toLowerCase();
 }
@@ -53,18 +50,22 @@ function haystack(c: Candidate): string {
 /** Why a profile rule drops a release; null when every rule passes. */
 export type DropReason =
   | "extra"
+  | "unreleased"
   | "resolution"
   | "source"
   | "codec"
   | "visual"
   | "audio"
+  | "channels"
   | "hdr"
   | "uncached"
   | "season-pack"
   | "size"
+  | "bitrate"
   | "seeders"
   | "excluded-keyword"
   | "missing-keyword"
+  | NameDropReason
   | LanguageDropReason;
 
 /**
@@ -74,26 +75,30 @@ export type DropReason =
 export function ruleDropReason(
   c: Candidate,
   profile: FilterProfile,
-  req: Pick<MediaRequest, "type">,
+  req: Pick<MediaRequest, "type" | "season" | "episode">,
   meta: MediaMeta,
+  now: number = Date.now(),
 ): DropReason | null {
   const p = c.parsed;
   const isMovie = req.type === "movie";
   if (p.isExtra) return "extra";
+  // what the person already has in their library plays whatever the calendar says
+  if (profile.hideUnreleased && !c.inLibrary && notYetReleased(meta, req, now)) {
+    return "unreleased";
+  }
   if (!profile.resolutions.includes(p.resolution)) return "resolution";
   if (profile.excludeSources.includes(p.source)) return "source";
   if (profile.excludeCodecs.includes(p.codec)) return "codec";
   if (p.visual.some((t) => profile.excludeVisual.includes(t))) return "visual";
   if (p.audio.some((t) => profile.excludeAudio.includes(t))) return "audio";
+  if (profile.excludeChannels?.includes(channelLayout(p.channels))) return "channels";
   if (!hdrAllowed(p, profile.hdrMode)) return "hdr";
   // a torrent already in the account plays at once, whatever the service's cache says
   if (profile.cachedOnly && c.cached === false && !c.inLibrary) return "uncached";
   if (!isMovie && profile.seasonPacks === "exclude" && p.isPack) return "season-pack";
 
-  const size = playableSize(c, meta, isMovie, false);
-  if (size !== null && !withinBounds(size, isMovie ? profile.movieSizeGb : profile.episodeSizeGb)) {
-    return "size";
-  }
+  const sized = sizeRuleDropReason(c, profile, meta, isMovie);
+  if (sized) return sized;
 
   const seeders = c.result.seeders;
   const seedsMatter = !(SEEDERS_IGNORED_WHEN_CACHED && (c.cached === true || c.inLibrary));
@@ -109,6 +114,8 @@ export function ruleDropReason(
   ) {
     return "missing-keyword";
   }
+  const named = nameDropReason(c, profile);
+  if (named) return named;
   return languageDropReason(releaseLanguages(c, meta), profile, meta);
 }
 
@@ -140,7 +147,10 @@ export function applyFilters(
   return rankAndLimit(kept, profile, meta, req.type === "movie", hints);
 }
 
-/** Sort the kept candidates (with optional ranking hints), then apply maxPerResolution and maxResults. */
+/**
+ * Sort the kept candidates (with optional ranking hints), then apply maxPerResolution,
+ * maxPerLanguage and maxResults.
+ */
 export function rankAndLimit(
   kept: Candidate[],
   profile: FilterProfile,
@@ -150,12 +160,19 @@ export function rankAndLimit(
 ): Candidate[] {
   const ranked = rankCandidates(kept, profile, meta, isMovie, hints);
   const perRes = new Map<string, number>();
+  const perLang = new Map<string, number>();
+  const maxLang = profile.maxPerLanguage ?? 0;
   const out: Candidate[] = [];
   for (const c of ranked) {
     if (out.length >= profile.maxResults) break;
     const n = perRes.get(c.parsed.resolution) ?? 0;
     if (profile.maxPerResolution > 0 && n >= profile.maxPerResolution) continue;
+    const lang =
+      maxLang > 0 ? limitLanguage(rankingLanguages(c, meta), profile.preferredLanguages) : "";
+    const l = perLang.get(lang) ?? 0;
+    if (maxLang > 0 && l >= maxLang) continue;
     perRes.set(c.parsed.resolution, n + 1);
+    perLang.set(lang, l + 1);
     out.push(c);
   }
   return out;

@@ -13,6 +13,7 @@ import { visibleErrors, withFieldGroup } from "@/lib/form";
 import { NumberInput } from "../number-input.tsx";
 import { ChoiceCards } from "./choice-cards.tsx";
 import { FilterSection } from "./filter-section.tsx";
+import { ResolutionSizes } from "./resolution-sizes.tsx";
 import { SwitchRow } from "../switch-row.tsx";
 
 const SIZE_FIELDS = [
@@ -70,6 +71,66 @@ export const SizeSection = withFieldGroup({
           </FieldSet>
         ))}
 
+        <group.Field name="sizeByResolution">
+          {(field) => (
+            <FieldSet>
+              <FieldLegend variant="label" id={`${id}-per-res`}>
+                Size per resolution
+              </FieldLegend>
+              <FieldDescription>
+                Extra limits for one resolution, e.g. 4K movies of at least 15 GB. They apply on top
+                of the limits above.
+              </FieldDescription>
+              <ResolutionSizes
+                value={field.state.value}
+                onChange={field.handleChange}
+                aria-labelledby={`${id}-per-res`}
+              />
+            </FieldSet>
+          )}
+        </group.Field>
+
+        <group.Field name="bitrateMbps">
+          {(field) => {
+            const range = field.state.value ?? { min: null, max: null };
+            const set = (bound: "min" | "max", v: number | null) => {
+              const next = { ...range, [bound]: v };
+              field.handleChange(next.min === null && next.max === null ? undefined : next);
+            };
+            return (
+              <FieldSet>
+                <FieldLegend variant="label">Bitrate</FieldLegend>
+                <FieldDescription>
+                  Estimated from the file size and the running time in the title's metadata (a
+                  typical episode's for series). Results whose bitrate can't be estimated are kept.
+                  Roughly: 1080p web 5–10 Mb/s, 1080p BluRay 15–30, 4K REMUX 50+.
+                </FieldDescription>
+                <div className="grid grid-cols-2 gap-3">
+                  {(["min", "max"] as const).map((bound) => (
+                    <Field key={bound}>
+                      <FieldLabel
+                        htmlFor={`${id}-bitrate-${bound}`}
+                        className="text-muted-foreground"
+                      >
+                        {bound === "min" ? "Minimum" : "Maximum"}
+                      </FieldLabel>
+                      <NumberInput
+                        id={`${id}-bitrate-${bound}`}
+                        nullable
+                        suffix="Mb/s"
+                        placeholder="No limit"
+                        value={range[bound]}
+                        onValueChange={(v) => set(bound, v)}
+                        onBlur={field.handleBlur}
+                      />
+                    </Field>
+                  ))}
+                </div>
+              </FieldSet>
+            );
+          }}
+        </group.Field>
+
         <group.Field name="seasonPacks">
           {(field) => (
             <FieldSet>
@@ -96,6 +157,18 @@ export const SizeSection = withFieldGroup({
               description="On: only results the debrid service already has, so everything starts instantly. Off on a TorBox account: uncached results are listed after cached ones, and playing one queues a download on TorBox that plays when it's ready (up to 5 per person per hour). Real-Debrid stays cached-only."
               checked={field.state.value}
               onCheckedChange={(checked) => field.handleChange(checked)}
+            />
+          )}
+        </group.Field>
+
+        <group.Field name="hideUnreleased">
+          {(field) => (
+            <SwitchRow
+              id={`${id}-unreleased`}
+              title="Hide titles not out yet"
+              description="Before a movie's digital or disc release, and before an episode airs, what turns up is almost always fake or recorded in a cinema. Uses TMDB and TVDB dates; a movie with no digital date counts as out 120 days after it reached cinemas. Torrents already in the person's library still show."
+              checked={field.state.value === true}
+              onCheckedChange={field.handleChange}
             />
           )}
         </group.Field>

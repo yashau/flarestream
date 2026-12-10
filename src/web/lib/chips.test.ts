@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
-import { addChips, keywordRules, languageRules, splitChips } from "./chips.ts";
+import {
+  addChips,
+  chipSeparators,
+  groupRules,
+  keywordRules,
+  languageRules,
+  regexRules,
+  splitChips,
+} from "./chips.ts";
 
 describe("splitChips", () => {
   it("splits on commas, semicolons and newlines but keeps inner spaces", () => {
@@ -25,6 +33,22 @@ describe("addChips", () => {
 
   it("rejects non-letter language codes", () => {
     expect(addChips([], "e1", languageRules).rejected).toEqual(["e1"]);
+  });
+
+  it("keeps commas inside patterns and rejects unsafe ones", () => {
+    const result = addChips([], "\\d{1,2}bit\n(a+)+\n  \nremux", regexRules);
+    expect(result.values).toEqual(["\\d{1,2}bit", "remux"]);
+    expect(result.rejected).toEqual(["(a+)+"]);
+    expect(regexRules.explain?.("(a+)+")).toMatch(/repeated group/);
+    expect(chipSeparators(regexRules).test("a,b")).toBe(false);
+    expect(chipSeparators(keywordRules).test("a,b")).toBe(true);
+  });
+
+  it("strips brackets and the leading dash from release groups", () => {
+    expect(addChips([], "[SubsPlease], -FraMeSToR, (Judas), []", groupRules)).toEqual({
+      values: ["SubsPlease", "FraMeSToR", "Judas"],
+      rejected: ["[]"],
+    });
   });
 
   it("does not mutate the existing list", () => {

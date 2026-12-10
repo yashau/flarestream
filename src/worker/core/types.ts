@@ -71,14 +71,35 @@ export interface MediaMeta {
   originalLanguage?: string | null;
   /** TMDB files the title under Animation (with a Japanese original language: anime) */
   animation?: boolean;
-  /** movies: first release date (YYYY-MM-DD); with the dates below it sets freshness.ts */
-  releaseDate?: string | null;
-  /** movies: earliest digital release date (YYYY-MM-DD), when known */
-  digitalReleaseDate?: string | null;
-  /** series: air date (YYYY-MM-DD) of the latest aired episode, when known */
+  /**
+   * Running time in minutes: the movie's, or a typical episode's for a series (for bitrate
+   * estimates); absent = unknown
+   */
+  runtimeMinutes?: number | null;
+  /** movies: earliest release dates (YYYY-MM-DD) from TMDB; absent = unknown */
+  releaseDates?: ReleaseDates;
+  /** series: the next episode to air (TMDB), when one is scheduled */
+  nextEpisode?: NextEpisode | null;
+  /** series: air date (YYYY-MM-DD) of the requested season/episode (TVDB), when known */
+  episodeAirDate?: string | null;
+  /** series: air date (YYYY-MM-DD) of the latest aired episode (TMDB), when known */
   lastAirDate?: string | null;
-  /** series: air date (YYYY-MM-DD) of the next announced episode, when known */
-  nextAirDate?: string | null;
+}
+
+export interface ReleaseDates {
+  /** earliest premiere / theatrical release in any country */
+  theatrical: string | null;
+  /** earliest digital, physical or TV release in any country */
+  digital: string | null;
+  /** TMDB's primary release date */
+  primary: string | null;
+}
+
+export interface NextEpisode {
+  season: number;
+  episode: number;
+  /** YYYY-MM-DD */
+  airDate: string;
 }
 
 export interface MetaProvider {

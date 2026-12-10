@@ -5,6 +5,7 @@
  */
 import type {
   AudioTag,
+  ChannelLayout,
   Codec,
   HdrMode,
   Resolution,
@@ -74,6 +75,23 @@ export const AUDIO_LABELS: Record<AudioTag, string> = {
   mp3: "MP3",
 };
 
+export const CHANNEL_LABELS: Record<ChannelLayout, string> = {
+  "7.1": "7.1 or more",
+  "5.1": "5.1",
+  "2.0": "Stereo 2.0",
+  "1.0": "Mono",
+  unknown: "Not stated",
+};
+
+/** Plain labels as ranked-list entries (title only). */
+export function titlesOnly<T extends string>(
+  labels: Record<T, string>,
+): Record<T, { title: string }> {
+  const out = {} as Record<T, { title: string }>;
+  for (const key of Object.keys(labels) as T[]) out[key] = { title: labels[key] };
+  return out;
+}
+
 export interface Explained {
   title: string;
   description: string;
@@ -136,4 +154,21 @@ export const SORT_KEY_INFO: Record<SortKey, Explained> = {
   size: { title: "Size", description: "Larger files first." },
   seeders: { title: "Seeders", description: "More seeders first." },
   language: { title: "Language", description: "Preferred languages first." },
+  group: {
+    title: "Preferred groups",
+    description: "Release groups in the order listed under Release names.",
+  },
+  regex: {
+    title: "Preferred patterns",
+    description: "Names matching the preferred patterns, in the order listed.",
+  },
+  channels: {
+    title: "Audio channels",
+    description: "More channels first (7.1 → 5.1 → 2.0), or the preferred channels' order.",
+  },
+  bitrate: {
+    title: "Bitrate",
+    description:
+      "Higher estimated bitrate first (size ÷ running time). No effect when the running time is unknown.",
+  },
 };

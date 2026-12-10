@@ -1,4 +1,4 @@
-import type { MediaMeta, MediaType } from "../core/types.ts";
+import type { MediaMeta, MediaType, NextEpisode, ReleaseDates } from "../core/types.ts";
 
 /** What one metadata source knows about a title. Merged in precedence order. */
 export interface MetaFragment {
@@ -19,20 +19,35 @@ export interface MetaFragment {
   originalLanguage?: string | null;
   /** listed under Animation */
   animation?: boolean;
-  /** release / air dates (YYYY-MM-DD), see MediaMeta */
-  releaseDate?: string | null;
-  digitalReleaseDate?: string | null;
+  /** movie runtime / typical episode runtime, minutes */
+  runtimeMinutes?: number | null;
+  /** movies: earliest theatrical / home release dates */
+  releaseDates?: ReleaseDates;
+  /** series: next scheduled episode */
+  nextEpisode?: NextEpisode | null;
+  /** series: latest aired episode's air date YYYY-MM-DD */
   lastAirDate?: string | null;
-  nextAirDate?: string | null;
+  /** series: "season:episode" → air date YYYY-MM-DD (TVDB) */
+  episodeAirDates?: Record<string, string>;
 }
 
-/** the dated fields copied from the first fragment that has them */
-const DATE_FIELDS = ["releaseDate", "digitalReleaseDate", "lastAirDate", "nextAirDate"] as const;
+/** A plausible running time in minutes (1 minute to 24 hours), else null. */
+export function parseRuntime(value: unknown): number | null {
+  const n =
+    typeof value === "number"
+      ? value
+      : typeof value === "string"
+        ? Number(/(\d+)\s*min/i.exec(value)?.[1] ?? Number.NaN)
+        : Number.NaN;
+  return Number.isFinite(n) && n >= 1 && n <= 24 * 60 ? Math.round(n) : null;
+}
 
 /** Cached, request-independent meta (absolute numbers are resolved per request). */
 export interface ResolvedMeta {
   meta: MediaMeta;
   absoluteByEpisode?: Record<string, number>;
+  /** "season:episode" → air date (resolved per request into meta.episodeAirDate) */
+  episodeAirDates?: Record<string, string>;
   sources: MetaFragment["source"][];
 }
 
@@ -106,16 +121,24 @@ export function mergeFragments(fragments: MetaFragment[]): ResolvedMeta | null {
   const original = pick("originalLanguage");
   if (original) meta.originalLanguage = original;
   if (all.some((f) => f.animation === true)) meta.animation = true;
-  for (const field of DATE_FIELDS) {
-    const date = pick(field);
-    if (date) meta[field] = date;
-  }
+  const runtime = pick("runtimeMinutes");
+  if (runtime) meta.runtimeMinutes = runtime;
   const abs = all.find(
     (f) => f.absoluteByEpisode && Object.keys(f.absoluteByEpisode).length > 0,
   )?.absoluteByEpisode;
+  const releaseDates = pick("releaseDates");
+  if (releaseDates) meta.releaseDates = releaseDates;
+  const next = pick("nextEpisode");
+  if (next) meta.nextEpisode = next;
+  const last = pick("lastAirDate");
+  if (last) meta.lastAirDate = last;
+  const aired = all.find(
+    (f) => f.episodeAirDates && Object.keys(f.episodeAirDates).length > 0,
+  )?.episodeAirDates;
   return {
     meta,
     ...(abs ? { absoluteByEpisode: abs } : {}),
+    ...(aired ? { episodeAirDates: aired } : {}),
     sources: all.map((f) => f.source),
   };
 }

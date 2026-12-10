@@ -43,18 +43,24 @@ export type PreviewOutcome =
 
 export const DROP_REASON_LABEL: Record<DropReason, string> = {
   extra: "Extra / sample / trailer (never shown)",
+  unreleased: "Not released yet",
   resolution: "Resolution not allowed",
   source: "Excluded source",
   codec: "Excluded codec",
   visual: "Excluded video tag",
   audio: "Excluded audio",
+  channels: "Excluded audio channels",
   hdr: "HDR / Dolby Vision rule",
   uncached: "Cached only",
   "season-pack": "Season packs excluded",
   size: "Outside the size range",
+  bitrate: "Outside the bitrate range",
   seeders: "Too few seeders",
   "excluded-keyword": "Excluded keyword",
   "missing-keyword": "Missing a required keyword",
+  "excluded-group": "Excluded release group",
+  "excluded-regex": "Matches an excluded pattern",
+  "missing-regex": "Matches no required pattern",
   "missing-language": "Not in a required audio language",
   "excluded-language": "Excluded audio language",
 };
@@ -148,10 +154,20 @@ function originalMeta(original: PreviewOriginal): Partial<MediaMeta> {
   return { originalLanguage: original };
 }
 
+/** Running time the preview assumes (minutes), for bitrate limits and the Bitrate sort key. */
+export const PREVIEW_RUNTIME: Record<PreviewType, number> = { movie: 120, series: 50 };
+
+/** Preview "not out yet": a digital release / air date far in the future. */
+const UNRELEASED_META: Record<PreviewType, Partial<MediaMeta>> = {
+  movie: { releaseDates: { theatrical: null, digital: "9999-12-31", primary: null } },
+  series: { episodeAirDate: "9999-12-31" },
+};
+
 /** Metadata matching the samples. Request matching is skipped in the preview (no real title). */
 function previewContext(
   type: PreviewType,
   original: PreviewOriginal,
+  unreleased: boolean,
 ): { meta: MediaMeta; req: MediaRequest } {
   const series = type === "series";
   return {
@@ -162,7 +178,9 @@ function previewContext(
       title: "Example",
       aliases: [],
       year: 2023,
+      runtimeMinutes: series ? PREVIEW_RUNTIME.series : PREVIEW_RUNTIME.movie,
       ...originalMeta(original),
+      ...(unreleased ? UNRELEASED_META[type] : {}),
     },
     req: {
       type,
@@ -200,8 +218,9 @@ export function previewSamples(
   type: PreviewType,
   addonName: string,
   original: PreviewOriginal = "unknown",
+  unreleased = false,
 ): PreviewOutcome[] {
-  const { meta, req } = previewContext(type, original);
+  const { meta, req } = previewContext(type, original, unreleased);
   const candidates = samples.map(toCandidate);
   const reasons = candidates.map((c) => ruleDropReason(c, profile, req, meta));
   const kept = candidates.filter((_, i) => reasons[i] === null);
