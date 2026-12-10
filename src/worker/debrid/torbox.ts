@@ -62,7 +62,8 @@ const RACE_CODES = new Set(["DUPLICATE_ITEM", "DIFF_ISSUE"]);
 
 const detail = readTorboxError;
 
-type AddOutcome = { torrent: TorboxTorrent } | { result: ResolveResult };
+/** queued: the torrent was added uncached by this call (a real download was started) */
+type AddOutcome = { torrent: TorboxTorrent; queued?: boolean } | { result: ResolveResult };
 
 export function createTorboxProvider(
   apiKey: string,
@@ -278,7 +279,11 @@ export function createTorboxProvider(
       };
     }
     try {
-      return await create(target, false);
+      const out = await create(target, false);
+      if ("torrent" in out) return { ...out, queued: true };
+      return out.result.status === "downloading"
+        ? { result: { ...out.result, queued: true } }
+        : out;
     } catch (err) {
       if (err instanceof DebridError && err.providerCode === "ACTIVE_LIMIT") {
         return { result: slotsBusy(null) };
@@ -305,11 +310,13 @@ export function createTorboxProvider(
   async function resolveFresh(target: PlayTarget): Promise<ResolveResult> {
     const hash = target.infoHash.toLowerCase();
     let torrent = await findExisting(hash);
+    let queued = false;
     if (!torrent) {
       if (await isQueued(hash)) return { status: "downloading", progress: null };
       const outcome = await add(target);
       if ("result" in outcome) return outcome.result;
       torrent = outcome.torrent;
+      queued = outcome.queued === true;
     }
     if (FAILED_STATES.test(torrent.download_state ?? "")) {
       return failure(
@@ -322,6 +329,7 @@ export function createTorboxProvider(
       return {
         status: "downloading",
         progress: typeof p === "number" ? Math.round(p * 1000) / 10 : null,
+        ...(queued ? { queued: true } : {}),
       };
     }
     const files = torrentFiles(torrent);

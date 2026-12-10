@@ -22,7 +22,11 @@ Cloudflare Access; per-person addons live under `/u/<token>/…` (Access bypass,
 - `src/worker/` — Hono v5 app. `src/web/` — React + TanStack Router/Query/Form admin SPA.
 - `src/web/components/ui/` — shadcn registry components (style `base-nova`, Base UI). **Never edit these.**
   Add more with `pnpm exec shadcn add <name>`; compose in `src/web/components/`.
-- `migrations/` — D1 SQL migrations (`cf d1 migrations apply flarestream --local --dir migrations`).
+- `migrations/` — D1 SQL migrations. Apply with `mise run db-migrate-local` (local state for
+  `cf dev`) or `mise run db-migrate` (deployed database). `cf d1 migrations apply` only takes a
+  database UUID, so `scripts/d1-migrate.mjs` supplies it: locally the fixed `LOCAL_D1_ID` that
+  `cloudflare.config.ts` pins in development mode, remotely the UUID of the database named
+  `D1_NAME` (found with `cf d1 list`; pass `--id <uuid>` to skip the lookup).
 
 ## Conventions
 

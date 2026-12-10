@@ -1,7 +1,13 @@
 /**
  * D1 implementation of Repo. Prepared statements + bind only (no string-built SQL with values).
  */
-import type { AddonSummaryStats, DailyStat, DebridProviderId, PlayEvent } from "@shared/api.ts";
+import type {
+  AddonSummaryStats,
+  DailyStat,
+  DebridProviderId,
+  EventKind,
+  PlayEvent,
+} from "@shared/api.ts";
 import {
   parseFilters,
   type AccountRecord,
@@ -375,6 +381,14 @@ export class D1Repo implements Repo {
       });
     }
     return out;
+  }
+
+  async countEvents(addonId: string, kind: EventKind, since: string) {
+    const row = await this.#db
+      .prepare("SELECT COUNT(*) AS n FROM events WHERE addon_id = ?1 AND kind = ?2 AND at >= ?3")
+      .bind(addonId, kind, since)
+      .first<{ n: number }>();
+    return row?.n ?? 0;
   }
 
   async dailyStats(addonId: string, since: string): Promise<DailyStat[]> {
