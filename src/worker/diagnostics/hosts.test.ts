@@ -33,6 +33,11 @@ const NOT_PROVIDERS: Record<string, string> = {
   x: "placeholder base for parsing relative URLs",
 };
 
+/** hosts that no longer serve anything, and why: the Worker must not name them again */
+const RETIRED: Record<string, string> = {
+  "search-api.torbox.app": "TorBox retired its search API (the name has no DNS record)",
+};
+
 /** placeholders in examples and docs */
 const PLACEHOLDER = /(^|\.)example(\.com|\.org)?$|^localhost$|^invalid$|^host$/;
 
@@ -80,5 +85,10 @@ describe("outbound host coverage", () => {
 
   it("no host is both checked and excused", () => {
     expect([...diagnosed].filter((h) => h in NOT_PROVIDERS)).toEqual([]);
+  });
+
+  it("names no retired host, and checks none", () => {
+    expect(Object.keys(RETIRED).filter((h) => hosts.has(h))).toEqual([]);
+    expect(Object.keys(RETIRED).filter((h) => diagnosed.has(h))).toEqual([]);
   });
 });

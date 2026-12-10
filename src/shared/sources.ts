@@ -13,7 +13,6 @@ export const SOURCE_KINDS = [
   "debrid-library",
   "learned",
   "zilean",
-  "torbox-search",
   "dmm",
   "seadex",
   "yts",
@@ -79,17 +78,6 @@ export const SOURCE_CONFIG_SCHEMAS = {
   /** a self-hosted Zilean instance (url = its base URL; secret = optional API key) */
   zilean: z.object({
     url: httpUrl.describe("Zilean URL, e.g. https://zilean.example.com"),
-    timeoutMs,
-  }),
-  /**
-   * TorBox's search API. Uses the playing addon's TorBox key; the secret (optional) is a
-   * fallback key for addons on another debrid service.
-   */
-  "torbox-search": z.object({
-    checkCache: z
-      .boolean()
-      .optional()
-      .describe("Ask TorBox to mark results it has cached (default on)"),
     timeoutMs,
   }),
   /** Debrid Media Manager hash lists, imported into D1 by the scheduled job; no settings */
@@ -244,13 +232,6 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     description: "Searches your own Zilean instance.",
     secret: "optional",
     secretLabel: "API key",
-    creatable: true,
-  },
-  "torbox-search": {
-    label: "TorBox search",
-    description: "Searches TorBox's torrent index with the addon's TorBox key (paid TorBox plan).",
-    secret: "optional",
-    secretLabel: "TorBox API key (when the addon's account isn't TorBox)",
     creatable: true,
   },
   dmm: {

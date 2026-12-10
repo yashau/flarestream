@@ -153,8 +153,6 @@ only see a hint.
   for two minutes). Any result whose hash is in the account is listed first, counts as
   cached (⚡) and says "📚 In your library" in its description.
 - **Zilean**: your own Zilean instance (its URL, plus an API key if it has one).
-- **TorBox search**: TorBox's search API. It uses the addon's TorBox key, so it needs a paid
-  TorBox plan. Give the source its own TorBox key if some addons use Real-Debrid.
 - **YTS**: films only, looked up by IMDb id through YTS's JSON API.
 - **EZTV**: TV only, the requested episode and its season packs, looked up by IMDb id
   through EZTV's JSON API.
@@ -396,7 +394,7 @@ TV schedule data from [TVmaze](https://www.tvmaze.com)
 
 FlareStream also uses MDBList, Cinemeta, IMDb, MyAnimeList, Kitsu and the
 Anime-IDs dataset for metadata; YTS, EZTV, Knaben, Torrents-CSV, Rutor, AnimeTosho,
-nekoBT, TokyoTosho, SeaDex, the Debrid Media Manager hash lists and TorBox search as torrent
+nekoBT, TokyoTosho, SeaDex and the Debrid Media Manager hash lists as torrent
 sources; and TorBox and Real-Debrid for playback. It is not affiliated with or endorsed by any of
 them. [ATTRIBUTION.md](ATTRIBUTION.md) links every service, its terms, and which ones need a
 key.

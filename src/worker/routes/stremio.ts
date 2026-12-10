@@ -16,8 +16,6 @@ import { browseCatalog, browseMeta } from "../browse/dispatch.ts";
 import { buildManifest } from "../browse/manifest.ts";
 import { fslibStreams } from "./library.ts";
 import { playHandler } from "./play.ts";
-import { usenetPlayHandler } from "./usenet-play.ts";
-import { usenetInsertAt, usenetStreams } from "../usenet-streams.ts";
 import { noticeStream, searchNotice, type StreamNotice } from "./status.ts";
 import { addonUrls } from "./urls.ts";
 
@@ -163,27 +161,7 @@ export function stremioRoutes(sc: ServerCtx) {
       repo,
       packPin: (titleId) => repo.packPin(addon.id, titleId, pinSince(sc.now())),
     });
-    // TorBox Pro: cached Usenet rows after the leading cached torrent rows (usenet-streams.ts)
-    const usenet = out.meta
-      ? await usenetStreams({
-          addon,
-          account: opened.account,
-          req,
-          meta: out.meta,
-          env: c.env,
-          deps: sc.deps,
-          origin: originOf(c),
-          signal: c.req.raw.signal,
-        })
-      : null;
-    if (usenet?.streams.length) {
-      const at = usenetInsertAt(out.previewRows.map((r) => r.cached));
-      out.streams.splice(at, 0, ...usenet.streams);
-    }
     const fields = { ...mediaFields(req), imdbId: req.imdbId ?? out.meta?.imdbId ?? null };
-    if (usenet?.warning) {
-      recordEvent(c, sc, repo, addon, { ...fields, kind: "error", detail: usenet.warning });
-    }
     recordEvent(c, sc, repo, addon, {
       ...fields,
       kind: "search",
@@ -227,8 +205,6 @@ export function stremioRoutes(sc: ServerCtx) {
 
   const play = playHandler(sc, load);
   r.get("/:token/play/:hash/:name?", async (c) => (await play(c)) ?? notFound(c));
-  const usenetPlay = usenetPlayHandler(sc, load);
-  r.get("/:token/usenet/:hash/:name?", async (c) => (await usenetPlay(c)) ?? notFound(c));
 
   return r;
 }
