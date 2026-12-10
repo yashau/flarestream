@@ -51,7 +51,10 @@ export interface SourceTestSample {
   req: MediaRequest;
 }
 
-/** an anime episode SeaDex lists public releases for (AniList 154587) and Nyaa has plenty of */
+/**
+ * an anime episode SeaDex lists public releases for (AniList 154587, AniDB 17617) and the
+ * anime trackers have plenty of
+ */
 const ANIME_TEST_SAMPLE: SourceTestSample = {
   meta: {
     type: "series",
@@ -61,6 +64,7 @@ const ANIME_TEST_SAMPLE: SourceTestSample = {
     aliases: ["Frieren: Beyond Journey's End"],
     year: 2023,
     anilistId: 154587,
+    anidbId: 17617,
     absoluteEpisode: 5,
   },
   req: {
@@ -100,6 +104,9 @@ const SERIES_TEST_SAMPLE: SourceTestSample = {
 export const SOURCE_TEST_SAMPLES: Partial<Record<SourceKind, SourceTestSample>> = {
   nyaa: ANIME_TEST_SAMPLE,
   seadex: ANIME_TEST_SAMPLE,
+  animetosho: ANIME_TEST_SAMPLE,
+  nekobt: ANIME_TEST_SAMPLE,
+  tokyotosho: ANIME_TEST_SAMPLE,
   eztv: SERIES_TEST_SAMPLE,
 };
 

@@ -17,13 +17,16 @@
  */
 import { SOURCE_CONFIG_SCHEMAS, type SourceConfigOf, type SourceKind } from "@shared/sources.ts";
 import type { SourceContext, SourceProvider, SourceSpec } from "../core/types.ts";
+import { createAnimeToshoSource } from "./animetosho.ts";
 import { createDebridLibrarySource } from "./debrid-library.ts";
 import { createDmmSource } from "./dmm/source.ts";
 import { createEztvSource } from "./eztv.ts";
 import { createLearnedSource } from "./learned.ts";
+import { createNekoBtSource } from "./nekobt.ts";
 import { createNyaaSource } from "./nyaa.ts";
 import { createSeadexSource } from "./seadex.ts";
 import { createStremioAddonSource } from "./stremio-addon.ts";
+import { createTokyoToshoSource } from "./tokyotosho.ts";
 import { createTorboxSearchSource } from "./torbox-search.ts";
 import { createTorznabSource } from "./torznab.ts";
 import { createTpbSource } from "./tpb.ts";
@@ -50,13 +53,16 @@ export function defineSource<K extends SourceKind>(kind: K, factory: SourceFacto
 
 // one entry per kind, one line each, sorted by kind
 export const SOURCE_FACTORIES: Record<SourceKind, AnyFactory> = {
+  animetosho: defineSource("animetosho", createAnimeToshoSource),
   "debrid-library": defineSource("debrid-library", createDebridLibrarySource),
   dmm: defineSource("dmm", createDmmSource),
   eztv: defineSource("eztv", createEztvSource),
   learned: defineSource("learned", createLearnedSource),
+  nekobt: defineSource("nekobt", createNekoBtSource),
   nyaa: defineSource("nyaa", createNyaaSource),
   seadex: defineSource("seadex", createSeadexSource),
   "stremio-addon": defineSource("stremio-addon", createStremioAddonSource),
+  tokyotosho: defineSource("tokyotosho", createTokyoToshoSource),
   "torbox-search": defineSource("torbox-search", createTorboxSearchSource),
   torznab: defineSource("torznab", createTorznabSource),
   tpb: defineSource("tpb", createTpbSource),
