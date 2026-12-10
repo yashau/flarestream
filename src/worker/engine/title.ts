@@ -1,0 +1,242 @@
+/**
+ * Release-name parser: splits a torrent/file name into title, year, series info and quality tags.
+ *
+ * Approach (FlareStream's own): normalise `.`/`_` to spaces keeping positions, strip a leading
+ * `[Group]` / site prefix, find the earliest *anchor* (series marker, year, or a strong quality
+ * tag) — everything before it is the title, everything after it is the tag region. Tags are
+ * only read from the tag region, so titles such as "The French Connection" or "Trailer Park
+ * Boys" never leak into languages/extras.
+ */
+import type { ParsedRelease } from "../core/types.ts";
+import { parseSeries } from "./episodes.ts";
+import { detectLanguages } from "./languages.ts";
+import {
+  detectAudio,
+  detectChannels,
+  detectCodec,
+  detectExtra,
+  detectResolution,
+  detectSource,
+  detectVisual,
+} from "./tags.ts";
+import { stripExtension } from "./text.ts";
+
+/** Latest plausible release year (titles like "Blade Runner 2049" are not years). */
+export const MAX_YEAR = new Date().getUTCFullYear() + 2;
+const MIN_YEAR = 1900;
+
+/** Tokens that can only belong to the tag region; the first one ends the title. */
+const ANCHOR_SOURCES = [
+  // resolution
+  "\\d{3,4}[pi]",
+  "\\d{3,4}x\\d{3,4}",
+  "4k",
+  "uhd",
+  // source
+  "(?:bd|uhd)?remux",
+  "blu-?ray",
+  "bd-?rip",
+  "br-?rip",
+  "bdmv",
+  "web-?dl",
+  "web-?rip",
+  "webdl",
+  "hdtv",
+  "pdtv",
+  "hd-?rip",
+  "dvd-?rip",
+  "dvd(?:r|5|9|scr)?",
+  "hd-?cam",
+  "cam-?rip",
+  "hd-?ts",
+  "telesync",
+  "screener",
+  // codec
+  "[xh] ?-?26[45]",
+  "hevc",
+  "av1",
+  "xvid",
+  "divx",
+  // visual
+  "hdr(?:10)?(?:\\+|plus)?",
+  "dovi",
+  "dolby ?vision",
+  "10 ?-?bits?",
+  // audio
+  "aac(?:\\d)?",
+  "ac3",
+  "e-?ac-?3",
+  "ddp?\\d",
+  "dd\\+",
+  "dts(?:-?hd)?",
+  "true-?hd",
+  "atmos",
+  // release flags
+  "proper",
+  "repack",
+  "rerip",
+  "remastered",
+  "unrated",
+  "uncut",
+  "imax",
+  "internal",
+  "directors? cut",
+  "extended(?: cut| edition)?",
+  "hybrid",
+  "amzn",
+  "dsnp",
+  "hmax",
+  "atvp",
+  "pcok",
+  "pmtp",
+  // language-only scene words (never part of a title)
+  "multi(?:-?audio)?",
+  "dual-? ?audio",
+  "vostfr",
+  "truefrench",
+  "subfrench",
+  "vff",
+  "vfq",
+];
+const ANCHOR_RE = new RegExp(
+  `(?<![A-Za-z0-9])(?:${ANCHOR_SOURCES.join("|")})(?![A-Za-z0-9])`,
+  "gi",
+);
+/** Case-sensitive anchors (upper-case only: "Web" is a word, "WEB" is a tag). */
+const ANCHOR_CS_RE = /(?<![A-Za-z0-9])(?:WEB|DV|NF|CAM|TS)(?![A-Za-z0-9])/g;
+/** A bracket opening after the title ("Title [1080p]", "The Office (US)") ends the title too. */
+const BRACKET_RE = /[[({]/g;
+
+const YEAR_RE =
+  /(?<![A-Za-z0-9])[([]?((?:19|20)\d{2})(?: ?- ?(?:19|20)\d{2})?[)\]]?(?![A-Za-z0-9]|[x×]\d)/g;
+
+/** "www.Site.org - Title…" or "[ site.com ] Title…" prefixes added by some indexers. */
+const SITE_PREFIXES = [
+  /^\s*[[(]?\s*www\.[^\s\])]+\s*[\])]?\s*-?\s*/i,
+  /^\s*[[(]\s*[a-z0-9-]+\.(?:com|org|net|to|re|mx|lol|cc|me|io|xyz)\s*[\])]\s*-?\s*/i,
+];
+const LEAD_BRACKET = /^\s*(?:\[([^\]]*)\]|【([^】]*)】)\s*/;
+
+const GROUP_RE = /-([^\s\-.[\]()]{2,})(?:\s*\[[^\]]*\])*\s*$/;
+const NOT_A_GROUP =
+  /^(?:dl|rip|hd|ma|x|subs?|esub|dub(?:bed)?|audio|\d{3,4}[pi]|[xh]26[45]|hevc|avc|aac|ac3|dts|sdh|hdr|dv|web|cam|ts|sample)$/i;
+
+function firstIndex(re: RegExp, s: string, from: number): number {
+  re.lastIndex = from;
+  const m = re.exec(s);
+  return m ? m.index : -1;
+}
+
+function minIndex(...values: number[]): number {
+  const valid = values.filter((v) => v >= 0);
+  return valid.length ? Math.min(...valid) : -1;
+}
+
+function cleanTitle(raw: string): string {
+  return raw
+    .replace(/[[\](){}【】]/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s\-:,]+|[\s\-:,+]+$/g, "")
+    .trim();
+}
+
+interface YearPick {
+  year: number | null;
+  /** index where the chosen year starts, if it bounds the title */
+  index: number;
+}
+
+/**
+ * The year is the last plausible year before the first anchor that is not the very first token
+ * ("2001 A Space Odyssey 1968" -> 1968, "1917 2019" -> 2019, "2012" alone is a title).
+ * With no year before the anchor, the first year after it is used (it does not bound the title).
+ */
+function pickYear(norm: string, start: number, limit: number): YearPick {
+  const before: { year: number; index: number }[] = [];
+  let after: number | null = null;
+  YEAR_RE.lastIndex = start;
+  for (const m of norm.matchAll(YEAR_RE)) {
+    if (m.index < start) continue;
+    const year = Number(m[1]);
+    if (year < MIN_YEAR || year > MAX_YEAR) continue;
+    const firstToken = norm.slice(start, m.index).trim() === "";
+    if (limit >= 0 && m.index >= limit) {
+      after ??= year;
+      continue;
+    }
+    if (!firstToken) before.push({ year, index: m.index });
+  }
+  const last = before[before.length - 1];
+  if (last) return last;
+  return { year: after, index: -1 };
+}
+
+function extractGroup(raw: string, titleEnd: number): { group: string | null; index: number } {
+  if (titleEnd < 0) return { group: null, index: -1 };
+  const m = GROUP_RE.exec(raw);
+  if (!m || m.index < titleEnd || NOT_A_GROUP.test(m[1] ?? "")) return { group: null, index: -1 };
+  return { group: m[1] ?? null, index: m.index };
+}
+
+export function parseRelease(name: string): ParsedRelease {
+  let raw = stripExtension(name.trim()).replace(/\s+$/, "");
+  for (const re of SITE_PREFIXES) raw = raw.replace(re, (prefix) => " ".repeat(prefix.length));
+  const norm = raw.replace(/[._]/g, " ");
+
+  // leading "[Group]" (anime) — remembered as group, tags inside still count
+  let start = 0;
+  let leadGroup: string | null = null;
+  let leadTags = "";
+  for (let m = LEAD_BRACKET.exec(norm.slice(start)); m; m = LEAD_BRACKET.exec(norm.slice(start))) {
+    const inner = (m[1] ?? m[2] ?? "").trim();
+    if (detectResolution(inner) === "unknown" && leadGroup === null && inner !== "") {
+      leadGroup = raw
+        .slice(start, start + m[0].length)
+        .replace(/^\s*[[【]|[\]】]\s*$/g, "")
+        .trim();
+    } else {
+      leadTags += ` ${inner}`;
+    }
+    start += m[0].length;
+  }
+  while (start < norm.length && norm[start] === " ") start++;
+
+  const series = parseSeries(norm, start);
+  const anchor = minIndex(
+    firstIndex(ANCHOR_RE, norm, start),
+    firstIndex(ANCHOR_CS_RE, norm, start),
+    firstIndex(BRACKET_RE, norm, start + 1),
+  );
+  const limit = minIndex(series.index, anchor);
+  const yearPick = pickYear(norm, start, limit);
+  const titleEnd = minIndex(limit, yearPick.index);
+
+  const { group: tailGroup, index: groupIndex } = extractGroup(raw, titleEnd);
+  const tagEnd = groupIndex >= 0 ? groupIndex : norm.length;
+  const region = titleEnd >= 0 ? `${norm.slice(titleEnd, tagEnd)} ${leadTags}` : leadTags;
+  const rawRegion = titleEnd >= 0 ? `${raw.slice(titleEnd, tagEnd)} ${leadTags}` : leadTags;
+
+  const title = cleanTitle(norm.slice(start, titleEnd >= 0 ? titleEnd : norm.length));
+  const group = tailGroup ?? leadGroup;
+  return {
+    title,
+    year: yearPick.year,
+    resolution: detectResolution(region),
+    source: detectSource(region),
+    codec: detectCodec(region),
+    visual: detectVisual(region),
+    audio: detectAudio(region),
+    channels: detectChannels(rawRegion),
+    languages: detectLanguages(region),
+    seasons: series.seasons,
+    episodes: series.episodes,
+    isPack: series.isPack,
+    isComplete: series.isComplete,
+    group,
+    isExtra: detectExtra(
+      region,
+      title,
+      series.seasons.length > 0 || series.episodes.length > 0 || series.isComplete,
+    ),
+  };
+}

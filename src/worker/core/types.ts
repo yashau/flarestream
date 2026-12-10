@@ -21,7 +21,7 @@ export interface MediaRequest {
   episode: number | null;
 }
 
-/** Resolved metadata for a request (TMDB primary, IMDb/OMDb fallback). */
+/** Resolved metadata for a request (TMDB primary; TVDB, Cinemeta and IMDb suggestions as fallbacks). */
 export interface MediaMeta {
   type: MediaType;
   imdbId: string | null;
@@ -127,6 +127,8 @@ export interface PlayTarget {
   fileId?: string | null;
   /** release title, used as filename hint */
   title?: string | null;
+  /** absolute episode number (anime-style numbering) of the requested episode, when known */
+  absoluteEpisode?: number | null;
 }
 
 export interface DebridProvider {

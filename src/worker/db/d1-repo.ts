@@ -1,0 +1,380 @@
+/**
+ * D1 implementation of Repo. Prepared statements + bind only (no string-built SQL with values).
+ */
+import type { AddonSummaryStats, DailyStat, DebridProviderId, PlayEvent } from "@shared/api.ts";
+import {
+  parseFilters,
+  type AccountRecord,
+  type AddonRecord,
+  type EventInput,
+  type Repo,
+  type TemplateRecord,
+} from "./repo.ts";
+
+/** The subset of D1Database we use (lets tests run the same SQL on another SQLite). */
+export interface SqlStatement {
+  bind(...values: unknown[]): SqlStatement;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  run(): Promise<{ meta: { changes: number } }>;
+}
+export interface SqlDatabase {
+  prepare(query: string): SqlStatement;
+}
+
+interface AccountRow {
+  id: string;
+  name: string;
+  provider: DebridProviderId;
+  api_key_enc: string;
+  key_hint: string;
+  created_at: string;
+}
+
+interface TemplateRow {
+  id: string;
+  name: string;
+  description: string;
+  filters: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface AddonRow {
+  id: string;
+  token: string;
+  name: string;
+  recipient: string;
+  note: string;
+  enabled: number;
+  debrid_account_id: string;
+  template_id: string | null;
+  filters: string;
+  created_at: string;
+  updated_at: string;
+  last_seen_at: string | null;
+}
+
+interface SummaryRow {
+  addon_id: string;
+  installs: number | null;
+  searches: number | null;
+  plays: number | null;
+  errors: number | null;
+}
+
+interface DailyRow {
+  date: string;
+  searches: number | null;
+  plays: number | null;
+  errors: number | null;
+}
+
+interface PlayRow {
+  at: string;
+  media_type: string | null;
+  imdb_id: string | null;
+  title: string | null;
+  season: number | null;
+  episode: number | null;
+  detail: string | null;
+}
+
+const toAccount = (r: AccountRow): AccountRecord => ({
+  id: r.id,
+  name: r.name,
+  provider: r.provider,
+  apiKeyEnc: r.api_key_enc,
+  keyHint: r.key_hint,
+  createdAt: r.created_at,
+});
+
+const toTemplate = (r: TemplateRow): TemplateRecord => ({
+  id: r.id,
+  name: r.name,
+  description: r.description,
+  filters: parseFilters(r.filters),
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+const toAddon = (r: AddonRow): AddonRecord => ({
+  id: r.id,
+  token: r.token,
+  name: r.name,
+  recipient: r.recipient,
+  note: r.note,
+  enabled: r.enabled !== 0,
+  debridAccountId: r.debrid_account_id,
+  templateId: r.template_id,
+  filters: parseFilters(r.filters),
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+  lastSeenAt: r.last_seen_at,
+});
+
+const ADDON_COLS =
+  "id, token, name, recipient, note, enabled, debrid_account_id, template_id, filters, created_at, updated_at, last_seen_at";
+
+const SUMMARY_SELECT = `SELECT addon_id,
+  SUM(kind = 'manifest') AS installs,
+  SUM(kind = 'search') AS searches,
+  SUM(kind = 'play') AS plays,
+  SUM(kind = 'error') AS errors
+FROM events WHERE at >= ?1`;
+
+export class D1Repo implements Repo {
+  readonly #db: SqlDatabase;
+  constructor(db: SqlDatabase) {
+    this.#db = db;
+  }
+
+  async listAccounts() {
+    const { results } = await this.#db
+      .prepare(
+        `SELECT a.id, a.name, a.provider, a.api_key_enc, a.key_hint, a.created_at,
+           (SELECT COUNT(*) FROM addons d WHERE d.debrid_account_id = a.id) AS addon_count
+         FROM debrid_accounts a ORDER BY a.created_at, a.id`,
+      )
+      .all<AccountRow & { addon_count: number }>();
+    return results.map((r) => ({ ...toAccount(r), addonCount: r.addon_count }));
+  }
+
+  async getAccount(id: string) {
+    const r = await this.#db
+      .prepare("SELECT * FROM debrid_accounts WHERE id = ?1")
+      .bind(id)
+      .first<AccountRow>();
+    return r ? toAccount(r) : null;
+  }
+
+  async insertAccount(a: AccountRecord) {
+    await this.#db
+      .prepare(
+        "INSERT INTO debrid_accounts (id, name, provider, api_key_enc, key_hint, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+      )
+      .bind(a.id, a.name, a.provider, a.apiKeyEnc, a.keyHint, a.createdAt)
+      .run();
+  }
+
+  async deleteAccount(id: string) {
+    const res = await this.#db.prepare("DELETE FROM debrid_accounts WHERE id = ?1").bind(id).run();
+    return res.meta.changes > 0;
+  }
+
+  async countAddonsUsingAccount(id: string) {
+    const r = await this.#db
+      .prepare("SELECT COUNT(*) AS n FROM addons WHERE debrid_account_id = ?1")
+      .bind(id)
+      .first<{ n: number }>();
+    return r?.n ?? 0;
+  }
+
+  async listTemplates() {
+    const { results } = await this.#db
+      .prepare("SELECT * FROM templates ORDER BY created_at, id")
+      .all<TemplateRow>();
+    return results.map(toTemplate);
+  }
+
+  async getTemplate(id: string) {
+    const r = await this.#db
+      .prepare("SELECT * FROM templates WHERE id = ?1")
+      .bind(id)
+      .first<TemplateRow>();
+    return r ? toTemplate(r) : null;
+  }
+
+  async insertTemplate(t: TemplateRecord) {
+    await this.#db
+      .prepare(
+        "INSERT INTO templates (id, name, description, filters, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+      )
+      .bind(t.id, t.name, t.description, JSON.stringify(t.filters), t.createdAt, t.updatedAt)
+      .run();
+  }
+
+  async updateTemplate(t: TemplateRecord) {
+    const res = await this.#db
+      .prepare(
+        "UPDATE templates SET name = ?2, description = ?3, filters = ?4, updated_at = ?5 WHERE id = ?1",
+      )
+      .bind(t.id, t.name, t.description, JSON.stringify(t.filters), t.updatedAt)
+      .run();
+    return res.meta.changes > 0;
+  }
+
+  async deleteTemplate(id: string) {
+    const res = await this.#db.prepare("DELETE FROM templates WHERE id = ?1").bind(id).run();
+    return res.meta.changes > 0;
+  }
+
+  async listAddons() {
+    const { results } = await this.#db
+      .prepare(`SELECT ${ADDON_COLS} FROM addons ORDER BY created_at, id`)
+      .all<AddonRow>();
+    return results.map(toAddon);
+  }
+
+  async getAddon(id: string) {
+    const r = await this.#db
+      .prepare(`SELECT ${ADDON_COLS} FROM addons WHERE id = ?1`)
+      .bind(id)
+      .first<AddonRow>();
+    return r ? toAddon(r) : null;
+  }
+
+  async getAddonByToken(token: string) {
+    const r = await this.#db
+      .prepare(`SELECT ${ADDON_COLS} FROM addons WHERE token = ?1`)
+      .bind(token)
+      .first<AddonRow>();
+    return r ? toAddon(r) : null;
+  }
+
+  async insertAddon(a: AddonRecord) {
+    await this.#db
+      .prepare(
+        `INSERT INTO addons (${ADDON_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
+      )
+      .bind(
+        a.id,
+        a.token,
+        a.name,
+        a.recipient,
+        a.note,
+        a.enabled ? 1 : 0,
+        a.debridAccountId,
+        a.templateId,
+        JSON.stringify(a.filters),
+        a.createdAt,
+        a.updatedAt,
+        a.lastSeenAt,
+      )
+      .run();
+  }
+
+  async updateAddon(a: AddonRecord) {
+    const res = await this.#db
+      .prepare(
+        `UPDATE addons SET token = ?2, name = ?3, recipient = ?4, note = ?5, enabled = ?6,
+           debrid_account_id = ?7, template_id = ?8, filters = ?9, updated_at = ?10
+         WHERE id = ?1`,
+      )
+      .bind(
+        a.id,
+        a.token,
+        a.name,
+        a.recipient,
+        a.note,
+        a.enabled ? 1 : 0,
+        a.debridAccountId,
+        a.templateId,
+        JSON.stringify(a.filters),
+        a.updatedAt,
+      )
+      .run();
+    return res.meta.changes > 0;
+  }
+
+  async deleteAddon(id: string) {
+    // events cascade via FK, but delete explicitly so it also holds where FKs are off
+    await this.#db.prepare("DELETE FROM events WHERE addon_id = ?1").bind(id).run();
+    const res = await this.#db.prepare("DELETE FROM addons WHERE id = ?1").bind(id).run();
+    return res.meta.changes > 0;
+  }
+
+  async touchAddon(id: string, at: string) {
+    await this.#db.prepare("UPDATE addons SET last_seen_at = ?2 WHERE id = ?1").bind(id, at).run();
+  }
+
+  async insertEvent(e: EventInput) {
+    await this.#db
+      .prepare(
+        `INSERT INTO events (addon_id, kind, at, media_type, imdb_id, title, season, episode, detail)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+      )
+      .bind(
+        e.addonId,
+        e.kind,
+        e.at,
+        e.mediaType ?? null,
+        e.imdbId ?? null,
+        e.title ?? null,
+        e.season ?? null,
+        e.episode ?? null,
+        e.detail ?? null,
+      )
+      .run();
+  }
+
+  async summaryStats(since: string, addonId?: string) {
+    const stmt =
+      addonId === undefined
+        ? this.#db.prepare(`${SUMMARY_SELECT} GROUP BY addon_id`).bind(since)
+        : this.#db
+            .prepare(`${SUMMARY_SELECT} AND addon_id = ?2 GROUP BY addon_id`)
+            .bind(since, addonId);
+    const { results } = await stmt.all<SummaryRow>();
+    const out = new Map<string, AddonSummaryStats>();
+    for (const r of results) {
+      out.set(r.addon_id, {
+        installs: r.installs ?? 0,
+        searches: r.searches ?? 0,
+        plays: r.plays ?? 0,
+        errors: r.errors ?? 0,
+      });
+    }
+    return out;
+  }
+
+  async dailyStats(addonId: string, since: string): Promise<DailyStat[]> {
+    const { results } = await this.#db
+      .prepare(
+        `SELECT substr(at, 1, 10) AS date,
+           SUM(kind = 'search') AS searches,
+           SUM(kind = 'play') AS plays,
+           SUM(kind = 'error') AS errors
+         FROM events WHERE addon_id = ?1 AND at >= ?2
+         GROUP BY date ORDER BY date`,
+      )
+      .bind(addonId, since)
+      .all<DailyRow>();
+    return results.map((r) => ({
+      date: r.date,
+      searches: r.searches ?? 0,
+      plays: r.plays ?? 0,
+      errors: r.errors ?? 0,
+    }));
+  }
+
+  async recentPlays(addonId: string, limit: number): Promise<PlayEvent[]> {
+    const { results } = await this.#db
+      .prepare(
+        `SELECT at, media_type, imdb_id, title, season, episode, detail FROM events
+         WHERE addon_id = ?1 AND kind = 'play' ORDER BY at DESC, id DESC LIMIT ?2`,
+      )
+      .bind(addonId, limit)
+      .all<PlayRow>();
+    return results.map((r) => ({
+      at: r.at,
+      mediaType: r.media_type === "series" ? "series" : "movie",
+      imdbId: r.imdb_id,
+      title: r.title,
+      season: r.season,
+      episode: r.episode,
+      release: r.detail,
+    }));
+  }
+
+  async recentErrors(addonId: string, limit: number) {
+    const { results } = await this.#db
+      .prepare(
+        `SELECT at, detail FROM events
+         WHERE addon_id = ?1 AND kind = 'error' ORDER BY at DESC, id DESC LIMIT ?2`,
+      )
+      .bind(addonId, limit)
+      .all<{ at: string; detail: string | null }>();
+    return results.map((r) => ({ at: r.at, detail: r.detail ?? "" }));
+  }
+}
