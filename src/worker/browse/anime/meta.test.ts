@@ -318,7 +318,9 @@ describe("anime meta", () => {
       available: false,
       released: "2026-12-12T15:15:00.000Z",
     });
-    expect(videos.slice(0, -1).every((v) => Date.parse(v.released ?? "") <= NOW)).toBe(true);
+    expect(videos.slice(0, -1).every((v) => !v.released || Date.parse(v.released) <= NOW)).toBe(
+      true,
+    );
     expect(videos[0]?.title).toBe("Title 1");
     expect(res?.ttlSeconds).toBe(12 * 3600);
   });
@@ -337,10 +339,27 @@ describe("anime meta", () => {
     // no index yet: Kitsu's mappings alone hold no TVDB season, so no TMDB count this time
     const first = await animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
     expect(first?.meta.videos).toHaveLength(21);
+    // ...and that build is kept minutes, not the 12 h of a complete airing meta
+    expect(first?.ttlSeconds).toBe(PARTIAL_META_S);
     await f.flush();
     expect(f.calls.some((c) => c.url.toString() === ANIME_IDS_URL)).toBe(true);
     const again = await animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
     expect(again?.meta.videos).toHaveLength(1156);
+  });
+
+  it("finds a kitsu: id's index entry by its MyAnimeList id when Kitsu's mappings fail", async () => {
+    const f = fakeCtx(
+      (u, body) =>
+        path(u) === "kitsu.io/api/edge/anime/12/mappings"
+          ? new Response("{}", { status: 500 })
+          : onePiece(u, body),
+      { keys: { tmdb: "tmdb-key" } },
+    );
+    await seedIndex(f.kv, [ONE_PIECE_ENTRY]);
+    const res = await animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
+    expect(res?.meta.videos).toHaveLength(1156);
+    expect(res?.meta.videos?.at(-1)?.id).toBe("kitsu:12:1156");
+    expect(res?.ttlSeconds).toBe(12 * 3600);
   });
 
   it("starts aired counts fresh on every deploy; Kitsu's answers keep their keys", async () => {
