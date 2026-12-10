@@ -31,7 +31,9 @@ import type { AppDeps } from "./deps.ts";
 import { sha256Hex } from "./lib/crypto.ts";
 import { errorMessage, metaConfig, redact, type AppEnv } from "./lib/env.ts";
 import { learnedEntries, freshAfter } from "./sources/learned.ts";
-import { collapseSameRelease } from "./sources/merge.ts";
+import { mergeDuplicates } from "./sources/merge.ts";
+import { collapseGroups, titleScore } from "./sources/same-release.ts";
+import { poolWithTwins, preCollapse } from "./sources/twins.ts";
 import type { SourceRun } from "./sources/run.ts";
 import { searchAllSources } from "./sources/search.ts";
 import { REFILL_POOL_MAX, withLimits, withoutFailed, type StreamPool } from "./stream-pool.ts";
@@ -299,14 +301,17 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     matching.push({ infoHash: result.infoHash ?? `pending:${i}`, result, parsed, cached: null });
   });
 
-  // 4. cheap pre-filter before spending requests on hash resolution
+  // 4. cheap pre-filter before spending requests on hash resolution; duplicates of one release
+  // count once (sources/twins.ts)
   const preProfile: FilterProfile = {
     ...addon.filters,
     cachedOnly: false,
     maxResults: PREFILTER_MAX_RESULTS,
     maxPerResolution: 0,
   };
-  const pre = engine.applyFilters(matching, preProfile, req, meta, stage.hints);
+  const pre = preCollapse(matching, (kept) =>
+    engine.applyFilters(kept, preProfile, req, meta, stage.hints),
+  );
 
   // 5. info hashes
   let resolved: SourceResult[];
@@ -319,8 +324,9 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     warn("hash resolution failed", err);
     resolved = pre.map((c) => c.result).filter((r) => r.infoHash);
   }
+  // results whose hash was only now resolved may be the same torrent: merge, keeping origins
   const byHash = new Map<string, Candidate>();
-  for (const result of resolved) {
+  for (const result of mergeDuplicates(resolved, (t) => titleScore(parse(t)))) {
     const hash = result.infoHash?.toLowerCase();
     if (!hash || !/^[0-9a-f]{40}$/.test(hash) || byHash.has(hash)) continue;
     byHash.set(hash, { infoHash: hash, result, parsed: parse(result.title), cached: null });
@@ -367,20 +373,30 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     maxResults: REFILL_POOL_MAX,
     maxPerResolution: 0,
   };
-  // second dedupe pass: the same release under different hashes (title + exact size)
+  // second dedupe pass: the same file / release under different hashes (same-release.ts);
+  // the other torrents of a release stay in the pool as hidden backups (sources/twins.ts)
+  const releases = collapseGroups(candidates);
   const final = engine.applyFilters(
-    collapseSameRelease(candidates),
+    releases.flatMap((g) => g.slice(0, 1)),
     poolProfile,
     req,
     meta,
     stage.hints,
   );
+  const twins = releases.flatMap((g) => g.slice(1));
+  const twinsOk = new Set(
+    engine
+      .applyFilters(twins, { ...poolProfile, maxResults: twins.length }, req, meta, stage.hints)
+      .map((c) => c.infoHash),
+  );
   const streams: StremioStream[] = [];
   const previewRows: PreviewStream[] = [];
   const hashes: string[] = [];
   const resolutions: string[] = [];
+  const groups: number[] = [];
   const m = titleId(req, meta);
-  for (const c of final) {
+  const entries = poolWithTwins(releases, final, (t) => twinsOk.has(t.infoHash), REFILL_POOL_MAX);
+  for (const { item: c, group } of entries) {
     const url = playUrl(origin, addon.token, c.infoHash, c.result.title, {
       s: req.season,
       e: req.episode,
@@ -393,6 +409,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     streams.push(stream);
     hashes.push(c.infoHash);
     resolutions.push(c.parsed.resolution);
+    groups.push(group);
     previewRows.push({
       name: stream.name,
       description: stream.description,
@@ -401,7 +418,17 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
       sizeBytes: c.file?.sizeBytes ?? c.result.sizeBytes,
     });
   }
-  return { meta, streams, totalFound, previewRows, hashes, resolutions, warnings, sourceRuns };
+  return {
+    meta,
+    streams,
+    totalFound,
+    previewRows,
+    hashes,
+    resolutions,
+    groups,
+    warnings,
+    sourceRuns,
+  };
 }
 
 /** writes what this search saw to the learned database after the response (best-effort) */

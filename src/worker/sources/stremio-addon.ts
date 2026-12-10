@@ -14,6 +14,7 @@ import { fetchJson, HttpError } from "../lib/http.ts";
 import { sha256Hex } from "../lib/kv-cache.ts";
 import { normalizeInfoHash } from "./infohash.ts";
 import type { SourceFactory } from "./registry.ts";
+import { readDisplaySize, sizeFields, type DisplaySize } from "./size.ts";
 
 export const ADDON_DEFAULT_TIMEOUT_MS = 8_000;
 export const ADDON_CACHE_DEFAULT_S = 30 * 60;
@@ -55,28 +56,19 @@ export function addonStreamId(req: MediaRequest, meta: MediaMeta | null): string
   return imdb;
 }
 
-const UNITS: Record<string, number> = {
-  kb: 1e3,
-  kib: 1024,
-  mb: 1e6,
-  mib: 1024 ** 2,
-  gb: 1e9,
-  gib: 1024 ** 3,
-  tb: 1e12,
-  tib: 1024 ** 4,
-};
-
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-/** the first "12.3 GB" style size in the text (the 💾 field when there is one) */
-export function parseSize(text: string): number | null {
+/** the first "12.3 GB" style size in the text (the 💾 field when there is one), with its margin */
+export function parseDisplaySize(text: string): DisplaySize | null {
   // the 💾 marker, when present, labels the size
   const marked = /💾\s*(\d+(?:[.,]\d+)?)\s*([kmgt]i?b)\b/i.exec(text);
   const m = marked ?? /(\d+(?:[.,]\d+)?)\s*([kmgt]i?b)\b/i.exec(text);
-  if (!m) return null;
-  const n = Number((m[1] ?? "").replace(",", "."));
-  const unit = UNITS[(m[2] ?? "").toLowerCase()];
-  return Number.isFinite(n) && unit ? Math.round(n * unit) : null;
+  return m ? readDisplaySize(m[1] ?? "", m[2] ?? "") : null;
+}
+
+/** parseDisplaySize's byte count */
+export function parseSize(text: string): number | null {
+  return parseDisplaySize(text)?.bytes ?? null;
 }
 
 export function parseSeeders(text: string): number | null {
@@ -138,7 +130,10 @@ export function mapAddonStream(s: AddonStream, fallbackOrigin: string): SourceRe
   return {
     infoHash,
     title,
-    sizeBytes: typeof hinted === "number" && hinted > 0 ? hinted : parseSize(text),
+    // videoSize is an exact byte count; a size read from the text is rounded
+    ...(typeof hinted === "number" && hinted > 0
+      ? { sizeBytes: hinted }
+      : sizeFields(parseDisplaySize(text))),
     seeders: parseSeeders(text),
     origin: parseTracker(text) ?? fallbackOrigin,
     magnet: null,
