@@ -5,5 +5,10 @@
  * unserved catalogs with an empty list and unserved meta with 404 (clients fall back).
  */
 import { EMPTY_MODULE, type BrowseModule } from "../types.ts";
+import { tmdbCatalogs } from "./catalogs.ts";
+import { tmdbPeopleSearch, tmdbSearch } from "./search.ts";
 
-export const tmdbModule: BrowseModule = EMPTY_MODULE;
+export const tmdbModule: BrowseModule = {
+  ...EMPTY_MODULE,
+  catalogs: [tmdbCatalogs, tmdbSearch, tmdbPeopleSearch],
+};
