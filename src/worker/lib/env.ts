@@ -20,6 +20,19 @@ export interface AppEnv {
   FANART_API_KEY?: string;
   /** optional MDBList key (list slots, ratings line) */
   MDBLIST_API_KEY?: string;
+  /** the deployed Worker version (version_metadata binding); absent in tests */
+  CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
+}
+
+/** Stands in for the deployed version where there is no version_metadata binding. */
+export const UNVERSIONED = "dev";
+
+/**
+ * The deployed Worker version's id: part of the keys of caches that hold what the code
+ * builds (catalog pages, built metas), so every deploy starts them fresh.
+ */
+export function deployVersion(env: AppEnv): string {
+  return env.CF_VERSION_METADATA?.id?.trim() || UNVERSIONED;
 }
 
 /** Hono environment used by every router in the app. */
