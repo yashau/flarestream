@@ -21,7 +21,7 @@ import { MemoryRepo } from "../db/memory-repo.ts";
 import { createSource } from "../sources/registry.ts";
 import type { AccountRecord, AddonRecord } from "../db/repo.ts";
 import type { SourceRecord } from "../db/source-store.ts";
-import type { AppDeps } from "../deps.ts";
+import type { AppDeps, AppOptions } from "../deps.ts";
 import { bytesToBase64, encryptSecret } from "../lib/crypto.ts";
 import type { EdgeCache } from "../lib/edge-cache.ts";
 import type { AppEnv } from "../lib/env.ts";
@@ -257,6 +257,8 @@ export function indexerSource(): SourceRecord {
 export function harness(
   opts: {
     deps?: Partial<AppDeps>;
+    /** fetch for the provider checks (/api/diagnostics) */
+    diagnosticsFetch?: AppOptions["diagnosticsFetch"];
     env?: Partial<AppEnv>;
     edgeCache?: boolean;
     /** false: start without the default configured source (indexerSource) */
@@ -279,6 +281,7 @@ export function harness(
       repo: () => repo,
       now: () => now,
       edgeCache: () => (opts.edgeCache === false ? null : edge),
+      diagnosticsFetch: opts.diagnosticsFetch,
     });
   let app = build();
   const env = makeEnv({ ACCESS_TEAM_DOMAIN: "", ...opts.env });

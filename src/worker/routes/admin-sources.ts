@@ -112,7 +112,7 @@ export const SOURCE_TEST_SAMPLES: Partial<Record<SourceKind, SourceTestSample>> 
   eztv: SERIES_TEST_SAMPLE,
 };
 
-function testSample(kind: SourceKind): SourceTestSample {
+export function testSample(kind: SourceKind): SourceTestSample {
   return SOURCE_TEST_SAMPLES[kind] ?? { meta: SOURCE_TEST_META, req: SOURCE_TEST_REQ };
 }
 
