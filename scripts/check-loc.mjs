@@ -1,12 +1,17 @@
 #!/usr/bin/env node
 // Hard gate: no tracked source file may exceed MAX_LINES lines.
 // oxlint's max-lines covers JS/TS during `vp lint`; this covers every tracked text file
-// (CSS, SQL, HTML, JSON, Markdown, ...). Lockfiles and generated files are exempt.
+// (CSS, SQL, HTML, JSON, Markdown, ...). Lockfiles, generated files and binaries
+// (images, fonts, the status videos in public/status/) are exempt.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const MAX_LINES = 1000;
-const EXEMPT = [/(^|\/)pnpm-lock\.yaml$/, /\.gen\.ts$/, /\.(png|jpe?g|gif|webp|ico|woff2?|ttf)$/i];
+const EXEMPT = [
+  /(^|\/)pnpm-lock\.yaml$/,
+  /\.gen\.ts$/,
+  /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|mp4)$/i,
+];
 
 const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], {
   encoding: "utf8",
