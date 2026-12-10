@@ -22,6 +22,19 @@ export interface AnimeItem {
   description?: string;
   year?: number | null;
   genres?: string[];
+  /** the service has no English title: the shown one is romaji (MyAnimeList may have one) */
+  romaji?: boolean;
+}
+
+/**
+ * The title without a trailing "(<year>)" naming its own start year ("Doraemon (2005)" →
+ * "Doraemon"): apps show the year (releaseInfo) after the name themselves.
+ */
+export function withoutYear(title: string, year: number | null | undefined): string {
+  const t = title.trim();
+  if (!year) return t;
+  const bare = t.replace(new RegExp(`\\s*\\(${year}\\)$`), "").trim();
+  return bare || t;
 }
 
 export const PAGE_SIZE = 20;
@@ -114,7 +127,7 @@ export function toPreview(a: AnimeItem, type: BrowseType): MetaPreview | null {
   return {
     id,
     type,
-    name: a.title,
+    name: withoutYear(a.title, a.year),
     ...(a.poster ? { poster: a.poster, posterShape: "poster" as const } : {}),
     ...(a.background ? { background: a.background } : {}),
     ...(a.description ? { description: a.description } : {}),

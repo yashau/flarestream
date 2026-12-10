@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { airedFromTmdb } from "./aired.ts";
 import { entry, fakeCtx, json429, mappings, NOW, seedIndex, type Route } from "./fake.ts";
 import { malCertification } from "./mal.ts";
-import { ageRatingOf, animeMeta, META_SOFT_MS, PARTIAL_META_S } from "./meta.ts";
+import { ageRatingOf, animeMeta, META_EPISODES_MS, META_SOFT_MS, PARTIAL_META_S } from "./meta.ts";
 import { resetAnimeStore } from "./store.ts";
 
 /** Kitsu's entry 7442 (MyAnimeList 1225): airing since 2026-10-01, 12 episodes planned. */
@@ -231,6 +231,142 @@ describe("anime meta", () => {
     const res = await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
     expect(res?.meta.videos?.map((v) => v.episode).at(-1)).toBe(20);
     expect(res?.meta.videos).toHaveLength(20);
+  });
+
+  it("counts One Piece (kitsu:12) from TMDB by the TVDB id its real index entry holds", async () => {
+    const f = fakeCtx(
+      (u) => {
+        switch (path(u)) {
+          case "kitsu.io/api/edge/anime/12":
+            return {
+              data: {
+                id: "12",
+                attributes: {
+                  canonicalTitle: "One Piece",
+                  titles: { en: "One Piece", en_jp: "One Piece", ja_jp: "ワンピース" },
+                  subtype: "TV",
+                  status: "current",
+                  startDate: "1999-10-20",
+                  episodeCount: null,
+                  nextRelease: "2026-12-13T00:15:00.000+09:00",
+                },
+              },
+              included: [
+                {
+                  type: "mappings",
+                  attributes: { externalSite: "myanimelist/anime", externalId: "21" },
+                },
+              ],
+            };
+          case "kitsu.io/api/edge/anime/12/mappings":
+            return {
+              data: [{ attributes: { externalSite: "myanimelist/anime", externalId: "21" } }],
+            };
+          case "kitsu.io/api/edge/anime/12/episodes": {
+            // 1410 rows: dated at the start, undated placeholders at the end
+            const offset = Number(u.searchParams.get("page[offset]"));
+            const data = Array.from({ length: 20 }, (_, i) => ({
+              attributes: {
+                number: offset + i + 1,
+                canonicalTitle: `Title ${offset + i + 1}`,
+                airdate: offset === 0 ? "1999-10-20" : null,
+              },
+            }));
+            return { data, meta: { count: 1410 } };
+          }
+          case "kitsu.io/api/edge/castings":
+            return { data: [] };
+          case "api.themoviedb.org/3/find/81797":
+            return u.searchParams.get("external_source") === "tvdb_id"
+              ? { tv_results: [{ id: 37854 }] }
+              : undefined;
+          case "api.themoviedb.org/3/tv/37854":
+            return {
+              seasons: [
+                { season_number: 0, episode_count: 50 },
+                { season_number: 1, episode_count: 1088 },
+                { season_number: 2, episode_count: 80 },
+              ],
+              last_episode_to_air: { season_number: 2, episode_number: 67 },
+            };
+        }
+        return undefined;
+      },
+      { keys: { tmdb: "tmdb-key" } },
+    );
+    // the dataset's real entry (anidb 69): TVDB id, season -1, no offset, no TMDB show id
+    await seedIndex(f.kv, [
+      entry({ anidb: 69, tvdb: 81797, season: -1, offset: 0, mal: [21], anilist: [21] }),
+    ]);
+    const res = await animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
+    const videos = res?.meta.videos ?? [];
+    // 1155 aired, and 1156 announced for 2026-12-13
+    expect(videos).toHaveLength(1156);
+    expect(videos.at(-1)).toMatchObject({
+      id: "kitsu:12:1156",
+      available: false,
+      released: "2026-12-12T15:15:00.000Z",
+    });
+    expect(videos.slice(0, -1).every((v) => Date.parse(v.released ?? "") <= NOW)).toBe(true);
+    expect(videos[0]?.title).toBe("Title 1");
+    expect(res?.ttlSeconds).toBe(12 * 3600);
+  });
+
+  it("waits for Kitsu's episode titles past META_SOFT_MS, and names no year twice", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const late = (v: unknown) => new Promise((r) => setTimeout(() => r(v), META_SOFT_MS + 300));
+    const f = fakeCtx(
+      route((u) => {
+        if (path(u) === "kitsu.io/api/edge/anime/7442")
+          return detail({
+            titles: { en_jp: "Doraemon (2005)" },
+            canonicalTitle: "Doraemon (2005)",
+            startDate: "2005-04-15",
+            endDate: "2006-01-01",
+            status: "finished",
+          });
+        if (path(u) !== "kitsu.io/api/edge/anime/7442/episodes") return undefined;
+        const data = [
+          { attributes: { number: 1, canonicalTitle: "Hagane", titles: { en_us: "Fullmetal" } } },
+          { attributes: { number: 2, canonicalTitle: "The First Day" } },
+        ];
+        return late({ data, meta: { count: 2 } });
+      }),
+    );
+    const pending = animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
+    await vi.advanceTimersByTimeAsync(META_EPISODES_MS);
+    const res = await pending;
+    expect(res?.meta.name).toBe("Doraemon");
+    expect(res?.meta.releaseInfo).toBe("2005–2006");
+    expect(res?.meta.videos?.slice(0, 2).map((v) => v.title)).toEqual([
+      "Fullmetal",
+      "The First Day",
+    ]);
+  });
+
+  it("keeps an episode list missing a page fresh for minutes only", async () => {
+    let pageUp = false;
+    const f = fakeCtx(
+      route((u) => {
+        if (path(u) !== "kitsu.io/api/edge/anime/7442/episodes") return undefined;
+        const offset = Number(u.searchParams.get("page[offset]"));
+        if (offset > 0 && !pageUp) return new Response("{}", { status: 500 });
+        const data = Array.from({ length: 20 }, (_, i) => ({
+          attributes: { number: offset + i + 1, canonicalTitle: `Title ${offset + i + 1}` },
+        }));
+        return { data, meta: { count: 40 } };
+      }),
+    );
+    await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
+    await f.flush();
+    resetAnimeStore();
+    pageUp = true;
+    f.ctx.now = NOW + (PARTIAL_META_S + 1) * 1000;
+    await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
+    await f.flush();
+    const asked = f.calls.filter((c) => path(c.url) === "kitsu.io/api/edge/anime/7442/episodes");
+    // the first list (page 2 failed) was refreshed after PARTIAL_META_S: 2 + 2 calls
+    expect(asked).toHaveLength(4);
   });
 
   it("keeps a build made while MyAnimeList failed for minutes only", async () => {

@@ -18,7 +18,7 @@
 import { animeIdIndex } from "../../anime/index.ts";
 import type { AnimeIds, LookupOptions } from "../../anime/ids.ts";
 import type { BrowseCtx, MetaBuilder, MetaDetail, MetaQuery, MetaResult } from "../types.ts";
-import { plainText, yearOf } from "./item.ts";
+import { plainText, withoutYear, yearOf } from "./item.ts";
 import { tmdbAiredCount } from "./aired.ts";
 import {
   kitsuAnime,
@@ -31,7 +31,7 @@ import {
   type KitsuAnime,
   type KitsuEpisode,
 } from "./kitsu.ts";
-import { malCertification, malDetails, type MalDetails } from "./mal.ts";
+import { cachedMalDetails, malCertification, type MalDetails } from "./mal.ts";
 import { staleCached } from "./store.ts";
 import { buildVideos } from "./videos.ts";
 
@@ -42,6 +42,11 @@ const WEEK_MS = 7 * DAY * 1000;
 const KEEP_S = 30 * DAY;
 /** time after the request when a cold build stops waiting for all but Kitsu's entry */
 export const META_SOFT_MS = 1800;
+/**
+ * time after the request until which a cold build waits for Kitsu's episodes (a mal: id needs
+ * Kitsu's id first, then a page, then the rest): without them every title is "Episode N"
+ */
+export const META_EPISODES_MS = 2300;
 /** how long a meta built without some of its parts is kept */
 export const PARTIAL_META_S = 5 * 60;
 export const META_ID_RE = /^(kitsu|mal|anilist):(\d{1,10})$/;
@@ -215,14 +220,14 @@ function episodePlan(
 export function assemble(p: Parts): MetaDetail {
   const { kitsu: k, mal: m, q } = p;
   const ka = k.attributes;
-  const name = m?.title || kitsuTitle(k) || q.id;
+  const start = ka?.startDate ?? null;
+  const end = ka?.endDate ?? null;
+  const y1 = yearOf(start);
+  const name = withoutYear(m?.title || kitsuTitle(k), y1) || q.id;
   const kind = kitsuKind(ka?.subtype);
   const poster = ka?.posterImage?.large ?? ka?.posterImage?.original ?? undefined;
   const background = ka?.coverImage?.large ?? ka?.coverImage?.original ?? undefined;
   const description = plainText(ka?.synopsis);
-  const start = ka?.startDate ?? null;
-  const end = ka?.endDate ?? null;
-  const y1 = yearOf(start);
   const y2 = yearOf(end);
   const state = stateOf(k, m);
   const isAiring = state === "airing";
@@ -317,10 +322,7 @@ function kitsuDetails(ctx: BrowseCtx, kitsuId: number | null): Promise<KitsuAnim
 function malOf(ctx: BrowseCtx, malId: number | null): Promise<MalDetails | null> {
   const clientId = ctx.keys.mal;
   if (!clientId || !malId) return Promise.resolve(null);
-  const key = JSON.stringify(["md", malId]);
-  return staleCached(ctx, key, { freshS: DAY, keepS: KEEP_S }, () =>
-    malDetails(ctx, clientId, malId),
-  );
+  return cachedMalDetails(ctx, clientId, malId);
 }
 
 /** Kitsu's characters (rejects when Kitsu fails: the build is partial). */
@@ -332,26 +334,43 @@ function castOf(ctx: BrowseCtx, kitsuId: number | null): Promise<AnimeCredit[]> 
 
 /**
  * TMDB's aired count for an airing long runner (no planned total) the index files as a whole
- * show (TVDB season -1 or 1, no offset); null otherwise or without TMDB_API_KEY.
+ * show (TVDB season -1 or 1, no offset), by TMDB's id or else its TVDB id (the index knows only
+ * the TVDB id of One Piece); null otherwise or without TMDB_API_KEY.
  */
 function airedOf(ctx: BrowseCtx, k: KitsuAnime | null, ids: AnimeIds | null) {
   const apiKey = ctx.keys.tmdb;
-  const show = ids?.tmdbShowId;
+  const show = { tmdbShowId: ids?.tmdbShowId ?? null, tvdbId: ids?.tvdbId ?? null };
   const whole = (ids?.tvdbSeason === -1 || ids?.tvdbSeason === 1) && ids.episodeOffset === 0;
-  if (!apiKey || !show || !whole || !k || k.attributes?.episodeCount) return Promise.resolve(null);
+  if (!apiKey || !whole || !k || k.attributes?.episodeCount) return Promise.resolve(null);
+  if (!show.tmdbShowId && !show.tvdbId) return Promise.resolve(null);
   if (k.attributes?.status !== "current") return Promise.resolve(null);
-  const key = JSON.stringify(["ta", show]);
+  const key = JSON.stringify(
+    show.tmdbShowId ? ["ta", show.tmdbShowId] : ["ta", "tvdb", show.tvdbId],
+  );
   return staleCached(ctx, key, { freshS: 6 * HOUR, keepS: KEEP_S }, () =>
     tmdbAiredCount(ctx, apiKey, show),
   );
 }
 
-/** Kitsu's episode details (refreshed after 12 h, kept while Kitsu fails). */
+/**
+ * Kitsu's episode details (refreshed after 12 h, kept while Kitsu fails; a list missing a page
+ * is fresh for PARTIAL_META_S only).
+ */
 function episodesOf(ctx: BrowseCtx, kitsuId: number | null): Promise<KitsuEpisode[]> {
   if (!kitsuId) return Promise.resolve([]);
   const key = JSON.stringify(["ke", kitsuId]);
-  const opts = { freshS: 12 * HOUR, keepS: KEEP_S, keep: (e: KitsuEpisode[]) => e.length > 0 };
-  return staleCached(ctx, key, opts, () => kitsuEpisodes(ctx, kitsuId));
+  let complete = true;
+  const opts = {
+    freshS: 12 * HOUR,
+    keepS: KEEP_S,
+    keep: (e: KitsuEpisode[]) => e.length > 0,
+    freshFor: () => (complete ? 12 * HOUR : PARTIAL_META_S),
+  };
+  return staleCached(ctx, key, opts, async () => {
+    const got = await kitsuEpisodes(ctx, kitsuId);
+    complete = got.complete;
+    return got.episodes;
+  });
 }
 
 /** `p`'s value, or null when it is not in by `until` (ms since the epoch). */
@@ -375,10 +394,11 @@ function by<T>(p: Promise<T>, until: number): Promise<{ v: T } | null> {
  * Every call starts at once: the index and Kitsu's entry (via Kitsu's mappings for a
  * mal:/anilist: id), its episodes and characters, MyAnimeList's entry as soon as its id is
  * known, and for an airing long runner TMDB's count. Only Kitsu's entry is waited for past
- * META_SOFT_MS.
+ * META_SOFT_MS, and the episodes (their titles) until META_EPISODES_MS.
  */
 async function gather(q: MetaQuery, ctx: BrowseCtx, site: Site, id: number): Promise<Parts | null> {
   const until = Date.now() + META_SOFT_MS;
+  const episodesUntil = until - META_SOFT_MS + META_EPISODES_MS;
   const series = q.type === "series";
   const idsP = indexIds(ctx, site, id);
   const kitsuIdP = site === "kitsu" ? Promise.resolve(id) : kitsuIdOf(ctx, site, id);
@@ -399,7 +419,7 @@ async function gather(q: MetaQuery, ctx: BrowseCtx, site: Site, id: number): Pro
   if (!kitsu) return null;
   const isSeries = series && kitsuKind(kitsu.attributes?.subtype) !== "movie";
   const [episodes, cast, aired, malId, mal] = await Promise.all([
-    isSeries ? by(episodesP, until) : { v: [] },
+    isSeries ? by(episodesP, episodesUntil) : { v: [] },
     by(castP, until),
     isSeries ? by(airedP, until) : { v: null },
     by(malIdP, until),

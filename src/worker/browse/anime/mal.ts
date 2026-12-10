@@ -8,7 +8,7 @@ import type { ANIME_GENRES, BrowseType } from "@shared/browse.ts";
 import { HttpError } from "../../lib/http.ts";
 import type { BrowseCtx } from "../types.ts";
 import { idNum, plainText, yearOf, type AnimeItem, type AnimeKind } from "./item.ts";
-import { animeJson } from "./store.ts";
+import { animeJson, staleCached } from "./store.ts";
 
 export const MAL_API = "https://api.myanimelist.net/v2";
 const MAL_FIELDS = "alternative_titles,start_date,synopsis,genres,media_type,main_picture";
@@ -175,6 +175,24 @@ export async function malDetails(
     episodes: idNum(n.num_episodes),
     rating: n.rating ?? null,
   };
+}
+
+const DAY_S = 86_400;
+
+/**
+ * An entry's details through KV (fresh a day, kept 30 days while MyAnimeList fails): the anime
+ * meta and the English titles of catalog rows share it. Rejects when MyAnimeList fails with
+ * nothing stored.
+ */
+export function cachedMalDetails(
+  ctx: BrowseCtx,
+  clientId: string,
+  malId: number,
+): Promise<MalDetails | null> {
+  const key = JSON.stringify(["md", malId]);
+  return staleCached(ctx, key, { freshS: DAY_S, keepS: 30 * DAY_S }, () =>
+    malDetails(ctx, clientId, malId),
+  );
 }
 
 /** MyAnimeList's rating as a US-style certification. */

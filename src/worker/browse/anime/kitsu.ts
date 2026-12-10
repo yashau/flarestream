@@ -78,20 +78,28 @@ export function kitsuKind(subtype: string | null | undefined): AnimeKind {
   }
 }
 
-export function kitsuTitle(a: KitsuAnime): string {
-  const t = a.attributes;
-  return (t?.titles?.en || t?.titles?.en_us || t?.canonicalTitle || t?.titles?.en_jp || "").trim();
+/** Kitsu's English title, else "". */
+function englishTitle(a: KitsuAnime): string {
+  const t = a.attributes?.titles;
+  return (t?.en || t?.en_us || "").trim();
 }
 
-export function fromKitsu(a: KitsuAnime): AnimeItem {
+/** English, else Kitsu's canonical title, else the romaji (en_jp). */
+export function kitsuTitle(a: KitsuAnime): string {
+  const t = a.attributes;
+  return (englishTitle(a) || t?.canonicalTitle || t?.titles?.en_jp || "").trim();
+}
+
+export function fromKitsu(a: KitsuAnime, malId: number | null = null): AnimeItem {
   const t = a.attributes;
   const poster = t?.posterImage?.large ?? t?.posterImage?.medium ?? t?.posterImage?.original;
   const background = t?.coverImage?.large ?? t?.coverImage?.original;
   const description = plainText(t?.synopsis);
   return {
     kitsuId: idNum(a.id),
-    malId: null,
+    malId,
     title: kitsuTitle(a),
+    ...(englishTitle(a) ? {} : { romaji: true }),
     titles: [
       ...new Set(
         [
@@ -145,13 +153,42 @@ export const KITSU_CATEGORY: Record<(typeof ANIME_GENRES)[number], string> = {
  * near-static all-time list.)
  */
 export type KitsuList = { category?: string } & (
-  | { kind: "status"; status: "current" | "upcoming"; sort: "-userCount" | "-averageRating" }
+  | {
+      kind: "status";
+      status: "current" | "upcoming";
+      sort: "-userCount" | "-averageRating";
+      /** only shows that started in this year or later */
+      since?: number;
+    }
   | { kind: "season"; season: string; year: number }
   | { kind: "top" }
   | { kind: "search"; text: string }
 );
 
-/** One page (KITSU_PAGE items) of a Kitsu list. */
+/** A list row (include=mappings): its mappings' ids (in the answer's `included`). */
+type KitsuListRow = KitsuAnime & {
+  relationships?: { mappings?: { data?: { type?: string; id?: string }[] | null } | null };
+};
+
+/** The MyAnimeList id of each anime of a list answered with include=mappings. */
+function malIdsOf(data: KitsuListRow[], included: Included[]): (number | null)[] {
+  const mal = new Map<string, number | null>();
+  for (const i of included) {
+    if (i.type === "mappings" && i.id && i.attributes?.externalSite === "myanimelist/anime") {
+      mal.set(i.id, idNum(i.attributes.externalId));
+    }
+  }
+  return data.map((a) => {
+    const refs = a.relationships?.mappings?.data ?? [];
+    for (const r of refs) {
+      const id = r.id ? mal.get(r.id) : undefined;
+      if (id) return id;
+    }
+    return null;
+  });
+}
+
+/** One page (KITSU_PAGE items) of a Kitsu list, with each item's MyAnimeList id. */
 export async function kitsuList(
   ctx: FetchCtx,
   list: KitsuList,
@@ -162,8 +199,11 @@ export async function kitsuList(
     "filter[subtype]": subtypes(type, list.kind === "search"),
     "page[limit]": String(KITSU_PAGE),
     "page[offset]": String(offset),
+    include: "mappings",
+    "fields[mappings]": "externalSite,externalId",
   };
   if (list.kind === "status") Object.assign(p, { "filter[status]": list.status, sort: list.sort });
+  if (list.kind === "status" && list.since) p["filter[year]"] = `${list.since}..`;
   if (list.kind === "season") {
     Object.assign(p, {
       "filter[season]": list.season.toLowerCase(),
@@ -174,8 +214,10 @@ export async function kitsuList(
   if (list.kind === "top") p.sort = "ratingRank";
   if (list.kind === "search") p["filter[text]"] = list.text;
   if (list.category) p["filter[categories]"] = list.category;
-  const body = await get<{ data?: KitsuAnime[] }>(ctx, "/anime", p);
-  return (Array.isArray(body?.data) ? body.data : []).map(fromKitsu);
+  const body = await get<{ data?: KitsuListRow[]; included?: Included[] }>(ctx, "/anime", p);
+  const data = Array.isArray(body?.data) ? body.data : [];
+  const malIds = malIdsOf(data, Array.isArray(body?.included) ? body.included : []);
+  return data.map((a, i) => fromKitsu(a, malIds[i] ?? null));
 }
 
 /** Kitsu category titles that name a genre → the genre (as the manifest names it). */
@@ -196,6 +238,7 @@ export function kitsuGenres(categories: readonly string[]): string[] {
 
 interface Included {
   type?: string;
+  id?: string;
   attributes?: { title?: string; externalSite?: string; externalId?: string };
 }
 
@@ -285,6 +328,7 @@ interface EpisodeRow {
   attributes?: {
     number?: number | null;
     canonicalTitle?: string | null;
+    titles?: Record<string, string | null | undefined> | null;
     synopsis?: string | null;
     airdate?: string | null;
     length?: number | null;
@@ -297,9 +341,10 @@ function episodeOf(row: EpisodeRow): KitsuEpisode | null {
   const number = idNum(a?.number);
   if (!number) return null;
   const overview = plainText(a?.synopsis);
+  const title = (a?.titles?.en || a?.titles?.en_us || a?.canonicalTitle || "").trim();
   return {
     number,
-    ...(a?.canonicalTitle?.trim() ? { title: a.canonicalTitle.trim() } : {}),
+    ...(title ? { title } : {}),
     ...(overview ? { overview } : {}),
     ...(a?.airdate ? { airdate: a.airdate } : {}),
     ...(a?.thumbnail?.original ? { thumbnail: a.thumbnail.original } : {}),
@@ -307,13 +352,19 @@ function episodeOf(row: EpisodeRow): KitsuEpisode | null {
   };
 }
 
-const EPISODE_FIELDS = "number,canonicalTitle,synopsis,airdate,length,thumbnail";
+const EPISODE_FIELDS = "number,canonicalTitle,titles,synopsis,airdate,length,thumbnail";
+
+/** Kitsu's episodes of an entry; `complete`: every page asked for came back. */
+export interface KitsuEpisodes {
+  episodes: KitsuEpisode[];
+  complete: boolean;
+}
 
 /**
  * Episode details of a Kitsu entry: the first page, then up to KITSU_EPISODE_PAGES pages in
  * all: the following ones, or for a long runner the newest ones.
  */
-export async function kitsuEpisodes(ctx: FetchCtx, kitsuId: number): Promise<KitsuEpisode[]> {
+export async function kitsuEpisodes(ctx: FetchCtx, kitsuId: number): Promise<KitsuEpisodes> {
   const page = (offset: number) =>
     get<{ data?: EpisodeRow[]; meta?: { count?: number } }>(ctx, `/anime/${kitsuId}/episodes`, {
       "fields[episodes]": EPISODE_FIELDS,
@@ -325,6 +376,7 @@ export async function kitsuEpisodes(ctx: FetchCtx, kitsuId: number): Promise<Kit
   const rows = [...(first?.data ?? [])];
   const count = Number(first?.meta?.count ?? rows.length);
   const pages = Math.ceil(count / KITSU_PAGE);
+  let complete = true;
   if (pages > 1) {
     const start = pages > KITSU_EPISODE_PAGES ? pages - (KITSU_EPISODE_PAGES - 1) : 1;
     const offsets: number[] = [];
@@ -332,9 +384,13 @@ export async function kitsuEpisodes(ctx: FetchCtx, kitsuId: number): Promise<Kit
       offsets.push(p * KITSU_PAGE);
     }
     const more = await settledWithLimit(offsets, 4, page);
-    for (const r of more) if (r.status === "fulfilled") rows.push(...(r.value?.data ?? []));
+    for (const r of more) {
+      if (r.status === "fulfilled") rows.push(...(r.value?.data ?? []));
+      else complete = false;
+    }
   }
-  return rows.map(episodeOf).filter((e): e is KitsuEpisode => e !== null);
+  const episodes = rows.map(episodeOf).filter((e): e is KitsuEpisode => e !== null);
+  return { episodes, complete };
 }
 
 export type MappingSite = "myanimelist/anime" | "anilist/anime";

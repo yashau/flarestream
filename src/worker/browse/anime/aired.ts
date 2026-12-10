@@ -1,8 +1,8 @@
 /**
  * How many episodes of a long-running show have aired, from TMDB (TMDB_API_KEY): Kitsu dates
  * only part of a long runner's episodes and lists placeholders far ahead, and MyAnimeList
- * counts none while a show airs. Used for entries the id index files as a whole show numbered
- * absolutely (TVDB season -1, no offset), where the show's count is the entry's.
+ * counts none while a show airs. Used for entries the id index files as a whole show (TVDB
+ * season -1 or 1, no offset), where the show's count is the entry's.
  */
 import { createTmdbApi } from "../tmdb/api.ts";
 import type { BrowseCtx } from "../types.ts";
@@ -31,12 +31,30 @@ export function airedFromTmdb(show: TmdbShow | null): number | null {
   return before + episode;
 }
 
+/** The show to count: TMDB's id, else the one TMDB files under the TVDB id. */
+export interface AiredShow {
+  tmdbShowId: number | null;
+  tvdbId: number | null;
+}
+
+/**
+ * The aired count of a show. The id index often knows only the TVDB id of a long runner (One
+ * Piece, Detective Conan): TMDB's /find turns it into TMDB's id first.
+ */
 export async function tmdbAiredCount(
   ctx: Pick<BrowseCtx, "fetch" | "signal">,
   apiKey: string,
-  tmdbShowId: number,
+  show: AiredShow,
 ): Promise<number | null> {
   const opts = { fetch: ctx.fetch, signal: ctx.signal, retries: 0, timeoutMs: 2500 };
   const api = createTmdbApi(apiKey, opts);
-  return airedFromTmdb(await api.get<TmdbShow>(`/tv/${tmdbShowId}`));
+  let id = show.tmdbShowId;
+  if (!id && show.tvdbId) {
+    const found = await api.get<{ tv_results?: { id?: number }[] }>(`/find/${show.tvdbId}`, {
+      external_source: "tvdb_id",
+    });
+    id = found?.tv_results?.[0]?.id ?? null;
+  }
+  if (!id) return null;
+  return airedFromTmdb(await api.get<TmdbShow>(`/tv/${id}`));
 }

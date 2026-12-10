@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { findCatalog, type BrowseType } from "@shared/browse.ts";
 import type { CatalogQuery } from "../types.ts";
-import { animeCatalogs, FRESH_S, MAL_GENRE_SCAN } from "./catalogs.ts";
+import { animeCatalogs, EDGE_TTL_S, FRESH_S, MAL_GENRE_SCAN, PARTIAL_TTL_S } from "./catalogs.ts";
 import { fakeCtx, json429, malNode, mappings, NOW, type Fake, type Route } from "./fake.ts";
 import { resetAnimeStore } from "./store.ts";
 
@@ -44,40 +44,37 @@ beforeEach(() => resetAnimeStore());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("anime catalogs", () => {
-  it("lists Trending as Kitsu's airing shows by audience, never an all-time list", async () => {
-    const f = fakeCtx(route([malNode(1001)]), { keys: MAL_KEY });
+  it("leads Trending with MyAnimeList's season by members, never an all-time list", async () => {
+    const f = fakeCtx(route([malNode(1001), malNode(1002)]), { keys: MAL_KEY });
     const page = await animeCatalogs.list(query("fs.anime.trending"), f.ctx);
-    expect(page.metas.map((m) => m.id)).toEqual(["kitsu:9"]);
-    const list = kitsuLists(f)[0];
-    expect(list?.searchParams.get("filter[status]")).toBe("current");
-    expect(list?.searchParams.get("sort")).toBe("-userCount");
+    expect(page.metas.map((m) => m.id)).toEqual(["kitsu:77", "mal:1002"]);
+    const call = malCalls(f)[0]?.url;
+    expect(call?.pathname).toBe("/v2/anime/season/2026/fall");
+    expect(call?.searchParams.get("sort")).toBe("anime_num_list_users");
+    expect(kitsuLists(f)).toEqual([]);
     expect(f.calls.some((c) => c.url.pathname.includes("/trending"))).toBe(false);
-    // measured: a cold page from Kitsu costs 1 remote call (its items carry Kitsu ids)
-    expect(f.calls).toHaveLength(1);
-    await animeCatalogs.list(query("fs.anime.trending"), f.ctx);
-    expect(f.calls).toHaveLength(1);
     noRetiredHosts(f);
   });
 
-  it("falls back to MyAnimeList's season for Trending while Kitsu fails", async () => {
-    const f = fakeCtx(
-      (u) => (isKitsuList(u) ? json429() : route([malNode(1001), malNode(1002)])(u, null)),
-      { keys: MAL_KEY },
-    );
-    const page = await animeCatalogs.list(query("fs.anime.trending"), f.ctx);
-    // Kitsu is resting, so the items keep their MyAnimeList ids
-    expect(page.metas.map((m) => m.id)).toEqual(["mal:1001", "mal:1002"]);
-    expect(page.metas[0]).toEqual({
-      id: "mal:1001",
-      type: "series",
-      name: "Anime 1001",
-      poster: "https://img.example/1001.jpg",
-      posterShape: "poster",
-      description: "A story.",
-      releaseInfo: "2026",
-      genres: ["Action"],
-    });
-    expect(malCalls(f)[0]?.url.pathname).toBe("/v2/anime/season/2026/fall");
+  it("falls back to Kitsu's airing shows since last year for Trending (no long runners)", async () => {
+    for (const keys of [MAL_KEY, {}]) {
+      resetAnimeStore();
+      const f = fakeCtx(
+        (u) => (isMal(u) ? json429() : route([malNode(1001), malNode(1002)])(u, null)),
+        { keys },
+      );
+      const page = await animeCatalogs.list(query("fs.anime.trending"), f.ctx);
+      expect(page.metas.map((m) => m.id)).toEqual(["kitsu:9"]);
+      const list = kitsuLists(f)[0];
+      expect(list?.searchParams.get("filter[status]")).toBe("current");
+      expect(list?.searchParams.get("sort")).toBe("-userCount");
+      // shows that started before last year (One Piece, Detective Conan, ...) are left out
+      expect(list?.searchParams.get("filter[year]")).toBe("2025..");
+      expect(f.calls.some((c) => c.url.pathname.includes("/trending"))).toBe(false);
+    }
+    const genre = fakeCtx(route([]));
+    await animeCatalogs.list(query("fs.anime.trending", "series", { genre: "Action" }), genre.ctx);
+    expect(kitsuLists(genre)[0]?.searchParams.get("filter[year]")).toBe("2025..");
   });
 
   it("asks MyAnimeList's API with the client id in a header only, Kitsu ids added", async () => {
@@ -247,6 +244,76 @@ describe("anime catalogs", () => {
     const page = await animeCatalogs.list(query("fs.anime.upcoming"), f.ctx);
     expect(page.metas.map((m) => m.name)).toEqual(["The World's Finest Assassin Season 2"]);
     expect(f.calls[0]?.url.searchParams.get("ranking_type")).toBe("upcoming");
+  });
+
+  it("gives Kitsu's romaji-only items MyAnimeList's English title, and names no year twice", async () => {
+    const assassin = "Sekai Saikou no Ansatsusha, Isekai Kizoku ni Tensei suru 2nd Season";
+    const kitsuRows = {
+      data: [
+        {
+          id: "48903",
+          attributes: { canonicalTitle: assassin, titles: { en_jp: assassin }, subtype: "TV" },
+          relationships: { mappings: { data: [{ type: "mappings", id: "m2" }] } },
+        },
+        {
+          id: "6006",
+          attributes: {
+            canonicalTitle: "Doraemon (2005)",
+            titles: { en_jp: "Doraemon (2005)" },
+            subtype: "TV",
+            startDate: "2005-04-15",
+          },
+          relationships: { mappings: { data: [{ type: "mappings", id: "m1" }] } },
+        },
+        {
+          id: "11",
+          attributes: { canonicalTitle: "Naruto", titles: { en: "Naruto" }, subtype: "TV" },
+          relationships: { mappings: { data: [{ type: "mappings", id: "m3" }] } },
+        },
+      ],
+      included: [
+        { type: "mappings", id: "m1", attributes: { externalSite: "anidb", externalId: "4" } },
+        {
+          type: "mappings",
+          id: "m2",
+          attributes: { externalSite: "myanimelist/anime", externalId: "6001" },
+        },
+        {
+          type: "mappings",
+          id: "m3",
+          attributes: { externalSite: "myanimelist/anime", externalId: "20" },
+        },
+      ],
+    };
+    const english = "The World's Finest Assassin Gets Reincarnated as an Aristocrat Season 2";
+    let malUp = true;
+    const routed: Route = (u) => {
+      if (isKitsuList(u)) return kitsuRows;
+      if (isMal(u) && !malUp) return json429();
+      if (isMal(u) && u.pathname === "/v2/anime/6001") {
+        return { id: 6001, title: assassin, alternative_titles: { en: english } };
+      }
+      return undefined;
+    };
+    const upcoming = query("fs.anime.upcoming", "series", { genre: "Action" });
+    const f = fakeCtx(routed, { keys: MAL_KEY });
+    const page = await animeCatalogs.list(upcoming, f.ctx);
+    expect(page.metas.map((m) => m.name)).toEqual([english, "Doraemon", "Naruto"]);
+    expect(page.metas[1]?.releaseInfo).toBe("2005");
+    // only the romaji-only item with a MyAnimeList id is looked up (a genre row's first page
+    // also scans MyAnimeList's upcoming list, unused here)
+    const details = malCalls(f).filter((c) => c.url.pathname !== "/v2/anime/ranking");
+    expect(details.map((c) => c.url.pathname)).toEqual(["/v2/anime/6001"]);
+    expect(details[0]?.headers.get("X-MAL-CLIENT-ID")).toBe("client-123");
+    expect(page.ttlSeconds).toBe(EDGE_TTL_S);
+
+    // MyAnimeList down: the romaji title stays, and the page is rebuilt within the hour
+    resetAnimeStore();
+    malUp = false;
+    const down = fakeCtx(routed, { keys: MAL_KEY });
+    const again = await animeCatalogs.list(upcoming, down.ctx);
+    expect(again.metas[0]?.name).toBe(assassin);
+    expect(again.ttlSeconds).toBe(PARTIAL_TTL_S);
   });
 
   it("keeps only search results whose titles hold every word of the query", async () => {
