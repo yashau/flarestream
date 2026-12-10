@@ -9,7 +9,8 @@
  *   titled episodes when given.
  * - Dates: Kitsu's air date, else the start date plus a week per episode (never later than now
  *   or the end date), so aired episodes show as available.
- * - The next episode of an airing show is listed with its air time (unavailable until then).
+ * - The next episode of an airing show is listed with its air time (unavailable until then);
+ *   no other episode dated after now is listed.
  * - Specials (OVA / special entries, or entries the id index files under TVDB season 0) are
  *   season 0; everything else season 1.
  * - Absolute numbering: entries the index places in an absolutely numbered show (TVDB season
@@ -80,6 +81,8 @@ export function buildVideos(src: VideoSource): MetaVideo[] {
     else if (k?.airdate && Number.isFinite(dayMs(k.airdate))) released = dayMs(k.airdate);
     else if (Number.isFinite(start)) released = Math.min(start + (n - 1) * WEEK_MS, latest);
     else released = src.now;
+    // a later air date (Kitsu dates some episodes ahead) is not aired: only `next` is listed early
+    if (!upcoming && released > src.now) continue;
     const base = k?.title ?? s?.title ?? `Episode ${n}`;
     const title = src.absoluteOffset ? `${base} (#${n + src.absoluteOffset})` : base;
     const thumbnail = k?.thumbnail ?? s?.thumbnail;

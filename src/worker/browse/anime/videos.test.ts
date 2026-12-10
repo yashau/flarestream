@@ -87,4 +87,21 @@ describe("anime episode list", () => {
     );
     expect(buildVideos(src({ count: null }))).toEqual([]);
   });
+
+  it("lists no episode dated after now except the announced next one", () => {
+    const v = buildVideos(
+      src({
+        count: 4,
+        kitsu: [
+          { number: 3, airdate: "2026-12-12" },
+          { number: 5, airdate: "2026-12-13" },
+          { number: 6, airdate: "2026-12-20" },
+        ],
+        next: { episode: 5, airingAt: Date.parse("2026-12-13T00:15:00Z") / 1000 },
+      }),
+    );
+    expect(v.map((e) => e.episode)).toEqual([1, 2, 4, 5]);
+    expect(v.at(-1)).toMatchObject({ available: false, released: "2026-12-13T00:15:00.000Z" });
+    expect(v.slice(0, -1).every((e) => Date.parse(e.released ?? "") <= NOW)).toBe(true);
+  });
 });

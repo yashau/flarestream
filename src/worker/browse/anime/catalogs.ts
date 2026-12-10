@@ -1,8 +1,8 @@
 /**
  * The "Anime: …" rows and anime search. Each row asks its services in order and keeps the
  * first non-empty answer ("MyAnimeList" is its official API, asked only with MAL_CLIENT_ID):
- *   trending  Kitsu's airing shows, most users first → MyAnimeList this season (never an
- *             all-time list)
+ *   trending  MyAnimeList this season, most members first → Kitsu's airing shows that started
+ *             since last year, most users first (never an all-time list)
  *   airing    MyAnimeList airing ranking (by score) → Kitsu's airing shows, best rated first
  *   season    MyAnimeList this season → Kitsu this season
  *   top       MyAnimeList ranking (TV / movies) → Kitsu by rating
@@ -15,13 +15,15 @@
  * refuses them; Jikan times out).
  *
  * Items get Kitsu ids (one Kitsu /mappings call per page) so other stream addons understand
- * them. The finished page is kept in KV (stale-on-error, see store.ts).
+ * them; Kitsu items it knows only in romaji get MyAnimeList's English title (Kitsu lists
+ * carry MyAnimeList ids). The finished page is kept in KV (stale-on-error, see store.ts).
  */
 import { ANIME_GENRES, type BrowseType } from "@shared/browse.ts";
 import type { BrowseCtx, CatalogProvider, CatalogQuery, MetaPreview } from "../types.ts";
 import { fitsType, matchesQuery, PAGE_SIZE, seasonOf, toPreviews, type AnimeItem } from "./item.ts";
+import { settledWithLimit } from "../../lib/http.ts";
 import { KITSU_CATEGORY, kitsuIdsFor, kitsuList, type KitsuList } from "./kitsu.ts";
-import { MAL_GENRE_NAMES, malList, type MalList } from "./mal.ts";
+import { cachedMalDetails, MAL_GENRE_NAMES, malList, type MalList } from "./mal.ts";
 import { staleCached } from "./store.ts";
 
 export const ANIME_CATALOG_IDS = [
@@ -48,12 +50,16 @@ export const FRESH_S: Record<AnimeCatalogId, number> = {
 export const KEEP_S = 14 * 24 * HOUR;
 /** edge (per-datacenter) cache of a page */
 export const EDGE_TTL_S = 3 * HOUR;
-/** lifetime (KV freshness and edge) of a page built while Kitsu's id lookup failed */
+/** lifetime (KV freshness and edge) of a partial page (see AnimePage) */
 export const PARTIAL_TTL_S = HOUR;
 /** time after which a row asks no further service (each call times out after 2.5 s) */
 export const STEPS_BUDGET_MS = 4500;
 /** MyAnimeList items scanned for a genre (one request) */
 export const MAL_GENRE_SCAN = 100;
+/** how long a page waits for MyAnimeList's English titles of romaji-only Kitsu items */
+export const ENGLISH_WAIT_MS = 1500;
+/** MyAnimeList entries asked at once for English titles */
+const ENGLISH_PARALLEL = 5;
 
 type Step = { name: string; run: () => Promise<AnimeItem[]> };
 
@@ -67,6 +73,8 @@ function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
   const skip = (page - 1) * PAGE_SIZE;
   const adult = ctx.settings.includeAdult;
   const season = seasonOf(ctx.now);
+  // trending: airing shows that started since last year (not decades-old long runners)
+  const since = new Date(ctx.now).getUTCFullYear() - 1;
   const key = ctx.keys.mal;
   const mal = (list: MalList): Step[] =>
     key ? [{ name: "mal", run: () => malList(ctx, key, list, type, skip, PAGE_SIZE, adult) }] : [];
@@ -96,7 +104,7 @@ function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
     switch (id) {
       case "fs.anime.trending":
         return [
-          kitsu({ kind: "status", status: "current", sort: "-userCount", category }),
+          kitsu({ kind: "status", status: "current", sort: "-userCount", since, category }),
           ...malGenre({ kind: "season", ...season }),
         ];
       case "fs.anime.airing":
@@ -120,11 +128,11 @@ function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
   }
   switch (id) {
     case "fs.anime.trending":
-      // what is popular right now: airing shows by audience, whenever they started (This
-      // Season lists only this season's premieres)
+      // what is popular right now: this season by audience, else recent airing shows by
+      // audience (all-time audiences would lead with decades-old long runners)
       return [
-        kitsu({ kind: "status", status: "current", sort: "-userCount" }),
         ...mal({ kind: "season", ...season }),
+        kitsu({ kind: "status", status: "current", sort: "-userCount", since }),
       ];
     case "fs.anime.airing":
       return [
@@ -168,6 +176,42 @@ export async function withKitsuIds(
 }
 
 /**
+ * MyAnimeList's English titles for items Kitsu knows only in romaji (with MAL_CLIENT_ID; Kitsu
+ * has no English title for many new seasons). Entries come from KV when known (the anime meta
+ * stores them too); what is not in by ENGLISH_WAIT_MS keeps its romaji title, `complete` false.
+ */
+export async function englishTitles(
+  ctx: BrowseCtx,
+  items: AnimeItem[],
+): Promise<{ items: AnimeItem[]; complete: boolean }> {
+  const clientId = ctx.keys.mal;
+  const todo = [...new Set(items.flatMap((a) => (a.romaji && a.malId ? [a.malId] : [])))];
+  if (!clientId || todo.length === 0) return { items, complete: true };
+  const english = new Map<number, string>();
+  const work = settledWithLimit(todo, ENGLISH_PARALLEL, async (malId) => {
+    const title = (await cachedMalDetails(ctx, clientId, malId))?.title;
+    if (title) english.set(malId, title);
+  });
+  // late answers still land in KV for the next build
+  ctx.background(() => work);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ENGLISH_WAIT_MS);
+  });
+  const done = await Promise.race([work, late]);
+  if (timer !== undefined) clearTimeout(timer);
+  const complete = done !== null && done.every((r) => r.status === "fulfilled");
+  const out = items.map((a) => {
+    const title = a.malId ? english.get(a.malId) : undefined;
+    if (!title || !a.romaji) return a;
+    const next: AnimeItem = { ...a, title, titles: [...new Set([a.title, ...(a.titles ?? [])])] };
+    delete next.romaji;
+    return next;
+  });
+  return { items: out, complete };
+}
+
+/**
  * The first service answer with items of the catalog's type (for a search: items whose
  * titles match the query; when no service has one, the first answer as it came). No further
  * service is asked once STEPS_BUDGET_MS have passed (the page must arrive within the
@@ -196,7 +240,10 @@ async function firstAnswer(steps: Step[], type: BrowseType, query: string | null
   return unmatched;
 }
 
-/** A finished page; `partial`: built while Kitsu's id lookup failed (lives PARTIAL_TTL_S). */
+/**
+ * A finished page; `partial`: built while Kitsu's id lookup failed or before MyAnimeList's English
+ * titles were in (lives PARTIAL_TTL_S).
+ */
 export interface AnimePage {
   metas: MetaPreview[];
   partial: boolean;
@@ -229,8 +276,19 @@ export async function animePage(q: CatalogQuery, ctx: BrowseCtx): Promise<AnimeP
     const answer = await firstAnswer(steps(id, q, ctx), q.def.type, query);
     const items = answer.filter((a) => fitsType(a.kind, q.def.type, search));
     if (items.length === 0) return empty;
-    const mapped = await withKitsuIds(ctx, items);
-    return { metas: toPreviews(mapped.items, q.def.type, search), partial: !mapped.complete };
+    const [mapped, named] = await Promise.all([
+      withKitsuIds(ctx, items),
+      englishTitles(ctx, items),
+    ]);
+    // the two only touch their own fields (Kitsu ids / titles): merge them item by item
+    const merged = mapped.items.map((a, i) => {
+      const n = named.items[i];
+      return n && n !== items[i] ? { ...n, kitsuId: a.kitsuId } : a;
+    });
+    return {
+      metas: toPreviews(merged, q.def.type, search),
+      partial: !mapped.complete || !named.complete,
+    };
   });
 }
 
