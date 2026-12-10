@@ -78,6 +78,14 @@ describe("collapseSameRelease: same release", () => {
     expect(collapseSameRelease([a, b, d, e])).toHaveLength(3);
   });
 
+  it("keeps the torrent already in the account over a cached one", () => {
+    const lib = { ...c("Show S01E02 1080p GRP", 100, { seeders: 1 }, null), inLibrary: true };
+    const cached = { ...c("Show.S01E02.1080p-GRP", 100, { seeders: 50 }, true), inLibrary: false };
+    const out = collapseSameRelease([cached, lib]);
+    expect(out.map((x) => x.infoHash)).toEqual([lib.infoHash]);
+    expect(out[0]?.inLibrary).toBe(true);
+  });
+
   it("keeps the cached one, else the most seeded, with the most seeders seen", () => {
     const out = collapseSameRelease([
       c("Show.S01E02.1080p-GRP", 100, { seeders: 50 }),
