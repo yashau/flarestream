@@ -161,10 +161,14 @@ async function buildMeta(
   const builder = metaBuilderFor(tables.meta, q.id);
   if (!builder) return null;
   const key = metaKvKey(q, ctx.settings.language, ctx.deployVersion);
-  const built = await cachedMeta(ctx.kv, key, async () => {
+  const stored = cachedMeta(ctx.kv, key, async () => {
     const res = await builder.build(q, ctx);
     return res ? { meta: res.meta, ttlSeconds: res.ttlSeconds ?? META_TTL_S } : null;
   });
+  // a cold build that outlives META_TIMEOUT_MS (a 404 now) still finishes and fills the cache,
+  // so the client's next request is warm; its failure is logged by the caller, not here
+  ctx.background(() => stored.catch(() => null));
+  const built = await stored;
   if (!built) return null;
   let meta = built.meta;
   for (const e of tables.enrichers) {

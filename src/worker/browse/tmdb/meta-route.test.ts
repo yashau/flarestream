@@ -2,18 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import type { BrowseSettings } from "@shared/browse.ts";
 import { harness, seedAddon, TEST_ORIGIN } from "../../routes/test-fakes.ts";
-import { fakeTmdbFetch, MOVIE, series, type FakeTmdb } from "./test-fixtures.ts";
+import { fakeTmdbFetch, imdbMirror, MOVIE, series, type FakeTmdb } from "./test-fixtures.ts";
 
+const SHOW = series(2, 3);
 const DATA: FakeTmdb = {
   movies: { 603: MOVIE },
-  tv: { 1396: series(2, 3) },
+  tv: { 1396: SHOW },
   find: { tt0133093: { movie_results: [{ id: 603 }] }, tt0903747: { tv_results: [{ id: 1396 }] } },
-  cinemeta: {
-    tt0903747: [
-      { season: 1, released: "x" },
-      { season: 2, released: "x" },
-    ],
-  },
+  cinemeta: { tt0903747: imdbMirror(SHOW) },
 };
 
 async function setup(fetchImpl: typeof fetch, browse?: BrowseSettings) {
@@ -56,16 +52,25 @@ describe("TMDB meta through the meta route", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const failing = await setup(async () => new Response("down", { status: 500 }));
     expect((await failing.get("/meta/movie/tmdb:603.json")).status).toBe(404);
-    // a TMDB that never answers: the per-call timeout (2.5 s) ends it inside the 3 s budget
-    const hanging = await setup(
-      (_input, init) =>
-        new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
-        }),
-    );
-    const started = Date.now();
-    expect((await hanging.get("/meta/movie/tmdb:603.json")).status).toBe(404);
-    expect(Date.now() - started).toBeLessThan(3500);
+  });
+
+  it("answers 404 when a cold build outlives the budget, and finishes it for the next request", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fake = fakeTmdbFetch(DATA);
+    const calls = fake.calls;
+    // every TMDB answer takes 1.6 s: lookup + details = 3.2 s, past the 3 s budget
+    const slow: typeof fetch = async (input, init) => {
+      await new Promise((r) => setTimeout(r, 1600));
+      return fake.fetch(input, init);
+    };
+    const { get } = await setup(slow);
+    const cold = await get("/meta/movie/tt0133093.json");
+    expect(cold.status).toBe(404);
+    const asked = calls.length;
+    expect(asked).toBe(2);
+    const warm = await get("/meta/movie/tt0133093.json");
+    expect(warm.status).toBe(200);
+    expect(calls.length).toBe(asked);
   });
 
   it("404s when the addon switches meta off, without asking TMDB", async () => {
