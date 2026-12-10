@@ -208,7 +208,7 @@ export const createComandoSource: SourceFactory<"comando"> = (config, _secret, c
 
   async function search(q: string, signal: AbortSignal): Promise<ComandoMagnet[]> {
     const key = `comando:v2:${(await sha256Hex(`${base}|${q}`)).slice(0, 32)}`;
-    const cached = await ctx.cache.get<ComandoMagnet[]>(key);
+    const cached = await ctx.cache.get<ComandoMagnet[]>(key, { results: true });
     if (cached) return cached;
     const url = new URL(`${base}/wp-json/wp/v2/posts`);
     url.searchParams.set("search", q);

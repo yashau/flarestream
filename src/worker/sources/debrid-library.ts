@@ -192,7 +192,7 @@ export async function loadLibrary(
   opts: HttpOptions,
 ): Promise<LibraryItem[]> {
   const key = await libraryCacheKey(account.provider, account.apiKey);
-  const cached = await cache.get<LibraryItem[]>(key);
+  const cached = await cache.get<LibraryItem[]>(key, { results: true });
   if (cached) return cached;
   const items = await fetchLibrary(account.provider, account.apiKey, opts);
   await cache.put(key, items, LIBRARY_CACHE_S);

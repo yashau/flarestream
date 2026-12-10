@@ -38,7 +38,8 @@ import {
   LIBRARY_DEFAULT_TIMEOUT_MS,
   loadLibrary,
 } from "../sources/debrid-library.ts";
-import { SOURCE_CACHE_PREFIX } from "../sources/pool.ts";
+import { MAX_OUTBOUND_CONNECTIONS } from "../lib/http.ts";
+import { createConnectionPool, pooledCache, SOURCE_CACHE_PREFIX } from "../sources/pool.ts";
 import { originOf, type C, type ServerCtx } from "./context.ts";
 import { openAccount, type OpenAccount } from "./debrid-account.ts";
 import { recordEvent } from "./events.ts";
@@ -102,7 +103,9 @@ async function openLibrary(
   const { account } = opened;
   const cache = createKvCache(c.env.CACHE, SOURCE_CACHE_PREFIX);
   try {
-    const items = await loadLibrary(account, cache, {
+    // the listing entry is shared with the stream source, which stores it time-stamped
+    const listing = pooledCache(c.env.CACHE, createConnectionPool(MAX_OUTBOUND_CONNECTIONS));
+    const items = await loadLibrary(account, listing, {
       signal: c.req.raw.signal,
       timeoutMs: LIBRARY_DEFAULT_TIMEOUT_MS,
     });

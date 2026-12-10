@@ -155,6 +155,23 @@ describe("TMDB client", () => {
   });
 });
 
+describe("detailsToFragment: last air date (freshness)", () => {
+  it("series carry the latest aired episode's date; movies don't", () => {
+    const f = detailsToFragment("series", {
+      ...tvDetails,
+      last_episode_to_air: { air_date: "2026-12-04", season_number: 2, episode_number: 3 },
+    });
+    expect(f?.lastAirDate).toBe("2026-12-04");
+    expect(detailsToFragment("series", tvDetails)).not.toHaveProperty("lastAirDate");
+    expect(
+      detailsToFragment("movie", {
+        ...movieDetails,
+        last_episode_to_air: { air_date: "2026-12-04" },
+      }),
+    ).not.toHaveProperty("lastAirDate");
+  });
+});
+
 describe("detailsToFragment: original language", () => {
   it("reads original_language and the Animation genre (anime)", () => {
     const f = detailsToFragment("series", {

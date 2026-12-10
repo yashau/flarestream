@@ -115,7 +115,7 @@ export const createYtsSource: SourceFactory<"yts"> = (config, _secret, ctx, spec
       const imdb = (req.imdbId ?? meta.imdbId)?.trim().toLowerCase();
       if (!imdb || !/^tt\d+$/.test(imdb)) return [];
       const key = `yts:v1:${(await sha256Hex(`${base}|${imdb}`)).slice(0, 32)}`;
-      const cached = await ctx.cache.get<SourceResult[]>(key);
+      const cached = await ctx.cache.get<SourceResult[]>(key, { results: true });
       if (cached) return cached;
       const url = new URL(`${base}/api/v2/list_movies.json`);
       url.searchParams.set("query_term", imdb);

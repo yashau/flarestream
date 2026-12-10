@@ -202,7 +202,7 @@ export const createAnimeToshoSource: SourceFactory<"animetosho"> = (config, _sec
   async function page(query: AnimeToshoQuery, n: number, signal: AbortSignal) {
     const id = `${base}|${query.aid ?? ""}|${query.q ?? ""}|${n}`;
     const key = `animetosho:v1:${(await sha256Hex(id)).slice(0, 32)}`;
-    const cached = await ctx.cache.get<CachedPage>(key);
+    const cached = await ctx.cache.get<CachedPage>(key, { results: true });
     if (cached) return cached;
     const url = new URL(`${base}/json`);
     if (query.aid !== null) url.searchParams.set("aid", String(query.aid));

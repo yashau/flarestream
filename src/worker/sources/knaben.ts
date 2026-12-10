@@ -203,7 +203,7 @@ export const createKnabenSource: SourceFactory<"knaben"> = (config, _secret, ctx
     signal: AbortSignal,
   ): Promise<CachedPage & { fetched: boolean }> {
     const key = `knaben:v1:${(await sha256Hex(`${url}|${categories.join(",")}|${query}`)).slice(0, 32)}`;
-    const cached = await ctx.cache.get<CachedPage>(key);
+    const cached = await ctx.cache.get<CachedPage>(key, { results: true });
     if (cached) return { ...cached, fetched: false };
     const answer = await cooldown.run(() =>
       fetchJson<KnabenAnswer | null>(url, {

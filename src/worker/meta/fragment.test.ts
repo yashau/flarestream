@@ -89,6 +89,15 @@ describe("runtime in merged meta", () => {
     expect(film?.releaseDates).toEqual({ theatrical: null, digital: null, primary: "2026-11-20" });
   });
 
+  it("the latest air date reaches the merged meta (freshness.ts)", () => {
+    const merged = mergeFragments([
+      frag({ source: "tmdb", type: "series", lastAirDate: "2026-12-04" }),
+      frag({ source: "tvdb", type: "series" }),
+    ]);
+    expect(merged?.meta.lastAirDate).toBe("2026-12-04");
+    expect(mergeFragments([frag({ source: "tmdb" })])?.meta).not.toHaveProperty("lastAirDate");
+  });
+
   it("TVDB: averageRuntime becomes the episode runtime", () => {
     const f = extendedToFragment({ id: 81189, name: "Breaking Bad", averageRuntime: 47 }, []);
     expect(f?.runtimeMinutes).toBe(47);

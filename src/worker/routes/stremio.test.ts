@@ -116,10 +116,9 @@ describe("stream route", () => {
       `${O}/u/${addon.token}/play/${HASH_A}/Breaking.Bad.S01E02.2160p.WEB-DL?s=1&e=2&f=7&m=tt0903747`,
       `${O}/u/${addon.token}/play/${HASH_B}/Breaking.Bad.S01E02.1080p.WEB-DL?s=1&e=2&f=7&m=tt0903747`,
     ]);
-    expect(body).toMatchObject({ cacheMaxAge: 600, staleRevalidate: 3600, staleError: 86400 });
-    expect(res.headers.get("Cache-Control")).toBe(
-      "private, max-age=600, stale-while-revalidate=3600, stale-if-error=86400",
-    );
+    // a cold title (no recent release / air date): the app may keep the list 2 minutes
+    expect(body).toEqual({ streams: body.streams, cacheMaxAge: 120, staleError: 86400 });
+    expect(res.headers.get("Cache-Control")).toBe("private, max-age=120, stale-if-error=86400");
     expect(h.integ.resolveMeta.mock.calls[0]?.[0]).toMatchObject({
       imdbId: "tt0903747",
       season: 1,
@@ -271,14 +270,14 @@ describe("stream route", () => {
     const kvWrites = () => h.env.kv.puts;
     const writesAfterFirst = kvWrites();
 
-    // fresh (< 10 min): served from KV, no search, no KV write
-    h.setNow(T0 + 9 * 60_000);
+    // fresh (< 4 min for a cold title): served from KV, no search, no KV write
+    h.setNow(T0 + 3 * 60_000);
     await h.call(path, {}, O);
     expect(h.integ.search).toHaveBeenCalledTimes(1);
     expect(kvWrites()).toBe(writesAfterFirst);
 
-    // stale: the cached list is returned as is, the search re-runs after the response
-    h.setNow(T0 + 11 * 60_000);
+    // stale (4-8 min): the cached list is returned as is, the search re-runs after the response
+    h.setNow(T0 + 5 * 60_000);
     // forget what the first search taught the learned source, so only the new results count
     h.repo.learned.hashes.clear();
     h.integ.search.mockResolvedValueOnce([sourceResult("Breaking.Bad.S01E02.720p.WEB-DL", HASH_A)]);
@@ -289,6 +288,14 @@ describe("stream route", () => {
     const fresh = (await (await h.call(path, {}, O)).json()) as { streams: StremioStream[] };
     expect(fresh.streams.map((s) => s.description)).toEqual(["Breaking.Bad.S01E02.720p.WEB-DL"]);
     expect(h.integ.search).toHaveBeenCalledTimes(2);
+
+    // too old (>= 8 min): searched again before answering, so this very request is current
+    h.setNow(T0 + 14 * 60_000);
+    h.repo.learned.hashes.clear();
+    h.integ.search.mockResolvedValueOnce([sourceResult("Breaking.Bad.S01E02.480p.WEB-DL", HASH_B)]);
+    const now = (await (await h.call(path, {}, O)).json()) as { streams: StremioStream[] };
+    expect(h.integ.search).toHaveBeenCalledTimes(3);
+    expect(now.streams.map((s) => s.description)).toEqual(["Breaking.Bad.S01E02.480p.WEB-DL"]);
   });
 
   it("keeps a good cached list when a background refresh fails", async () => {
@@ -296,7 +303,7 @@ describe("stream route", () => {
     const addon = await seedAddon(h.repo);
     const path = `/u/${addon.token}/stream/series/tt0903747:1:2.json`;
     await h.call(path, {}, O);
-    h.setNow(T0 + 11 * 60_000);
+    h.setNow(T0 + 5 * 60_000);
     h.integ.search.mockRejectedValueOnce(new Error("indexer down"));
     await h.call(path, {}, O);
     expect(h.integ.search).toHaveBeenCalledTimes(2);

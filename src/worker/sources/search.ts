@@ -47,6 +47,8 @@ export async function searchAllSources(opts: {
   signal?: AbortSignal;
   budgetMs: number;
   now: () => number;
+  /** cached source answers older than this are searched again (freshness.ts) */
+  resultsMaxAgeS?: number;
 }): Promise<SourcesStage> {
   const { env, repo } = opts;
   const warnings: string[] = [];
@@ -74,7 +76,14 @@ export async function searchAllSources(opts: {
   }
 
   const pool = createConnectionPool(MAX_OUTBOUND_CONNECTIONS);
-  const ctx = buildSourceContext({ env, pool, repo, debrid: opts.account, now: opts.now });
+  const ctx = buildSourceContext({
+    env,
+    pool,
+    repo,
+    debrid: opts.account,
+    now: opts.now,
+    resultsMaxAgeS: opts.resultsMaxAgeS,
+  });
   const [{ results, runs }, hints] = await Promise.all([
     runSources({
       sources: loaded.sources,

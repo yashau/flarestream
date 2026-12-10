@@ -150,7 +150,7 @@ export const createRutorSource: SourceFactory<"rutor"> = (config, _secret, ctx, 
 
   async function search(q: string, signal: AbortSignal): Promise<RutorRow[]> {
     const key = `rutor:v1:${(await sha256Hex(`${base}|${q}`)).slice(0, 32)}`;
-    const cached = await ctx.cache.get<RutorRow[]>(key);
+    const cached = await ctx.cache.get<RutorRow[]>(key, { results: true });
     if (cached) return cached;
     const html = await cooldown.run(() =>
       fetchText(`${base}${SEARCH_PATH}${encodeURIComponent(q)}`, {

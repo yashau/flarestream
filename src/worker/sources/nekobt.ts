@@ -118,7 +118,7 @@ export const createNekoBtSource: SourceFactory<"nekobt"> = (config, _secret, ctx
   ): Promise<NekoPage> {
     const id = `${base}|${params.mediaId ?? ""}|${params.query ?? ""}|${params.offset}`;
     const key = `nekobt:v1:${(await sha256Hex(id)).slice(0, 32)}`;
-    const cached = await ctx.cache.get<NekoPage>(key);
+    const cached = await ctx.cache.get<NekoPage>(key, { results: true });
     if (cached) return cached;
     const url = new URL(`${base}/api/v1/torrents/search`);
     if (params.query) url.searchParams.set("query", params.query);

@@ -219,6 +219,9 @@ export function detailsToFragment(type: MediaType, d: DetailsResponse): MetaFrag
       fragment.releaseDates = { ...windows, primary };
     }
   } else {
+    // how recently the show aired (freshness.ts)
+    const last = isoDay(d.last_episode_to_air?.air_date);
+    if (last) fragment.lastAirDate = last;
     const next = d.next_episode_to_air;
     const airDate = isoDay(next?.air_date);
     if (

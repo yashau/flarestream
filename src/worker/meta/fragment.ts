@@ -25,6 +25,8 @@ export interface MetaFragment {
   releaseDates?: ReleaseDates;
   /** series: next scheduled episode */
   nextEpisode?: NextEpisode | null;
+  /** series: latest aired episode's air date YYYY-MM-DD */
+  lastAirDate?: string | null;
   /** series: "season:episode" → air date YYYY-MM-DD (TVDB) */
   episodeAirDates?: Record<string, string>;
 }
@@ -128,6 +130,8 @@ export function mergeFragments(fragments: MetaFragment[]): ResolvedMeta | null {
   if (releaseDates) meta.releaseDates = releaseDates;
   const next = pick("nextEpisode");
   if (next) meta.nextEpisode = next;
+  const last = pick("lastAirDate");
+  if (last) meta.lastAirDate = last;
   const aired = all.find(
     (f) => f.episodeAirDates && Object.keys(f.episodeAirDates).length > 0,
   )?.episodeAirDates;

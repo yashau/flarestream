@@ -55,7 +55,15 @@ export const TORBOX_CHECK_BATCH = 500;
 export const TORBOX_UNCACHED_ADDS_PER_HOUR = 60;
 /** TorBox opens a requestdl link for 3 h to *start*; keep well inside that */
 export const TORBOX_LINK_TTL_SECONDS = 2.5 * 3600;
+/** an availability answer in which every hash is cached */
 export const TORBOX_AVAILABILITY_TTL_SECONDS = 30 * 60;
+/**
+ * ... and one with a "not cached" hash (KV's minimum): a torrent someone has just started
+ * downloading turns ⚡ on the next stream-list refresh, never after a stale "not cached"
+ */
+export const TORBOX_NEGATIVE_TTL_SECONDS = 60;
+/** availability answers (hash -> Availability) and plan slots; shape pinned by cache-shapes.test.ts */
+export const TORBOX_AVAILABILITY_PREFIX = "tb:avail:v1:";
 /** createtorrent `seed` preference: 1 auto, 2 seed, 3 don't seed */
 export const TORBOX_SEED_PREFERENCE = "3";
 const CHECK_CONCURRENCY = 3;
@@ -95,7 +103,7 @@ export function createTorboxProvider(
 ): DebridProvider {
   const key = apiKey.trim();
   const links = new LinkCache("torbox", key, deps.cache, TORBOX_LINK_TTL_SECONDS);
-  const availabilityCache = createKvCache(deps.cache, "tb:avail:v1:");
+  const availabilityCache = createKvCache(deps.cache, TORBOX_AVAILABILITY_PREFIX);
   const budget = new UncachedAddBudget({
     ns: deps.cache,
     account: accountKeyHash("torbox", key),
@@ -430,10 +438,11 @@ export function createTorboxProvider(
           byLower = await availability(valid);
           const complete = [...byLower.values()].every((a) => a.cached !== null);
           if (complete) {
+            const allCached = [...byLower.values()].every((a) => a.cached === true);
             await availabilityCache.put(
               `set:${setKey}`,
               Object.fromEntries(byLower),
-              TORBOX_AVAILABILITY_TTL_SECONDS,
+              allCached ? TORBOX_AVAILABILITY_TTL_SECONDS : TORBOX_NEGATIVE_TTL_SECONDS,
             );
           }
         }

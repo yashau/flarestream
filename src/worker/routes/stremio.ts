@@ -6,6 +6,7 @@ import type { MediaRequest } from "../core/types.ts";
 import type { AddonRecord, Repo } from "../db/repo.ts";
 import { metaConfig, type HonoEnv } from "../lib/env.ts";
 import { renderInstallPage } from "../pages/install.ts";
+import { FRESHNESS } from "../freshness.ts";
 import { pinSince } from "../pack-pin.ts";
 import { searchStreams } from "../pipeline.ts";
 import { apiError, defer, originOf, type C, type ServerCtx } from "./context.ts";
@@ -19,12 +20,15 @@ import { noticeStream, searchNotice, type StreamNotice } from "./status.ts";
 import { addonUrls } from "./urls.ts";
 
 export const ADDON_VERSION = "0.1.0";
-/** client caching hints for a non-empty stream list (seconds) */
-export const STREAM_CACHE_MAX_AGE_S = 600;
-/** ... and for an empty one, so a retry soon after picks up new results */
-export const EMPTY_STREAM_CACHE_MAX_AGE_S = 60;
-export const STREAM_STALE_REVALIDATE_S = 3600;
+/**
+ * Client caching of a non-empty stream list: max-age by the title's freshness
+ * (freshness.ts clientMaxAgeS, part of its visibility bound), no stale-while-revalidate (an
+ * app showing a stale copy would add its window to the bound); stale-if-error keeps a list
+ * when the addon is unreachable.
+ */
 export const STREAM_STALE_ERROR_S = 86_400;
+/** an empty (or status-row) list, so a retry soon after picks up new results */
+export const EMPTY_STREAM_CACHE_MAX_AGE_S = 60;
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
 
@@ -212,16 +216,9 @@ export function stremioRoutes(sc: ServerCtx) {
         cacheMaxAge: EMPTY_STREAM_CACHE_MAX_AGE_S,
       });
     }
-    c.header(
-      "Cache-Control",
-      `private, max-age=${STREAM_CACHE_MAX_AGE_S}, stale-while-revalidate=${STREAM_STALE_REVALIDATE_S}, stale-if-error=${STREAM_STALE_ERROR_S}`,
-    );
-    return c.json({
-      streams: out.streams,
-      cacheMaxAge: STREAM_CACHE_MAX_AGE_S,
-      staleRevalidate: STREAM_STALE_REVALIDATE_S,
-      staleError: STREAM_STALE_ERROR_S,
-    });
+    const maxAge = FRESHNESS[out.freshness].clientMaxAgeS;
+    c.header("Cache-Control", `private, max-age=${maxAge}, stale-if-error=${STREAM_STALE_ERROR_S}`);
+    return c.json({ streams: out.streams, cacheMaxAge: maxAge, staleError: STREAM_STALE_ERROR_S });
   });
 
   const catalog = async (c: C) => {

@@ -4,6 +4,8 @@ import type { EngineApi } from "../core/types.ts";
 import { engine } from "../engine/index.ts";
 import { MAP_SUBREQUESTS_PER_PAGE } from "../library/mapping.ts";
 import { memoParse, PARSE_MEMO_MAX } from "./library.ts";
+import { loadLibrary } from "../sources/debrid-library.ts";
+import { createConnectionPool, pooledCache } from "../sources/pool.ts";
 import { json, mockFetch, type RecordedRequest } from "../sources/fetch-mock.ts";
 import { API_KEY, harness, seedAccount, seedAddon, TEST_ORIGIN } from "./test-fakes.ts";
 
@@ -96,6 +98,18 @@ describe("library catalog route", () => {
     const again = await h.call(`${base}/catalog/movie/fslib-library.json`, {}, O);
     expect(((await again.json()) as { metas: unknown[] }).metas).toEqual(body.metas);
     expect(calls.length).toBe(before);
+  });
+
+  it("reads the listing the stream source cached (time-stamped entry), without a provider call", async () => {
+    const calls = routes();
+    const { h, base } = await setup();
+    const listing = pooledCache(h.env.CACHE, createConnectionPool(1));
+    await loadLibrary({ provider: "torbox", apiKey: API_KEY }, listing, {});
+    expect(calls.filter((c) => c.url.pathname.endsWith("/torrents/mylist"))).toHaveLength(1);
+    const res = await h.call(`${base}/catalog/movie/fslib-library.json`, {}, O);
+    const body = (await res.json()) as { metas: { name: string }[] };
+    expect(body.metas.map((m) => m.name)).toEqual(["Obscure Film", "The Matrix"]);
+    expect(calls.filter((c) => c.url.pathname.endsWith("/torrents/mylist"))).toHaveLength(1);
   });
 
   it("filters by search and pages with skip", async () => {

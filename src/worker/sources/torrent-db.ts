@@ -181,7 +181,7 @@ export const createTorrentDbSource: SourceFactory<"torrent-db"> = (config, _secr
   /** the entries for an IMDb id (a film, or a whole show), cached */
   async function list(imdbId: string, signal: AbortSignal): Promise<TorrentDbEntry[]> {
     const key = `torrent-db:v1:${(await sha256Hex(`${base}|${imdbId}`)).slice(0, 32)}`;
-    const cached = await ctx.cache.get<TorrentDbEntry[]>(key);
+    const cached = await ctx.cache.get<TorrentDbEntry[]>(key, { results: true });
     if (cached) return cached;
     const url = new URL(`${base}/v0/torrents`);
     url.searchParams.set("sid", imdbId);

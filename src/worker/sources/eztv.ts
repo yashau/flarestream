@@ -167,7 +167,7 @@ export const createEztvSource: SourceFactory<"eztv"> = (config, _secret, ctx, sp
     const headKey = `eztv:v3:head:${id}`;
     const tailKey = `eztv:v3:tail:${id}`;
     let budget = EZTV_MAX_PAGES;
-    let head = await ctx.cache.get<EztvList>(headKey);
+    let head = await ctx.cache.get<EztvList>(headKey, { results: true });
     if (!head) {
       head = { results: [], pages: 0, done: false, total: null };
       absorb(head, await page(imdbDigits, 1, signal));

@@ -81,6 +81,38 @@ describe("D1Repo", () => {
     expect(await repo.updateAddon(addon({ id: "nope" }))).toBe(false);
   });
 
+  it("stamps the configured sources onto the addon read by token (same query)", async () => {
+    await repo.insertAddon(addon());
+    const stamp = async () => (await repo.getAddonByToken("tok1"))?.sourcesStamp;
+    const seen = [await stamp()];
+    const source = {
+      id: "s1",
+      kind: "torznab" as const,
+      name: "Indexer",
+      enabled: true,
+      position: 9,
+      config: { url: "https://indexer.example.com/torznab" },
+      secretEnc: null,
+      keyHint: null,
+      createdAt: "2026-12-03T00:00:00.000Z",
+      updatedAt: "2026-12-03T00:00:00.000Z",
+    };
+    await repo.insertSource(source);
+    seen.push(await stamp());
+    await repo.updateSource({ ...source, enabled: false, updatedAt: "2026-12-04T00:00:00.000Z" });
+    seen.push(await stamp());
+    await repo.deleteSource("s1");
+    seen.push(await stamp());
+    // added, edited, removed: a new stamp each time
+    expect(seen[0]).toMatch(/^\d+\|/);
+    expect(new Set(seen.slice(0, 3)).size).toBe(3);
+    expect(seen[3]).not.toBe(seen[2]);
+    // back to the very sources of the start: the list cached under them is valid again
+    expect(seen[3]).toBe(seen[0]);
+    // other reads leave it out (it is never written back)
+    expect(await repo.getAddon("ad1")).not.toHaveProperty("sourcesStamp");
+  });
+
   it("roundtrips templates", async () => {
     const t = {
       id: "t1",
