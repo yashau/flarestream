@@ -55,6 +55,9 @@ export const DROP_REASON_LABEL: Record<DropReason, string> = {
   seeders: "Too few seeders",
   "excluded-keyword": "Excluded keyword",
   "missing-keyword": "Missing a required keyword",
+  "excluded-group": "Excluded release group",
+  "excluded-regex": "Matches an excluded pattern",
+  "missing-regex": "Matches no required pattern",
   "missing-language": "Not in a required audio language",
   "excluded-language": "Excluded audio language",
 };

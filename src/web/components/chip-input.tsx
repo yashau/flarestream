@@ -2,7 +2,8 @@ import { XIcon } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { addChips, type ChipRules } from "@/lib/chips";
+import { addChips, chipSeparators, type ChipRules } from "@/lib/chips";
+import { cn } from "@/lib/utils";
 
 interface ChipInputProps {
   id: string;
@@ -15,6 +16,8 @@ interface ChipInputProps {
   invalidHint?: string;
   /** Display text for a stored value (default: the value itself). */
   formatChip?: (value: string) => string;
+  /** monospace values that may wrap (regular expressions) */
+  mono?: boolean;
   "aria-describedby"?: string;
 }
 
@@ -31,10 +34,12 @@ export function ChipInput({
   placeholder,
   invalidHint,
   formatChip = (v) => v,
+  mono = false,
   ...aria
 }: ChipInputProps) {
   const [draft, setDraft] = useState("");
   const [rejected, setRejected] = useState<string[]>([]);
+  const separators = chipSeparators(rules);
 
   const commit = (raw: string) => {
     const result = addChips(value, raw, rules);
@@ -54,9 +59,18 @@ export function ChipInput({
             <li key={chip}>
               <Badge
                 variant="secondary"
-                className="h-6 gap-1 overflow-visible pr-1 pointer-coarse:h-8 pointer-coarse:pr-0 pointer-coarse:text-sm"
+                className={cn(
+                  "h-6 gap-1 overflow-visible pr-1 pointer-coarse:h-8 pointer-coarse:pr-0 pointer-coarse:text-sm",
+                  // long patterns wrap inside the chip instead of overflowing a phone screen
+                  mono &&
+                    "h-auto min-h-6 max-w-full shrink whitespace-normal pointer-coarse:h-auto pointer-coarse:min-h-8",
+                )}
               >
-                {formatChip(chip)}
+                {mono ? (
+                  <span className="font-mono break-all">{formatChip(chip)}</span>
+                ) : (
+                  formatChip(chip)
+                )}
                 <button
                   type="button"
                   // the badge clips by default; visible overflow lets the invisible hit area reach 44 px on touch
@@ -73,6 +87,8 @@ export function ChipInput({
       )}
       <Input
         id={id}
+        className={mono ? "font-mono" : undefined}
+        spellCheck={mono ? false : undefined}
         value={draft}
         placeholder={placeholder}
         autoComplete="off"
@@ -81,8 +97,15 @@ export function ChipInput({
         {...aria}
         onChange={(e) => {
           const next = e.target.value;
-          if (/[,;\n]/.test(next)) commit(next);
+          if (separators.test(next)) commit(next);
           else setDraft(next);
+        }}
+        onPaste={(e) => {
+          // a one-line input drops pasted newlines; keep them as separators
+          const text = e.clipboardData.getData("text");
+          if (!text.includes("\n")) return;
+          e.preventDefault();
+          commit(draft + text);
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
@@ -97,7 +120,16 @@ export function ChipInput({
           onBlur?.();
         }}
       />
-      {rejected.length > 0 && (
+      {rejected.length > 0 && rules.explain && (
+        <ul className="flex flex-col gap-1 text-sm text-destructive" role="alert">
+          {rejected.map((r) => (
+            <li key={r} className="break-words">
+              Ignored "{r}": {rules.explain?.(r) ?? invalidHint ?? "not accepted"}.
+            </li>
+          ))}
+        </ul>
+      )}
+      {rejected.length > 0 && !rules.explain && (
         <p className="text-sm text-destructive" role="alert">
           Ignored {rejected.map((r) => `"${r}"`).join(", ")}
           {invalidHint ? `: ${invalidHint}` : "."}

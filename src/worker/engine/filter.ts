@@ -16,6 +16,7 @@ import {
   releaseLanguages,
   type LanguageDropReason,
 } from "./release-languages.ts";
+import { nameDropReason, type NameDropReason } from "./name-rules.ts";
 import { dvLayer } from "./tags.ts";
 
 /** Re-check title/season coverage here so the server can't show a wrong release by accident. */
@@ -65,6 +66,7 @@ export type DropReason =
   | "seeders"
   | "excluded-keyword"
   | "missing-keyword"
+  | NameDropReason
   | LanguageDropReason;
 
 /**
@@ -109,6 +111,8 @@ export function ruleDropReason(
   ) {
     return "missing-keyword";
   }
+  const named = nameDropReason(c, profile);
+  if (named) return named;
   return languageDropReason(releaseLanguages(c, meta), profile, meta);
 }
 

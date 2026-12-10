@@ -4,6 +4,7 @@
  * This file is the contract — extend it additively; never rename values.
  */
 import { z } from "zod";
+import { MAX_PATTERN_LENGTH, MAX_PATTERNS, patternProblem } from "./regex-rules.ts";
 
 export const RESOLUTIONS = ["2160p", "1440p", "1080p", "720p", "576p", "480p", "unknown"] as const;
 export type Resolution = (typeof RESOLUTIONS)[number];
@@ -66,6 +67,10 @@ export const SORT_KEYS = [
   "size",
   "seeders",
   "language",
+  /** preferGroups order (added automatically above the quality keys when absent) */
+  "group",
+  /** preferRegex order (added automatically above the quality keys when absent) */
+  "regex",
 ] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 
@@ -104,6 +109,21 @@ export const originalLanguageRuleSchema = z.object({
 });
 export type OriginalLanguageRule = z.infer<typeof originalLanguageRuleSchema>;
 export const MAX_ORIGINAL_LANGUAGE_RULES = 10;
+
+/** One release-name pattern; rejected when patternProblem finds anything wrong with it. */
+export const regexPatternSchema = z
+  .string()
+  .max(MAX_PATTERN_LENGTH)
+  .superRefine((value, ctx) => {
+    const problem = patternProblem(value);
+    if (problem) ctx.addIssue({ code: "custom", message: `${problem}: ${value}` });
+  });
+const patternList = z.array(regexPatternSchema).max(MAX_PATTERNS);
+
+export const MAX_GROUPS = 50;
+/** A release-group name as parsed from release names (no spaces at either end). */
+export const releaseGroupSchema = z.string().trim().min(1).max(64);
+const groupList = z.array(releaseGroupSchema).max(MAX_GROUPS);
 
 export const filterProfileSchema = z.object({
   /** Allowed resolutions. Order is irrelevant; ranking uses RESOLUTIONS order. */
@@ -159,6 +179,23 @@ export const filterProfileSchema = z.object({
    * Unknown or disabled ids are ignored; the built-in learned source is always searched.
    */
   sources: z.array(z.string().min(1).max(64)).min(1).max(50).optional(),
+  /**
+   * Regular expressions on the release name (and the selected file's name), checked by
+   * patternProblem (src/shared/regex-rules.ts) so none can backtrack catastrophically.
+   * requireRegex: at least one must match (if non-empty). excludeRegex: any match drops it.
+   * preferRegex: ordered, the first pattern that matches ranks highest ("regex" sort key).
+   */
+  requireRegex: patternList.optional(),
+  excludeRegex: patternList.optional(),
+  preferRegex: patternList.optional(),
+  /** patterns are case-insensitive unless this is true */
+  regexCaseSensitive: z.boolean().optional(),
+  /**
+   * Release groups (scene "-GROUP" suffix or fansub "[Group]" prefix), case-insensitive.
+   * preferGroups: ordered, first ranks highest ("group" sort key). excludeGroups: dropped.
+   */
+  preferGroups: groupList.optional(),
+  excludeGroups: groupList.optional(),
 });
 export type FilterProfile = z.infer<typeof filterProfileSchema>;
 
