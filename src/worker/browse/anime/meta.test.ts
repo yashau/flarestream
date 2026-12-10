@@ -1,98 +1,223 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { entry, fakeCtx, json429, mappings, media, NOW, seedIndex, type Route } from "./fake.ts";
-import { animeMeta } from "./meta.ts";
+import { entry, fakeCtx, json429, mappings, NOW, seedIndex, type Route } from "./fake.ts";
+import { ageRatingOf, animeMeta, META_SOFT_MS, PARTIAL_META_S } from "./meta.ts";
 import { resetAnimeStore } from "./store.ts";
 
-const KITSU_IDS = {
+/** Kitsu's entry 7442 (MyAnimeList 1225): airing since 2026-10-01, 12 episodes planned. */
+const detail = (over: Record<string, unknown> = {}) => ({
+  data: {
+    id: "7442",
+    attributes: {
+      canonicalTitle: "Romaji Title",
+      titles: { en: "English Title", en_jp: "Romaji Title" },
+      synopsis: "A story.",
+      subtype: "TV",
+      status: "current",
+      startDate: "2026-10-01",
+      episodeCount: 12,
+      episodeLength: 24,
+      posterImage: { large: "https://img.example/poster.jpg" },
+      coverImage: { large: "https://img.example/cover.jpg" },
+      youtubeVideoId: "yt123",
+      ageRating: "PG",
+      ageRatingGuide: "Teens 13 or older",
+      nextRelease: "2026-12-11T09:30:00.000Z",
+      ...over,
+    },
+  },
+  included: [
+    { type: "categories", attributes: { title: "Elf" } },
+    { type: "categories", attributes: { title: "Science Fiction" } },
+    { type: "categories", attributes: { title: "Action" } },
+    { type: "mappings", attributes: { externalSite: "myanimelist/anime", externalId: "1225" } },
+  ],
+});
+
+/** Kitsu lists all 12 planned episodes; only the first three carry dates (weekly). */
+const KITSU_EPISODES = {
+  data: Array.from({ length: 12 }, (_, i) => ({
+    attributes: {
+      number: i + 1,
+      canonicalTitle: `Title ${i + 1}`,
+      airdate: i < 3 ? `2026-10-${String(1 + 7 * i).padStart(2, "0")}` : null,
+    },
+  })),
+  meta: { count: 12 },
+};
+
+const CHARACTERS = {
   data: [
-    { attributes: { externalSite: "myanimelist/anime", externalId: "1225" } },
-    { attributes: { externalSite: "anilist/anime", externalId: "1225" } },
+    {
+      role: "Supporting",
+      character: {
+        name: "Side, Kick",
+        images: { jpg: { image_url: "https://img.example/questionmark_23.gif" } },
+      },
+    },
+    {
+      role: "Main",
+      character: {
+        name: "Yeager, Eren",
+        images: { jpg: { image_url: "https://img.example/e.jpg" } },
+      },
+      voice_actors: [
+        { person: { name: "Smith, Ann" }, language: "English" },
+        { person: { name: "Kaji, Yuuki" }, language: "Japanese" },
+      ],
+    },
   ],
 };
 
-const DETAIL = media(1225, {
-  idMal: 1225,
-  status: "RELEASING",
-  episodes: 12,
-  duration: 24,
-  countryOfOrigin: "JP",
-  startDate: { year: 2026, month: 10, day: 1 },
-  bannerImage: "https://img.example/banner.jpg",
-  trailer: { id: "yt123", site: "youtube" },
-  nextAiringEpisode: { episode: 4, airingAt: NOW / 1000 + 86_400 },
-  streamingEpisodes: [],
-  characters: {
-    edges: [
-      {
-        role: "MAIN",
-        node: { name: { full: "Hero" }, image: { large: "https://img.example/hero.jpg" } },
-        voiceActors: [{ name: { full: "Actor A" } }],
-      },
-    ],
-  },
-});
-
-const EPISODES = {
-  data: [1, 2, 3].map((n) => ({
-    attributes: { number: n, canonicalTitle: `Title ${n}`, airdate: `2026-10-0${n}` },
-  })),
-  meta: { count: 3 },
+/** MyAnimeList has listed 10 episodes (it lists an episode once it airs). */
+const JIKAN_EPISODES = {
+  data: Array.from({ length: 10 }, (_, i) => ({ mal_id: i + 1, aired: "2026-10-01T00:00:00Z" })),
+  pagination: { last_visible_page: 1 },
 };
+
+const path = (u: URL) => `${u.host}${u.pathname}`;
 
 function route(over: Route = () => undefined): Route {
   return (u, body) => {
     const hit = over(u, body);
     if (hit !== undefined) return hit;
-    if (u.host === "graphql.anilist.co") return { data: { Media: DETAIL } };
-    if (u.pathname.endsWith("/anime/7442/mappings")) return KITSU_IDS;
-    if (u.pathname.endsWith("/anime/7442/episodes")) return EPISODES;
-    if (u.pathname.endsWith("/mappings")) return mappings([[1225, 7442]]);
+    switch (path(u)) {
+      case "kitsu.io/api/edge/anime/7442":
+        return detail();
+      case "kitsu.io/api/edge/anime/7442/episodes":
+        return KITSU_EPISODES;
+      case "kitsu.io/api/edge/mappings":
+        return u.searchParams.get("filter[externalSite]") === "anilist/anime"
+          ? mappings([[50, 7442]], "anilist/anime")
+          : mappings([[1225, 7442]]);
+      case "api.jikan.moe/v4/anime/1225/characters":
+        return CHARACTERS;
+      case "api.jikan.moe/v4/anime/1225/episodes":
+        return JIKAN_EPISODES;
+    }
     return undefined;
   };
 }
 
 beforeEach(() => resetAnimeStore());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("anime meta", () => {
-  it("builds a kitsu: series from AniList details and Kitsu episodes", async () => {
+  it("builds a kitsu: series from Kitsu and MyAnimeList, aired episodes only", async () => {
     const f = fakeCtx(route());
     const res = await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
     const meta = res?.meta;
     expect(meta).toMatchObject({
       id: "kitsu:7442",
       type: "series",
-      name: "Anime 1225",
-      poster: "https://img.example/1225.jpg",
-      background: "https://img.example/banner.jpg",
-      description: "A story.\nMore & more.",
+      name: "English Title",
+      poster: "https://img.example/poster.jpg",
+      background: "https://img.example/cover.jpg",
+      description: "A story.",
       releaseInfo: "2026–",
       runtime: "24 min",
       status: "Continuing",
-      country: "JP",
-      genres: ["Action"],
+      genres: ["Sci-Fi", "Action"],
+      ageRating: "PG-13",
       trailers: [{ source: "yt123", type: "Trailer" }],
-      trailerStreams: [{ ytId: "yt123", title: "Anime 1225 trailer" }],
-      cast: ["Actor A"],
+      cast: ["Yuuki Kaji", "Kick Side"],
       app_extras: {
-        cast: [{ name: "Actor A", character: "Hero", photo: "https://img.example/hero.jpg" }],
+        certification: "PG-13",
+        cast: [
+          { name: "Yuuki Kaji", character: "Eren Yeager", photo: "https://img.example/e.jpg" },
+          { name: "Kick Side", character: "Kick Side" },
+        ],
       },
       behaviorHints: { hasScheduledVideos: true },
     });
-    expect(meta?.links?.map((l) => l.name)).toEqual(["AniList", "MyAnimeList", "Kitsu"]);
-    expect(meta?.videos?.map((v) => [v.id, v.title, v.available])).toEqual([
-      ["kitsu:7442:1", "Title 1", undefined],
-      ["kitsu:7442:2", "Title 2", undefined],
-      ["kitsu:7442:3", "Title 3", undefined],
-      ["kitsu:7442:4", "Episode 4", false],
-    ]);
+    expect(meta?.links?.map((l) => l.name)).toEqual(["MyAnimeList", "Kitsu"]);
+    // MyAnimeList has 10 aired; Kitsu's placeholders 12 is not listed, 11 is announced
+    const videos = meta?.videos ?? [];
+    expect(videos.map((v) => v.episode)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(videos[10]).toMatchObject({
+      id: "kitsu:7442:11",
+      available: false,
+      released: "2026-12-11T09:30:00.000Z",
+    });
+    expect(videos.every((v, i) => i === 10 || Date.parse(v.released ?? "") <= NOW)).toBe(true);
     expect(res?.ttlSeconds).toBe(12 * 3600);
-    // measured: a cold meta costs 3 remote calls (Kitsu ids, AniList, Kitsu episodes)
-    expect(f.calls.map((c) => `${c.url.host}${c.url.pathname}`).sort()).toEqual([
-      "graphql.anilist.co/",
+    // measured: a cold meta costs 5 remote calls, all at once (the index asks Kitsu's mappings)
+    expect(f.calls.map((c) => path(c.url)).sort()).toEqual([
+      "api.jikan.moe/v4/anime/1225/characters",
+      "api.jikan.moe/v4/anime/1225/episodes",
+      "kitsu.io/api/edge/anime/7442",
       "kitsu.io/api/edge/anime/7442/episodes",
       "kitsu.io/api/edge/anime/7442/mappings",
     ]);
+    const kitsuCall = f.calls.find((c) => path(c.url) === "kitsu.io/api/edge/anime/7442")?.url;
+    expect(kitsuCall?.searchParams.get("include")).toBe("categories,mappings");
+    expect(f.calls.some((c) => c.url.host === "graphql.anilist.co")).toBe(false);
+  });
+
+  it("counts a long runner's aired episodes from MyAnimeList's last episode page", async () => {
+    const f = fakeCtx(
+      route((u) => {
+        if (path(u) === "kitsu.io/api/edge/anime/7442")
+          return detail({ startDate: "1999-10-20", episodeCount: null, nextRelease: null });
+        if (path(u) === "kitsu.io/api/edge/anime/7442/episodes")
+          return { data: [], meta: { count: 1410 } };
+        if (path(u) !== "api.jikan.moe/v4/anime/1225/episodes") return undefined;
+        if (u.searchParams.get("page") === "1")
+          return {
+            data: [{ mal_id: 1, aired: "1999-10-20T00:00:00Z" }],
+            pagination: { last_visible_page: 12 },
+          };
+        return {
+          data: [
+            { mal_id: 1180, aired: "2026-12-06T00:00:00Z" },
+            { mal_id: 1181, aired: "2026-12-13T00:00:00Z" },
+          ],
+          pagination: { last_visible_page: 12 },
+        };
+      }),
+    );
+    const res = await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
+    const videos = res?.meta.videos ?? [];
+    expect(videos).toHaveLength(1180);
+    expect(videos.at(-1)?.episode).toBe(1180);
+    const pages = f.calls.filter((c) => path(c.url) === "api.jikan.moe/v4/anime/1225/episodes");
+    expect(pages.map((c) => c.url.searchParams.get("page"))).toEqual(["1", "12"]);
+  });
+
+  it("estimates aired episodes weekly when MyAnimeList fails, and keeps that build briefly", async () => {
+    const f = fakeCtx(route((u) => (u.host === "api.jikan.moe" ? json429() : undefined)));
+    const res = await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
+    // episode 3 aired 2026-10-15; a week each since: 11 by 2026-12-10, then 12 announced
+    expect(res?.meta.videos?.map((v) => v.episode)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+    ]);
+    expect(res?.meta.videos?.at(-1)?.available).toBe(false);
+    expect(res?.meta.cast).toBeUndefined();
+    expect(res?.meta.genres).toEqual(["Sci-Fi", "Action"]);
+    expect(res?.ttlSeconds).toBe(PARTIAL_META_S);
+  });
+
+  it("serves a cold meta without its slow parts by META_SOFT_MS, then fills them in", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const slow = (v: unknown) => new Promise((r) => setTimeout(() => r(v), META_SOFT_MS + 200));
+    const f = fakeCtx(
+      route((u) =>
+        path(u) === "api.jikan.moe/v4/anime/1225/characters" ? slow(CHARACTERS) : undefined,
+      ),
+    );
+    const pending = animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
+    await vi.advanceTimersByTimeAsync(META_SOFT_MS);
+    const first = await pending;
+    expect(first?.meta.name).toBe("English Title");
+    expect(first?.meta.cast).toBeUndefined();
+    expect(first?.ttlSeconds).toBe(PARTIAL_META_S);
+    await vi.advanceTimersByTimeAsync(300);
+    await f.flush();
+    const again = await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
+    expect(again?.meta.cast).toEqual(["Yuuki Kaji", "Kick Side"]);
+    expect(again?.ttlSeconds).toBe(12 * 3600);
   });
 
   it("gives a mal: entry Kitsu episode ids and absolute numbers from the id index", async () => {
@@ -105,11 +230,6 @@ describe("anime meta", () => {
     expect(res?.meta.videos?.[0]).toMatchObject({ id: "kitsu:7442:1", title: "Title 1 (#25)" });
     const mapCall = f.calls.find((c) => c.url.pathname === "/api/edge/mappings");
     expect(mapCall?.url.searchParams.get("filter[externalSite]")).toBe("myanimelist/anime");
-    // AniList is asked by MyAnimeList id right away, in parallel with Kitsu
-    expect(f.calls.find((c) => c.body)?.body).toEqual({
-      query: expect.any(String) as unknown,
-      variables: { idMal: 1225 },
-    });
   });
 
   it("asks Kitsu again for a mal: entry's Kitsu id after a failed lookup", async () => {
@@ -121,105 +241,60 @@ describe("anime meta", () => {
           : undefined,
       ),
     );
-    const down = await animeMeta.build({ type: "series", id: "mal:1225" }, f.ctx);
-    expect(down?.meta.videos?.[0]?.id).toBe("mal:1225:1");
+    expect(await animeMeta.build({ type: "series", id: "mal:1225" }, f.ctx)).toBeNull();
     kitsuUp = true;
     resetAnimeStore();
     const up = await animeMeta.build({ type: "series", id: "mal:1225" }, f.ctx);
     expect(up?.meta.videos?.[0]?.id).toBe("kitsu:7442:1");
   });
 
-  it("takes genres from Kitsu and cast from MyAnimeList when AniList refuses", async () => {
+  it("resolves an anilist: movie through the index and Kitsu, pointing at its IMDb id", async () => {
     const f = fakeCtx(
-      route((u) => {
-        if (u.host === "graphql.anilist.co") return new Response("{}", { status: 403 });
-        if (u.pathname === "/api/edge/anime/7442")
-          return {
-            data: { id: "7442", attributes: { canonicalTitle: "Shingeki", subtype: "TV" } },
-            included: [
-              { type: "categories", attributes: { title: "Elf" } },
-              { type: "categories", attributes: { title: "Science Fiction" } },
-              { type: "categories", attributes: { title: "Action" } },
-            ],
-          };
-        if (u.host === "api.jikan.moe")
-          return {
-            data: [
-              {
-                role: "Supporting",
-                character: {
-                  name: "Side, Kick",
-                  images: { jpg: { image_url: "https://img.example/questionmark_23.gif" } },
-                },
-              },
-              {
-                role: "Main",
-                character: {
-                  name: "Yeager, Eren",
-                  images: { jpg: { image_url: "https://img.example/eren.jpg" } },
-                },
-                voice_actors: [
-                  { person: { name: "Smith, Ann" }, language: "English" },
-                  { person: { name: "Kaji, Yuuki" }, language: "Japanese" },
-                ],
-              },
-            ],
-          };
-        return undefined;
-      }),
+      route((u) =>
+        path(u) === "kitsu.io/api/edge/anime/7442"
+          ? detail({ subtype: "movie", status: "finished", ageRating: "G" })
+          : undefined,
+      ),
     );
-    const meta = (await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx))?.meta;
-    expect(meta?.name).toBe("Shingeki");
-    expect(meta?.genres).toEqual(["Sci-Fi", "Action"]);
-    expect(meta?.cast).toEqual(["Yuuki Kaji", "Kick Side"]);
-    expect(meta?.app_extras?.cast).toEqual([
-      { name: "Yuuki Kaji", character: "Eren Yeager", photo: "https://img.example/eren.jpg" },
-      { name: "Kick Side", character: "Kick Side" },
-    ]);
-    const kitsuCall = f.calls.find((c) => c.url.pathname === "/api/edge/anime/7442")?.url;
-    expect(kitsuCall?.searchParams.get("include")).toBe("categories");
-    expect(f.calls.find((c) => c.url.host === "api.jikan.moe")?.url.pathname).toBe(
-      "/v4/anime/1225/characters",
-    );
-  });
-
-  it("points a movie at its IMDb id when the index knows it", async () => {
-    const movie = media(50, { format: "MOVIE", status: "FINISHED", idMal: 51 });
-    const f = fakeCtx(
-      route((u) => (u.host === "graphql.anilist.co" ? { data: { Media: movie } } : undefined)),
-    );
-    await seedIndex(f.kv, [entry({ anidb: 9, anilist: [50], mal: [51], imdb: "tt0245429" })]);
+    await seedIndex(f.kv, [entry({ anidb: 9, anilist: [50], mal: [1225], imdb: "tt0245429" })]);
     const res = await animeMeta.build({ type: "movie", id: "anilist:50" }, f.ctx);
     expect(res?.meta.behaviorHints).toEqual({ defaultVideoId: "tt0245429" });
+    expect(res?.meta.ageRating).toBe("G");
     expect(res?.meta.videos).toBeUndefined();
     expect(res?.ttlSeconds).toBe(3 * 86_400);
+    const map = f.calls.find((c) => c.url.pathname === "/api/edge/mappings")?.url;
+    expect(map?.searchParams.get("filter[externalSite]")).toBe("anilist/anime");
     expect(f.calls.some((c) => c.url.pathname.includes("/episodes"))).toBe(false);
+    expect(f.calls.some((c) => c.url.host === "graphql.anilist.co")).toBe(false);
   });
 
   it("is null (404, clients fall back) for entries no service knows", async () => {
-    const f = fakeCtx((u) =>
-      u.host === "graphql.anilist.co"
-        ? new Response('{"errors":[{"message":"Not Found."}]}', { status: 404 })
-        : u.pathname.endsWith("/mappings")
-          ? { data: [] }
-          : undefined,
-    );
+    const f = fakeCtx((u) => (u.pathname.endsWith("/mappings") ? { data: [] } : undefined));
     expect(await animeMeta.build({ type: "series", id: "anilist:999" }, f.ctx)).toBeNull();
     expect(await animeMeta.build({ type: "series", id: "kitsu:abc" }, f.ctx)).toBeNull();
   });
 
-  it("keeps answering from stored details while AniList is rate-limited", async () => {
+  it("keeps answering from stored details while Kitsu is rate-limited", async () => {
     let limited = false;
-    const f = fakeCtx(
-      route((u) => (limited && u.host === "graphql.anilist.co" ? json429() : undefined)),
-    );
+    const f = fakeCtx(route((u) => (limited && u.host === "kitsu.io" ? json429() : undefined)));
     await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
     limited = true;
     f.ctx.now = NOW + 2 * 86_400_000;
     const res = await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
-    expect(res?.meta.name).toBe("Anime 1225");
+    expect(res?.meta.name).toBe("English Title");
     await f.flush();
     const again = await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
-    expect(again?.meta.name).toBe("Anime 1225");
+    expect(again?.meta.name).toBe("English Title");
+  });
+
+  it("maps Kitsu's age ratings to US-style certifications", () => {
+    const rated = (ageRating: string, ageRatingGuide = "") =>
+      ageRatingOf({ attributes: { ageRating, ageRatingGuide } });
+    expect(rated("G")).toBe("G");
+    expect(rated("PG", "Children")).toBe("PG");
+    expect(rated("PG", "Teens 13 or older")).toBe("PG-13");
+    expect(rated("R", "Violence, Profanity")).toBe("R");
+    expect(rated("R18")).toBe("NC-17");
+    expect(rated("")).toBeUndefined();
   });
 });
