@@ -172,22 +172,45 @@ fieldset {
  */
 @media (pointer: fine) {
   html,
-  [data-slot="dialog-content"],
-  [data-slot="alert-dialog-content"],
-  [data-slot="sheet-content"],
   .scroll-gutter {
     scrollbar-gutter: stable;
+  }
+  /*
+   * Dialogs and sheets reserve the gutter on both sides, so the content keeps equal margins left
+   * and right (a one-sided gutter left the right margin twice the left one).
+   */
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="sheet-content"] {
+    scrollbar-gutter: stable both-edges;
   }
 }
 
 /*
  * The dialog's close (X) button sits on the title's centre line: the title is one 16 px line
  * under the content's 16 px padding (centre 1.5rem), and the button is centred on that whatever
- * its height (28 px, or 44 px on touch screens).
+ * its height (28 px, or 44 px on touch screens). Its right edge is the content's right edge
+ * (the 1rem padding; it is positioned inside the scroll gutter like the content).
  */
 [data-slot="dialog-content"] > [data-slot="dialog-close"] {
   top: 1.5rem;
+  right: 1rem;
   transform: translateY(-50%);
+}
+
+/*
+ * Checkbox, radio and switch rows with a title (and description): the control is centred on the
+ * title's 20 px first line. The registry nudges checkboxes and radios down 1 px only, which left
+ * them 1 px high (16 px box), and switches (18.4 px) 0.8 px high.
+ */
+[data-slot="field"][data-orientation="horizontal"]:has(> [data-slot="field-content"]) {
+  & > [data-slot="checkbox"],
+  & > [data-slot="radio-group-item"] {
+    margin-top: 2px;
+  }
+  & > [data-slot="switch"] {
+    margin-top: 0.8px;
+  }
 }
 
 /*
@@ -249,5 +272,10 @@ fieldset {
   [data-slot="input-group"] [data-slot="button"] {
     min-height: 36px;
     min-width: 44px;
+  }
+  /* long dialog titles still wrap before the 44 px close button (44 px + 8 px gap) */
+  [data-slot="dialog-content"] > [data-slot="dialog-header"],
+  [data-slot="sheet-content"] > [data-slot="sheet-header"] {
+    padding-right: 3.25rem;
   }
 }
