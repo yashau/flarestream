@@ -32,7 +32,7 @@ function previewCtx(c: C, sc: ServerCtx, addon: AddonRecord, input: BrowsePrevie
     keys: browseKeys(c.env),
     settings: resolveBrowse(input.browse ?? addon.filters.browse),
     kv: c.env.CACHE,
-    edge: sc.edgeCache(),
+    edge: sc.edgeCache(c.env),
     origin: originOf(c),
     manifestUrl: addonUrls(originOf(c), addon.token).manifestUrl,
     fetch: (req, init) => fetch(req, init),

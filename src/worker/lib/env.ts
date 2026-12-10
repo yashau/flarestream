@@ -28,8 +28,8 @@ export interface AppEnv {
 export const UNVERSIONED = "dev";
 
 /**
- * The deployed Worker version's id: part of the keys of caches that hold what the code
- * builds (catalog pages, built metas), so every deploy starts them fresh.
+ * The deployed Worker version's id: part of every cache key (lib/deploy-cache.ts), so every
+ * deploy starts every cache fresh.
  */
 export function deployVersion(env: AppEnv): string {
   return env.CF_VERSION_METADATA?.id?.trim() || UNVERSIONED;

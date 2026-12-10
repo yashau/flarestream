@@ -34,7 +34,7 @@ export function recordEventOnce(
   windowS: number,
 ) {
   const at = isoNow(sc);
-  const markers = edgeJson(sc.edgeCache(), originOf(c), "dedupe");
+  const markers = edgeJson(sc.edgeCache(c.env), originOf(c), "dedupe");
   defer(c, async () => {
     if ((await markers.get(dedupeKey)) !== null) return;
     await markers.put(dedupeKey, 1, windowS);

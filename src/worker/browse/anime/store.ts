@@ -16,8 +16,8 @@ export const ANIME_KV_PREFIX = "browse:anime:v5:";
 
 /**
  * The deployed Worker version (lib/env.ts deployVersion), for the keys of what our code decides
- * (finished catalog pages, aired counts): every deploy starts those fresh. Provider answers
- * keep keys versioned by their shape (ANIME_KV_PREFIX) only.
+ * (finished catalog pages, aired counts). Every key here is per deploy anyway (lib/deploy-cache.ts
+ * scopes the KV namespace), except the down markers (DOWN_KEY), which are kept across deploys.
  */
 export const codeVersion = (ctx: Pick<BrowseCtx, "deployVersion">): string =>
   ctx.deployVersion || UNVERSIONED;
@@ -25,7 +25,8 @@ export const codeVersion = (ctx: Pick<BrowseCtx, "deployVersion">): string =>
 export const COOLDOWN_MS = 60_000;
 /** timeout of one anime service call (a row may ask three services within the 8 s budget) */
 export const ANIME_TIMEOUT_MS = 2500;
-const DOWN_KEY = "down:";
+/** key of a host marked down (under ANIME_KV_PREFIX): state that survives a deploy (lib/deploy-cache.ts) */
+export const DOWN_KEY = "down:";
 
 export type StoreCtx = Pick<BrowseCtx, "kv" | "now" | "background">;
 type FetchCtx = Pick<BrowseCtx, "fetch" | "signal" | "now">;

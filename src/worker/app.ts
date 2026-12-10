@@ -6,8 +6,9 @@ import type { ApiError } from "@shared/api.ts";
 import { accessAuth, createAccessVerifier } from "./auth/access.ts";
 import { D1Repo } from "./db/d1-repo.ts";
 import type { AppDeps, AppOptions } from "./deps.ts";
+import { deployScoped, deployScopedEdge } from "./lib/deploy-cache.ts";
 import { defaultEdgeCache } from "./lib/edge-cache.ts";
-import { errorMessage, redact, type HonoEnv } from "./lib/env.ts";
+import { deployVersion, errorMessage, redact, type HonoEnv } from "./lib/env.ts";
 import { addonRoutes } from "./routes/admin-addons.ts";
 import { browseRoutes } from "./routes/admin-browse.ts";
 import { cleanupRoutes } from "./routes/admin-cleanup.ts";
@@ -19,11 +20,12 @@ import type { ServerCtx } from "./routes/context.ts";
 import { corsHeaders, stremioRoutes } from "./routes/stremio.ts";
 
 export function createApp(deps: AppDeps, opts: AppOptions = {}) {
+  const edgeCache = opts.edgeCache ?? defaultEdgeCache;
   const sc: ServerCtx = {
     deps,
     repo: opts.repo ?? ((env) => new D1Repo(env.DB)),
     now: opts.now ?? (() => Date.now()),
-    edgeCache: opts.edgeCache ?? defaultEdgeCache,
+    edgeCache: (env) => deployScopedEdge(edgeCache(), deployVersion(env)),
   };
   const verifier = createAccessVerifier({
     ...(opts.jwksFetch ? { fetch: opts.jwksFetch } : {}),
@@ -31,6 +33,12 @@ export function createApp(deps: AppDeps, opts: AppOptions = {}) {
   });
 
   const app = new Hono<HonoEnv>();
+
+  // every cache lives for one deploy (lib/deploy-cache.ts): the one place a request's env is scoped
+  app.use("*", async (c, next) => {
+    c.env = deployScoped(c.env);
+    await next();
+  });
 
   app.route("/u", stremioRoutes(sc));
 

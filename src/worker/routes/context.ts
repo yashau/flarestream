@@ -13,8 +13,8 @@ export interface ServerCtx {
   deps: AppDeps;
   repo(env: AppEnv): Repo;
   now(): number;
-  /** Cache API (caches.default) for short-lived markers; null when unavailable */
-  edgeCache(): EdgeCache | null;
+  /** Cache API (caches.default) scoped to the deployed version (lib/deploy-cache.ts); null when unavailable */
+  edgeCache(env: AppEnv): EdgeCache | null;
 }
 
 export type C = Context<HonoEnv>;

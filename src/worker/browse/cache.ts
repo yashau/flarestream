@@ -6,10 +6,8 @@
  *   after it, so per-addon art/ratings settings never fork the cache.
  * Empty results are never cached (a failed or rate-limited remote service is asked again next time).
  *
- * Both hold what the code builds, so both keys carry the deployed Worker version: a deploy
- * that changes a provider's output starts fresh pages and metas instead of serving the old
- * ones for up to their TTL. Provider-level data caches (id lookups, ratings, art) are keyed by
- * their own shape versions and survive deploys.
+ * Every cache is per deploy below this module (lib/deploy-cache.ts scopes the KV namespace and
+ * the Cache API); these two keys also name the deployed version themselves, which predates it.
  */
 import { edgeJson, type EdgeCache } from "../lib/edge-cache.ts";
 import { catalogKey } from "@shared/browse.ts";

@@ -71,7 +71,7 @@ describe("stream cache: formatting is applied when serving", () => {
     const before = await get(h, addon.token);
     expect(before.body.streams[0]?.behaviorHints?.bingeGroup).toBe("flarestream|old");
 
-    // a deploy that only changes formatting
+    // the formatter changes over the same cached pool (an isolate of other code, same cache scope)
     group = "flarestream|new";
     h.newIsolate();
     h.setNow(T0 + 60_000);
