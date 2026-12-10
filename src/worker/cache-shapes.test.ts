@@ -25,6 +25,7 @@ import {
 } from "./browse/cache.ts";
 import type { AnilistMedia } from "./browse/anime/anilist.ts";
 import type { KitsuAnime, KitsuEpisode } from "./browse/anime/kitsu.ts";
+import type { AnimeCredit } from "./browse/anime/mal.ts";
 import type { AnimePage } from "./browse/anime/catalogs.ts";
 import { ANIME_KV_PREFIX, type DownMarker, type StoredEntry } from "./browse/anime/store.ts";
 import { RATING_SOURCES } from "@shared/browse.ts";
@@ -377,6 +378,7 @@ const ANILIST_MEDIA: Full<AnilistMedia> = {
 const KITSU_IMAGE = { tiny: "t", small: "s", medium: "m", large: "l", original: "o" };
 const KITSU_ANIME: Full<KitsuAnime> = {
   id: "1",
+  genres: ["g"],
   attributes: {
     canonicalTitle: "c",
     titles: { en: "e" },
@@ -640,10 +642,18 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
       { at: 1, fresh: 1, v: 1 } satisfies Full<StoredEntry<number>>,
       { at: 1, fresh: 1, v: KITSU_ANIME } satisfies Full<StoredEntry<KitsuAnime>>,
       { at: 1, fresh: 1, v: [KITSU_EPISODE] } satisfies Full<StoredEntry<KitsuEpisode[]>>,
+      { at: 1, fresh: 1, v: [{ name: "n", character: "c", photo: "p" }] } satisfies Full<
+        StoredEntry<AnimeCredit[]>
+      >,
       { until: 1 } satisfies Full<DownMarker>,
     ],
     // v2: entries carry their own freshness, pages a "partial" flag; hosts marked down
-    { "browse:anime:v1:": "32bb0d3d0e6778b2", "browse:anime:v2:": "56835f188076ab71" },
+    // v3: Kitsu entries carry genres; MyAnimeList characters (Jikan)
+    {
+      "browse:anime:v1:": "32bb0d3d0e6778b2",
+      "browse:anime:v2:": "56835f188076ab71",
+      "browse:anime:v3:": "2f244332dd204220",
+    },
   ],
   [
     ANIME_IDS_PREFIX,

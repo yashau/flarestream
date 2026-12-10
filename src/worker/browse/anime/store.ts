@@ -4,14 +4,14 @@
  * - staleCached: a KV entry is fresh for `freshS` (or what `freshFor` says of the value), then
  *   served stale while one background refresh runs; it is kept for `keepS`, so a failing or
  *   rate-limited service still has an answer. Concurrent misses in one isolate share one call.
- * - animeJson: no retries, and a host that answered 429 / 5xx or timed out is left alone for
+ * - animeJson: no retries, and a host that answered 403 / 429 / 5xx or timed out is left alone for
  *   its Retry-After (at least COOLDOWN_MS) by this isolate; with `shareDown`, by every isolate
  *   (a KV marker), so a down Jikan costs one timeout, not one per isolate.
  */
 import { fetchJson, HttpError, type HttpOptions } from "../../lib/http.ts";
 import type { BrowseCtx } from "../types.ts";
 
-export const ANIME_KV_PREFIX = "browse:anime:v2:";
+export const ANIME_KV_PREFIX = "browse:anime:v3:";
 /** how long a host that failed (429, 5xx, timeout, unreachable) is skipped */
 export const COOLDOWN_MS = 60_000;
 /** timeout of one anime service call (a row may ask three services within the 8 s budget) */
@@ -109,10 +109,11 @@ export async function staleCached<T>(
   return refresh();
 }
 
-/** 429, 5xx, timeouts and network failures: the service is overloaded or unreachable. */
+/** 403, 429, 5xx, timeouts and network failures: the service refuses us, is overloaded or down. */
 function restsHost(err: HttpError): boolean {
   if (err.kind === "timeout" || err.kind === "network") return true;
-  return err.status === 429 || (err.status !== null && err.status >= 500);
+  // 403: AniList answers a blocked or "temporarily disabled" address so
+  return err.status === 403 || err.status === 429 || (err.status !== null && err.status >= 500);
 }
 
 export interface AnimeJsonInit extends Pick<

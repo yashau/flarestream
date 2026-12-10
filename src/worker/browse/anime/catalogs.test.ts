@@ -59,6 +59,24 @@ describe("anime catalogs", () => {
     expect(f.calls).toHaveLength(2);
   });
 
+  it("falls back to this season's most followed titles for Trending, never an all-time list", async () => {
+    const f = fakeCtx((u) => {
+      if (u.host === "graphql.anilist.co") return new Response("{}", { status: 403 });
+      if (u.host === "api.jikan.moe") return { data: [{ mal_id: 6, title: "Six", type: "TV" }] };
+      if (isKitsuMap(u)) return { data: [] };
+      return { data: [{ id: "1", attributes: { canonicalTitle: "All-time", subtype: "TV" } }] };
+    });
+    const page = await animeCatalogs.list(query("fs.anime.trending"), f.ctx);
+    expect(page.metas.map((m) => m.id)).toEqual(["mal:6"]);
+    const jikan = f.calls.find((c) => c.url.host === "api.jikan.moe")?.url;
+    expect(jikan?.pathname).toBe("/v4/seasons/2026/fall");
+    expect(f.calls.some((c) => c.url.pathname.includes("/trending/"))).toBe(false);
+    // AniList refused (403): it rests, so the next row goes straight to its next service
+    const before = f.calls.filter((c) => c.url.host === "graphql.anilist.co").length;
+    await animeCatalogs.list(query("fs.anime.upcoming"), f.ctx);
+    expect(f.calls.filter((c) => c.url.host === "graphql.anilist.co")).toHaveLength(before);
+  });
+
   it("uses the official MyAnimeList API with MAL_CLIENT_ID, Jikan without it", async () => {
     const malRoute: Route = (u) => {
       if (u.host === "api.myanimelist.net")

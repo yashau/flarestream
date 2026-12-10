@@ -3,7 +3,7 @@
  * lists for meta, and the MyAnimeList / AniList → Kitsu id lookup (GET /mappings filtered by
  * site and a comma list of ids: up to KITSU_PAGE ids per request).
  */
-import type { BrowseType } from "@shared/browse.ts";
+import { ANIME_GENRES, type BrowseType } from "@shared/browse.ts";
 import { KITSU_API } from "../../anime/ids.ts";
 import { settledWithLimit } from "../../lib/http.ts";
 import type { BrowseCtx } from "../types.ts";
@@ -27,6 +27,8 @@ interface KitsuImage {
 
 export interface KitsuAnime {
   id?: string;
+  /** genres from its categories (kitsuAnime) */
+  genres?: string[];
   attributes?: {
     canonicalTitle?: string | null;
     titles?: Record<string, string | null | undefined>;
@@ -99,49 +101,66 @@ async function get<T>(ctx: FetchCtx, path: string, params: Record<string, string
 const subtypes = (type: BrowseType, search: boolean) =>
   type === "movie" ? "movie" : search ? "TV,ONA,OVA,special" : "TV,ONA";
 
+/** Kitsu lists. (Kitsu's /trending/anime is left out: it is a near-static all-time list.) */
 export type KitsuList =
-  | { kind: "trending" }
   | { kind: "status"; status: "current" | "upcoming"; sort: "-userCount" }
   | { kind: "season"; season: string; year: number }
   | { kind: "top" }
   | { kind: "search"; text: string };
 
-/** One page (KITSU_PAGE items) of a Kitsu list. Trending has one page only. */
+/** One page (KITSU_PAGE items) of a Kitsu list. */
 export async function kitsuList(
   ctx: FetchCtx,
   list: KitsuList,
   type: BrowseType,
   offset: number,
 ): Promise<AnimeItem[]> {
-  let body: { data?: KitsuAnime[] };
-  if (list.kind === "trending") {
-    if (offset > 0) return [];
-    body = await get(ctx, "/trending/anime", { limit: String(KITSU_PAGE) });
-  } else {
-    const p: Record<string, string> = {
-      "filter[subtype]": subtypes(type, list.kind === "search"),
-      "page[limit]": String(KITSU_PAGE),
-      "page[offset]": String(offset),
-    };
-    if (list.kind === "status")
-      Object.assign(p, { "filter[status]": list.status, sort: list.sort });
-    if (list.kind === "season") {
-      Object.assign(p, {
-        "filter[season]": list.season.toLowerCase(),
-        "filter[seasonYear]": String(list.year),
-        sort: "-userCount",
-      });
-    }
-    if (list.kind === "top") p.sort = "ratingRank";
-    if (list.kind === "search") p["filter[text]"] = list.text;
-    body = await get(ctx, "/anime", p);
+  const p: Record<string, string> = {
+    "filter[subtype]": subtypes(type, list.kind === "search"),
+    "page[limit]": String(KITSU_PAGE),
+    "page[offset]": String(offset),
+  };
+  if (list.kind === "status") Object.assign(p, { "filter[status]": list.status, sort: list.sort });
+  if (list.kind === "season") {
+    Object.assign(p, {
+      "filter[season]": list.season.toLowerCase(),
+      "filter[seasonYear]": String(list.year),
+      sort: "-userCount",
+    });
   }
+  if (list.kind === "top") p.sort = "ratingRank";
+  if (list.kind === "search") p["filter[text]"] = list.text;
+  const body = await get<{ data?: KitsuAnime[] }>(ctx, "/anime", p);
   return (Array.isArray(body?.data) ? body.data : []).map(fromKitsu);
 }
 
+/** Kitsu category titles that name a genre → the genre (AniList's names, as the manifest uses). */
+const GENRE_OF: Record<string, string> = {
+  ...Object.fromEntries(ANIME_GENRES.map((g) => [g.toLowerCase(), g])),
+  "science fiction": "Sci-Fi",
+  "magical girl": "Mahou Shoujo",
+  psychological: "Psychological",
+};
+
+/** The genres among Kitsu categories (Kitsu also tags themes such as "Elf": left out). */
+export function kitsuGenres(categories: readonly string[]): string[] {
+  const out = categories
+    .map((c) => GENRE_OF[c.trim().toLowerCase()])
+    .filter((g) => g !== undefined);
+  return [...new Set(out)];
+}
+
+/** A Kitsu entry with its genres (from its categories, in the same request). */
 export async function kitsuAnime(ctx: FetchCtx, kitsuId: number): Promise<KitsuAnime | null> {
-  const body = await get<{ data?: KitsuAnime }>(ctx, `/anime/${kitsuId}`, {});
-  return body?.data ?? null;
+  const body = await get<{
+    data?: KitsuAnime;
+    included?: { type?: string; attributes?: { title?: string } }[];
+  }>(ctx, `/anime/${kitsuId}`, { include: "categories", "fields[categories]": "title" });
+  if (!body?.data) return null;
+  const titles = (body.included ?? [])
+    .filter((i) => i.type === "categories")
+    .map((i) => i.attributes?.title ?? "");
+  return { ...body.data, genres: kitsuGenres(titles) };
 }
 
 interface EpisodeRow {

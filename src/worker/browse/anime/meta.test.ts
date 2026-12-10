@@ -129,6 +129,60 @@ describe("anime meta", () => {
     expect(up?.meta.videos?.[0]?.id).toBe("kitsu:7442:1");
   });
 
+  it("takes genres from Kitsu and cast from MyAnimeList when AniList refuses", async () => {
+    const f = fakeCtx(
+      route((u) => {
+        if (u.host === "graphql.anilist.co") return new Response("{}", { status: 403 });
+        if (u.pathname === "/api/edge/anime/7442")
+          return {
+            data: { id: "7442", attributes: { canonicalTitle: "Shingeki", subtype: "TV" } },
+            included: [
+              { type: "categories", attributes: { title: "Elf" } },
+              { type: "categories", attributes: { title: "Science Fiction" } },
+              { type: "categories", attributes: { title: "Action" } },
+            ],
+          };
+        if (u.host === "api.jikan.moe")
+          return {
+            data: [
+              {
+                role: "Supporting",
+                character: {
+                  name: "Side, Kick",
+                  images: { jpg: { image_url: "https://img.example/questionmark_23.gif" } },
+                },
+              },
+              {
+                role: "Main",
+                character: {
+                  name: "Yeager, Eren",
+                  images: { jpg: { image_url: "https://img.example/eren.jpg" } },
+                },
+                voice_actors: [
+                  { person: { name: "Smith, Ann" }, language: "English" },
+                  { person: { name: "Kaji, Yuuki" }, language: "Japanese" },
+                ],
+              },
+            ],
+          };
+        return undefined;
+      }),
+    );
+    const meta = (await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx))?.meta;
+    expect(meta?.name).toBe("Shingeki");
+    expect(meta?.genres).toEqual(["Sci-Fi", "Action"]);
+    expect(meta?.cast).toEqual(["Yuuki Kaji", "Kick Side"]);
+    expect(meta?.app_extras?.cast).toEqual([
+      { name: "Yuuki Kaji", character: "Eren Yeager", photo: "https://img.example/eren.jpg" },
+      { name: "Kick Side", character: "Kick Side" },
+    ]);
+    const kitsuCall = f.calls.find((c) => c.url.pathname === "/api/edge/anime/7442")?.url;
+    expect(kitsuCall?.searchParams.get("include")).toBe("categories");
+    expect(f.calls.find((c) => c.url.host === "api.jikan.moe")?.url.pathname).toBe(
+      "/v4/anime/1225/characters",
+    );
+  });
+
   it("points a movie at its IMDb id when the index knows it", async () => {
     const movie = media(50, { format: "MOVIE", status: "FINISHED", idMal: 51 });
     const f = fakeCtx(

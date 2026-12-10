@@ -157,3 +157,55 @@ export async function jikanList(
   });
   return (body?.data ?? []).map(fromJikan);
 }
+
+/** most characters a meta lists */
+export const MAX_CAST = 12;
+
+/** One character of an anime with its Japanese voice actor (the cast of an anime meta). */
+export interface AnimeCredit {
+  /** the voice actor, else the character */
+  name: string;
+  character: string;
+  photo?: string;
+}
+
+interface JikanCharacter {
+  character?: { name?: string; images?: { jpg?: { image_url?: string } } };
+  role?: string;
+  voice_actors?: { person?: { name?: string }; language?: string }[];
+}
+
+/** "Elric, Edward" → "Edward Elric" (MyAnimeList lists family name first, with a comma). */
+export function displayName(name: string | undefined): string {
+  const n = (name ?? "").trim();
+  const m = /^([^,]+),\s*(.+)$/.exec(n);
+  return m ? `${m[2]} ${m[1]}` : n;
+}
+
+/** Main characters first, from Jikan (GET /anime/<mal id>/characters, keyless). */
+export async function jikanCast(
+  ctx: FetchCtx & Pick<BrowseCtx, "kv">,
+  malId: number,
+): Promise<AnimeCredit[]> {
+  const body = await animeJson<{ data?: JikanCharacter[] }>(
+    ctx,
+    `${JIKAN_API}/anime/${malId}/characters`,
+    "Jikan",
+    { shareDown: ctx.kv },
+  );
+  const rows = [...(body?.data ?? [])].sort(
+    (a, b) => Number(b.role === "Main") - Number(a.role === "Main"),
+  );
+  const out: AnimeCredit[] = [];
+  for (const r of rows) {
+    const character = displayName(r.character?.name);
+    if (!character) continue;
+    const actor = displayName(r.voice_actors?.find((v) => v.language === "Japanese")?.person?.name);
+    const image = r.character?.images?.jpg?.image_url;
+    // MyAnimeList's "no picture" placeholder is not a photo
+    const photo = image && !/questionmark/i.test(image) ? image : undefined;
+    out.push({ name: actor || character, character, ...(photo ? { photo } : {}) });
+    if (out.length >= MAX_CAST) break;
+  }
+  return out;
+}
