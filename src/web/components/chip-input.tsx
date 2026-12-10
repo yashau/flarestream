@@ -1,0 +1,98 @@
+import { XIcon } from "lucide-react";
+import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { addChips, type ChipRules } from "@/lib/chips";
+
+interface ChipInputProps {
+  id: string;
+  value: readonly string[];
+  onChange: (value: string[]) => void;
+  onBlur?: () => void;
+  rules: ChipRules;
+  placeholder?: string;
+  /** Shown when some typed tokens are rejected by `rules`. */
+  invalidHint?: string;
+  "aria-describedby"?: string;
+}
+
+/**
+ * Free-text chips: Enter or comma adds, pasting "a, b, c" adds several, Backspace on an empty
+ * box removes the last chip.
+ */
+export function ChipInput({
+  id,
+  value,
+  onChange,
+  onBlur,
+  rules,
+  placeholder,
+  invalidHint,
+  ...aria
+}: ChipInputProps) {
+  const [draft, setDraft] = useState("");
+  const [rejected, setRejected] = useState<string[]>([]);
+
+  const commit = (raw: string) => {
+    const result = addChips(value, raw, rules);
+    if (result.values.length !== value.length) onChange(result.values);
+    setRejected(result.rejected);
+    setDraft("");
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      {value.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5" aria-label="Current values">
+          {value.map((chip) => (
+            <li key={chip}>
+              <Badge variant="secondary" className="h-6 gap-1 pr-1">
+                {chip}
+                <button
+                  type="button"
+                  className="rounded-full p-0.5 hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  aria-label={`Remove ${chip}`}
+                  onClick={() => onChange(value.filter((v) => v !== chip))}
+                >
+                  <XIcon className="size-3" aria-hidden />
+                </button>
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Input
+        id={id}
+        value={draft}
+        placeholder={placeholder}
+        autoComplete="off"
+        enterKeyHint="done"
+        aria-invalid={rejected.length > 0}
+        {...aria}
+        onChange={(e) => {
+          const next = e.target.value;
+          if (/[,;\n]/.test(next)) commit(next);
+          else setDraft(next);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (draft.trim()) commit(draft);
+          } else if (e.key === "Backspace" && draft === "" && value.length > 0) {
+            onChange(value.slice(0, -1));
+          }
+        }}
+        onBlur={() => {
+          if (draft.trim()) commit(draft);
+          onBlur?.();
+        }}
+      />
+      {rejected.length > 0 && (
+        <p className="text-sm text-destructive" role="alert">
+          Ignored {rejected.map((r) => `"${r}"`).join(", ")}
+          {invalidHint ? `: ${invalidHint}` : "."}
+        </p>
+      )}
+    </div>
+  );
+}
