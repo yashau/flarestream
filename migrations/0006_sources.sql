@@ -11,6 +11,8 @@ CREATE TABLE sources (
   -- AES-GCM (ENCRYPTION_KEY) API key / addon URL, or NULL
   secret_enc TEXT,
   key_hint TEXT,
+  -- JSON SourceLastTest of the most recent admin test search, or NULL
+  last_test TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

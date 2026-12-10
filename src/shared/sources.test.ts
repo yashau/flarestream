@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import type { z } from "zod";
 import { filterProfileSchema, DEFAULT_FILTERS } from "./filters.ts";
 import {
   SOURCE_CONFIG_SCHEMAS,
@@ -18,6 +19,16 @@ describe("source contract", () => {
     for (const k of SOURCE_KINDS) {
       expect(SOURCE_CONFIG_SCHEMAS[k]).toBeDefined();
       expect(SOURCE_KIND_INFO[k].label.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("describes every kind and every config field (the UI builds forms from these)", () => {
+    for (const k of SOURCE_KINDS) {
+      expect(SOURCE_KIND_INFO[k].description.length, k).toBeGreaterThan(10);
+      const shape = (SOURCE_CONFIG_SCHEMAS[k] as z.ZodObject).shape;
+      for (const [field, schema] of Object.entries(shape)) {
+        expect((schema as z.ZodType).description, `${k}.${field}`).toBeTruthy();
+      }
     }
   });
 
@@ -62,7 +73,8 @@ describe("source contract", () => {
     expect(sourcePatchSchema.safeParse({ secret: "" }).success).toBe(false);
   });
 
-  it("FilterProfile.sources is optional and absent by default", () => {
+  it("FilterProfile.sources is optional, absent by default, never empty", () => {
+    expect(filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, sources: [] }).success).toBe(false);
     expect(DEFAULT_FILTERS.sources).toBeUndefined();
     expect(filterProfileSchema.parse({ ...DEFAULT_FILTERS, sources: ["a", "b"] }).sources).toEqual([
       "a",
