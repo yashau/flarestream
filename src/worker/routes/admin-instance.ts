@@ -25,7 +25,7 @@ import {
 import type { ServerCtx } from "./context.ts";
 
 export const PROBE_TIMEOUT_MS = 8_000;
-export const IMDB_DETAIL = "keyless (IMDb suggestions + Cinemeta)";
+export const IMDB_DETAIL = "keyless (Cinemeta)";
 
 /** well-known title used for probes */
 const PROBE_REQ: MediaRequest = {

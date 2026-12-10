@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { json, mockFetch, notFound } from "../sources/fetch-mock.ts";
-import { createCinemetaProvider, createImdbSuggestionProvider } from "./imdb.ts";
+import { createCinemetaProvider } from "./cinemeta.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -23,22 +23,6 @@ const cinemetaSeries = {
     ],
   },
 };
-const suggestion = {
-  d: [
-    {
-      id: "tt0903747",
-      l: "Breaking Bad",
-      q: "TV series",
-      qid: "tvSeries",
-      y: 2008,
-      s: "Bryan Cranston",
-    },
-    { id: "tt9999999", l: "Other", y: 2020 },
-  ],
-  q: "tt0903747",
-  v: 1,
-};
-
 describe("Cinemeta", () => {
   it("maps title, year and per-season episode counts", async () => {
     const calls = mockFetch((req) =>
@@ -67,25 +51,5 @@ describe("Cinemeta", () => {
     const calls = mockFetch(() => json({}));
     expect(await createCinemetaProvider().lookup("../x", "movie")).toBeNull();
     expect(calls).toHaveLength(0);
-  });
-});
-
-describe("IMDb suggestions", () => {
-  it("maps the matching entry", async () => {
-    const calls = mockFetch(() => json(suggestion));
-    const f = await createImdbSuggestionProvider().lookup("tt0903747", "series");
-    expect(calls[0]?.url.href).toBe("https://v2.sg.media-imdb.com/suggestion/t/tt0903747.json");
-    expect(f).toMatchObject({
-      source: "imdb",
-      title: "Breaking Bad",
-      year: 2008,
-      imdbId: "tt0903747",
-    });
-  });
-
-  it("rejects a type mismatch and missing entries", async () => {
-    mockFetch(() => json(suggestion));
-    expect(await createImdbSuggestionProvider().lookup("tt0903747", "movie")).toBeNull();
-    expect(await createImdbSuggestionProvider().lookup("tt1234", "movie")).toBeNull();
   });
 });

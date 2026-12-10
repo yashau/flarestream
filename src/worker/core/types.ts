@@ -37,7 +37,7 @@ export interface AnimeRequestInfo {
   absoluteEpisode: number | null;
 }
 
-/** Resolved metadata for a request (TMDB primary; TVDB, Cinemeta and IMDb suggestions as fallbacks). */
+/** Resolved metadata for a request (TMDB primary; TVDB and Cinemeta as fallbacks). */
 export interface MediaMeta {
   type: MediaType;
   imdbId: string | null;
@@ -422,7 +422,7 @@ export interface IntegrationFactories {
   parseMediaRequest(type: string, rawId: string): MediaRequest | null;
   createMetaProvider(cfg: {
     tmdbKey: string;
-    /** unused: IMDb data is fetched keyless (Cinemeta + IMDb suggestions); kept for compatibility */
+    /** unused: IMDb-id data is fetched keyless (Cinemeta); kept for compatibility */
     imdbKey?: string;
     /** TheTVDB v4 API key (optional) and subscriber PIN (only for user-supported keys) */
     tvdbKey?: string;
