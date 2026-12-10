@@ -10,6 +10,9 @@ import { searchStreams } from "../pipeline.ts";
 import { apiError, defer, originOf, type C, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
 import { MANIFEST_DEDUPE_S, recordEvent, recordEventOnce, touchLastSeen } from "./events.ts";
+import { LIBRARY_CATALOG_ID, LIBRARY_CATALOG_NAME } from "../library/catalog.ts";
+import { FSLIB_PREFIX } from "../library/groups.ts";
+import { catalogResponse, fslibStreams, metaResponse } from "./library.ts";
 import { playHandler } from "./play.ts";
 import { noticeStream, searchNotice, type StreamNotice } from "./status.ts";
 import { addonUrls } from "./urls.ts";
@@ -34,17 +37,33 @@ function notFound(c: C) {
   return apiError(c, 404, "not found");
 }
 
+const LIBRARY_EXTRA = [{ name: "search" }, { name: "skip" }];
+
+/**
+ * The manifest never depends on settings (owner rule: no reinstall after a settings change):
+ * the library catalog and the meta resource for its fslib: items are always declared; the
+ * addon's switch only empties the catalog.
+ */
 function manifestFor(addon: AddonRecord, origin: string) {
   return {
     id: `dev.flarestream.${addon.id.replace(/-/g, "").slice(0, 12)}`,
     version: ADDON_VERSION,
     name: addon.name,
-    description: `Private FlareStream addon for ${addon.recipient}: debrid-cached streams for movies and series.`,
+    description: `Private FlareStream addon for ${addon.recipient}: debrid-cached streams for movies and series, and a catalog of the debrid library.`,
     logo: `${origin}/favicon.svg`,
-    resources: ["stream"],
+    resources: [
+      "stream",
+      "catalog",
+      { name: "meta", types: ["movie", "series"], idPrefixes: [FSLIB_PREFIX] },
+    ],
     types: ["movie", "series", "anime"],
-    idPrefixes: ["tt", "tmdb:", "tvdb:", "kitsu:"],
-    catalogs: [],
+    idPrefixes: ["tt", "tmdb:", "tvdb:", "kitsu:", FSLIB_PREFIX],
+    catalogs: (["movie", "series"] as const).map((type) => ({
+      type,
+      id: LIBRARY_CATALOG_ID,
+      name: LIBRARY_CATALOG_NAME,
+      extra: LIBRARY_EXTRA,
+    })),
     behaviorHints: { configurable: false, configurationRequired: false },
   };
 }
@@ -137,6 +156,8 @@ export function stremioRoutes(sc: ServerCtx) {
     const { addon, repo } = found;
     const type = c.req.param("type");
     const rawId = (c.req.param("id") ?? "").replace(/\.json$/, "");
+    const library = await fslibStreams(c, sc, found, type, rawId);
+    if (library) return library;
     const parsed = type ? sc.deps.integrations.parseMediaRequest(type, rawId) : null;
     if (!parsed) return c.json({ streams: [] });
     const req = await animeRequest(c, sc, parsed);
@@ -199,6 +220,18 @@ export function stremioRoutes(sc: ServerCtx) {
       staleRevalidate: STREAM_STALE_REVALIDATE_S,
       staleError: STREAM_STALE_ERROR_S,
     });
+  });
+
+  const catalog = async (c: C) => {
+    const found = await load(c);
+    return found ? catalogResponse(c, sc, found) : notFound(c);
+  };
+  r.get("/:token/catalog/:type/:id", catalog);
+  r.get("/:token/catalog/:type/:id/:extra", catalog);
+
+  r.get("/:token/meta/:type/:id", async (c) => {
+    const found = await load(c);
+    return (found && (await metaResponse(c, sc, found))) || notFound(c);
   });
 
   const play = playHandler(sc, load);
