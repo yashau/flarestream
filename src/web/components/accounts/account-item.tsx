@@ -1,0 +1,92 @@
+import type { AccountTestResult, DebridAccount } from "@shared/api.ts";
+import { CircleAlertIcon, CircleCheckIcon, FlaskConicalIcon, Trash2Icon } from "lucide-react";
+import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemFooter,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Spinner } from "@/components/ui/spinner";
+import { useTestAccount } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
+import { PROVIDER_LABELS } from "@/lib/providers";
+
+interface AccountItemProps {
+  account: DebridAccount;
+  onDelete: (account: DebridAccount) => void;
+}
+
+function TestResult({ result }: { result: AccountTestResult }) {
+  const Icon = result.ok ? CircleCheckIcon : CircleAlertIcon;
+  return (
+    <p
+      className={`flex items-start gap-1.5 text-sm ${result.ok ? "" : "text-destructive"}`}
+      role="status"
+    >
+      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span>
+        {result.ok ? "Working" : "Failed"}: {result.detail}
+      </span>
+    </p>
+  );
+}
+
+export function AccountItem({ account, onDelete }: AccountItemProps) {
+  const test = useTestAccount();
+  const [result, setResult] = useState<AccountTestResult | null>(null);
+  const usage =
+    account.addonCount === 0
+      ? "Not used yet"
+      : `Used by ${account.addonCount} addon${account.addonCount === 1 ? "" : "s"}`;
+
+  return (
+    <Item variant="outline" className="flex-wrap">
+      <ItemContent className="min-w-48">
+        <ItemTitle>
+          {account.name}
+          <Badge variant="secondary">{PROVIDER_LABELS[account.provider]}</Badge>
+        </ItemTitle>
+        <ItemDescription>
+          Key ••••{account.keyHint} · {usage} ·{" "}
+          <span title={formatDateTime(account.createdAt)}>
+            added {formatDateTime(account.createdAt)}
+          </span>
+        </ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={test.isPending}
+          onClick={() => test.mutate(account.id, { onSuccess: setResult })}
+        >
+          {test.isPending ? (
+            <Spinner data-icon="inline-start" />
+          ) : (
+            <FlaskConicalIcon data-icon="inline-start" aria-hidden />
+          )}
+          Test
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-destructive"
+          onClick={() => onDelete(account)}
+        >
+          <Trash2Icon data-icon="inline-start" aria-hidden />
+          Delete
+        </Button>
+      </ItemActions>
+      {result && (
+        <ItemFooter>
+          <TestResult result={result} />
+        </ItemFooter>
+      )}
+    </Item>
+  );
+}
