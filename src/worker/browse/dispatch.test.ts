@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/
 import { CATALOGS, catalogGenres, type BrowseSettings } from "@shared/browse.ts";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import { harness, seedAddon, T0, TEST_ORIGIN } from "../routes/test-fakes.ts";
+import { ATTRIBUTION_LINKS } from "./attribution.ts";
 import { META_KV_PREFIX } from "./cache.ts";
 import { providerTables, type ProviderTables } from "./providers.ts";
 import type { CatalogQuery, Enricher, MetaBuilder, MetaPreview } from "./types.ts";
@@ -218,13 +219,16 @@ describe("meta dispatch", () => {
         type: "series",
         name: "Breaking Bad",
         logo: "https://img.example.com/logo.png",
+        // TheTVDB and TMDB attribution, required on every title page
+        links: ATTRIBUTION_LINKS,
       },
       cacheMaxAge: 7200,
     });
     expect([...h.env.kv.store.keys()]).toContain(`${META_KV_PREFIX}de-DE:series:tt0903747`);
-    // the cached meta is stored before enrichment
+    // the cached meta is stored before enrichment and attribution (its shape is unchanged)
     const stored = h.env.kv.store.get(`${META_KV_PREFIX}de-DE:series:tt0903747`)?.value ?? "";
     expect(stored).not.toContain("logo");
+    expect(stored).not.toContain("thetvdb.com");
     await get("/meta/series/tt0903747.json");
     expect(b.build).toHaveBeenCalledTimes(1);
   });

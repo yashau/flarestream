@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
+import { ATTRIBUTION_LINKS } from "../browse/attribution.ts";
 import type { EngineApi } from "../core/types.ts";
 import { engine } from "../engine/index.ts";
 import { MAP_SUBREQUESTS_PER_PAGE } from "../library/mapping.ts";
@@ -182,8 +183,11 @@ describe("library catalog route", () => {
     expect(s.streams).toHaveLength(1);
     expect(s.streams[0]?.url).toContain(`/play/${H2}/`);
     const meta = await h.call(`${base}/meta/movie/fslib:obscure-film.1971.json`, {}, O);
-    const metaBody = (await meta.json()) as { meta: { behaviorHints: unknown; poster?: string } };
+    const metaBody = (await meta.json()) as {
+      meta: { behaviorHints: unknown; poster?: string; links?: unknown };
+    };
     expect(metaBody.meta.behaviorHints).toEqual({ defaultVideoId: "fslib:obscure-film.1971" });
+    expect(metaBody.meta.links).toEqual(ATTRIBUTION_LINKS);
     expect(metaBody.meta.poster).toBe(`${O}/library-poster.png`);
     const gone = await h.call(`${base}/meta/movie/fslib:not-here.2000.json`, {}, O);
     expect(gone.status).toBe(404);
