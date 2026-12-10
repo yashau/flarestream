@@ -2,11 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { AddonStats } from "@shared/api.ts";
 import { DEFAULT_FILTERS, type FilterProfile } from "@shared/filters.ts";
 import type { Availability, StremioStream } from "../core/types.ts";
-import {
-  cachedFirst,
-  queuesUncached,
-  UNCACHED_ADDS_PER_PERSON_PER_HOUR,
-} from "../debrid/uncached.ts";
+import { queuesUncached, UNCACHED_ADDS_PER_PERSON_PER_HOUR } from "../debrid/uncached.ts";
 import { engine } from "../engine/index.ts";
 import { STATUS_VIDEOS } from "./play.ts";
 import { HASH_A, HASH_B, harness, seedAccount, seedAddon, T0, TEST_ORIGIN } from "./test-fakes.ts";
@@ -21,15 +17,6 @@ describe("uncached policy", () => {
     expect(queuesUncached("torbox", { cachedOnly: false })).toBe(true);
     expect(queuesUncached("torbox", { cachedOnly: true })).toBe(false);
     expect(queuesUncached("realdebrid", { cachedOnly: false })).toBe(false);
-  });
-
-  it("puts cached first and keeps the rest of the sort order", () => {
-    expect(cachedFirst({ ...UNCACHED, sort: ["resolution", "cached", "size"] }).sort).toEqual([
-      "cached",
-      "resolution",
-      "size",
-    ]);
-    expect(cachedFirst({ ...UNCACHED, sort: ["seeders"] }).sort).toEqual(["cached", "seeders"]);
   });
 });
 
@@ -58,10 +45,10 @@ describe("stream lists with uncached TorBox results", () => {
     ]);
   });
 
-  it("leaves Real-Debrid lists as the profile ranks them", async () => {
+  it("ranks known-cached results first on Real-Debrid too (debrid tiers apply to every addon)", async () => {
     expect(await streamHashes("realdebrid", { ...UNCACHED, sort: ["resolution"] })).toEqual([
-      "A",
       "B",
+      "A",
     ]);
   });
 });

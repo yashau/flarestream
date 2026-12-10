@@ -59,6 +59,11 @@ export interface MediaMeta {
   malId?: number | null;
   kitsuId?: number | null;
   anidbId?: number | null;
+  /**
+   * localized titles by language-COUNTRY tag ("ru-RU", "pt-BR"), from TMDB translations, for
+   * sources whose release names use them; absent when unknown
+   */
+  localTitles?: Record<string, string>;
 }
 
 export interface MetaProvider {
@@ -170,6 +175,12 @@ export interface SourceContext {
   learned: LearnedLookup | null;
   /** imported Debrid Media Manager hash lists (D1), used by the "dmm" source */
   hashlists?: HashlistLookup | null;
+  /**
+   * Filled by the debrid-library source with the info hash of every finished torrent in the
+   * account (not only the title matches), so the pipeline can rank any result the account
+   * already holds first without another request. Absent: not collected.
+   */
+  libraryHashes?: Set<string>;
   now: () => number;
 }
 
@@ -195,6 +206,8 @@ export interface Candidate {
   parsed: ParsedRelease;
   /** set by the debrid availability check; null = unknown (e.g. Real-Debrid) */
   cached: boolean | null;
+  /** already in the person's debrid account (TorBox / Real-Debrid library); absent = no */
+  inLibrary?: boolean;
   /** when the debrid check lists files, the matching file for the requested episode/movie */
   file?: DebridFile;
 }

@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import type { FilterProfile } from "@shared/filters.ts";
 import {
   LEARNED_SOURCE_ID,
+  LIBRARY_SOURCE_ID,
   SOURCE_CONFIG_SCHEMAS,
   SOURCE_KIND_INFO,
   sourceInputSchema,
@@ -35,6 +36,8 @@ export const SOURCE_TEST_META: MediaMeta = {
   title: "The Shawshank Redemption",
   aliases: [],
   year: 1994,
+  /** what TMDB translations give, so /test runs Rutor's and Comando's localized searches */
+  localTitles: { "ru-RU": "Побег из Шоушенка", "pt-BR": "Um Sonho de Liberdade" },
 };
 const SOURCE_TEST_REQ: MediaRequest = {
   type: "movie",
@@ -51,7 +54,10 @@ export interface SourceTestSample {
   req: MediaRequest;
 }
 
-/** an anime episode SeaDex lists public releases for (AniList 154587) */
+/**
+ * an anime episode SeaDex lists public releases for (AniList 154587, AniDB 17617) and the
+ * anime trackers have plenty of
+ */
 const ANIME_TEST_SAMPLE: SourceTestSample = {
   meta: {
     type: "series",
@@ -61,6 +67,7 @@ const ANIME_TEST_SAMPLE: SourceTestSample = {
     aliases: ["Frieren: Beyond Journey's End"],
     year: 2023,
     anilistId: 154587,
+    anidbId: 17617,
     absoluteEpisode: 5,
   },
   req: {
@@ -99,6 +106,9 @@ const SERIES_TEST_SAMPLE: SourceTestSample = {
 /** per-kind sample search for /test; kinds not listed search SOURCE_TEST_META (a film) */
 export const SOURCE_TEST_SAMPLES: Partial<Record<SourceKind, SourceTestSample>> = {
   seadex: ANIME_TEST_SAMPLE,
+  animetosho: ANIME_TEST_SAMPLE,
+  nekobt: ANIME_TEST_SAMPLE,
+  tokyotosho: ANIME_TEST_SAMPLE,
   eztv: SERIES_TEST_SAMPLE,
 };
 
@@ -250,7 +260,8 @@ export function sourceRoutes(sc: ServerCtx) {
       integrations: sc.deps.integrations,
       records: rec ? [{ ...rec, enabled: true }] : [],
       selection: [id],
-      learned: id.startsWith("builtin:"),
+      learned: id === LEARNED_SOURCE_ID,
+      library: id === LIBRARY_SOURCE_ID,
     });
     const source = loaded.sources.find((s) => s.spec.id === id);
     if (!source && loaded.warnings.length === 0) return apiError(c, 404, "source not found");
@@ -304,7 +315,7 @@ export const LAST_TEST_TTL_S = 90 * 86_400;
 const implicitTestKey = (id: string) => `source-last-test:${id}`;
 
 async function implicitTests(env: AppEnv): Promise<Record<string, SourceLastTest | null>> {
-  const ids = [LEARNED_SOURCE_ID];
+  const ids = [LEARNED_SOURCE_ID, LIBRARY_SOURCE_ID];
   const tests = await Promise.all(
     ids.map((id) => env.CACHE.get<SourceLastTest>(implicitTestKey(id), "json").catch(() => null)),
   );

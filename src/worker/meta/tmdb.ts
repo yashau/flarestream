@@ -29,6 +29,13 @@ interface AltTitle {
   title?: string;
 }
 
+interface Translation {
+  iso_3166_1?: string;
+  iso_639_1?: string;
+  /** movies carry data.title, TV shows data.name */
+  data?: { title?: string; name?: string } | null;
+}
+
 interface DetailsResponse {
   id: number;
   title?: string;
@@ -41,6 +48,7 @@ interface DetailsResponse {
   seasons?: { season_number?: number; episode_count?: number }[];
   external_ids?: { imdb_id?: string | null; tvdb_id?: number | null };
   alternative_titles?: { titles?: AltTitle[]; results?: AltTitle[] };
+  translations?: { translations?: Translation[] };
 }
 
 export interface TmdbClient {
@@ -95,12 +103,28 @@ export function createTmdbClient(apiKey: string, opts: { timeoutMs?: number } = 
       const path = req.type === "movie" ? `/movie/${id}` : `/tv/${id}`;
       const d = await get<DetailsResponse>(path, {
         language: "en-US",
-        append_to_response: "alternative_titles,external_ids",
+        append_to_response: "alternative_titles,external_ids,translations",
       });
       if (!d) return null;
       return detailsToFragment(req.type, d);
     },
   };
+}
+
+/** Localized titles by "ru-RU" tag; empty ones and ones equal to the main title are skipped. */
+export function localTitlesOf(
+  translations: readonly Translation[] | undefined,
+  title: string,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const t of translations ?? []) {
+    const lang = t.iso_639_1?.trim().toLowerCase();
+    const country = t.iso_3166_1?.trim().toUpperCase();
+    const local = (t.data?.title || t.data?.name)?.trim();
+    if (!lang || !country || !local || local === title) continue;
+    out[`${lang}-${country}`] = local;
+  }
+  return out;
 }
 
 export function detailsToFragment(type: MediaType, d: DetailsResponse): MetaFragment | null {
@@ -121,6 +145,8 @@ export function detailsToFragment(type: MediaType, d: DetailsResponse): MetaFrag
     aliases: uniqueTitles([...(original ? [original] : []), ...english], title),
     year: parseYear(type === "movie" ? d.release_date : d.first_air_date),
   };
+  const local = localTitlesOf(d.translations?.translations, title);
+  if (Object.keys(local).length > 0) fragment.localTitles = local;
   if (type === "series" && d.seasons?.length) {
     const counts: Record<number, number> = {};
     for (const s of d.seasons) {

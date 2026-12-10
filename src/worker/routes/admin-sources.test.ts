@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { Source, SourceTestResult } from "@shared/sources.ts";
 import { decryptSecret } from "../lib/crypto.ts";
-import { secretHint } from "./admin-sources.ts";
+import { secretHint, SOURCE_TEST_META, SOURCE_TEST_SAMPLES } from "./admin-sources.ts";
 import { harness, INDEXER_SOURCE_ID, seedAddon, TEST_ENCRYPTION_KEY } from "./test-fakes.ts";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 
@@ -80,20 +80,49 @@ describe("/api/sources: last test and deletion", () => {
   });
 });
 
+describe("/test film sample", () => {
+  it("carries the film's Russian and Brazilian titles for the localized sources", () => {
+    expect(SOURCE_TEST_SAMPLES.rutor).toBeUndefined();
+    expect(SOURCE_TEST_SAMPLES.comando).toBeUndefined();
+    expect(SOURCE_TEST_META.localTitles).toEqual({
+      "ru-RU": "Побег из Шоушенка",
+      "pt-BR": "Um Sonho de Liberdade",
+    });
+  });
+});
+
 describe("/api/sources", () => {
-  it("lists the built-in learned source read-only, then the stored ones", async () => {
+  it("lists the built-in learned and debrid library sources read-only, then the stored ones", async () => {
     const h = harness();
     const list = (await (await h.call("/api/sources")).json()) as Source[];
     expect(list.map((s) => [s.id, s.kind, s.origin, s.readOnly])).toEqual([
       ["builtin:learned", "learned", "builtin", true],
+      ["builtin:debrid-library", "debrid-library", "builtin", true],
       [INDEXER_SOURCE_ID, "torznab", "db", false],
     ]);
-    expect(list[0]?.name).toBe("Learned hashes");
-    expect(list.map((s) => s.lastTest)).toEqual([null, null]);
+    expect(list.map((s) => s.name).slice(0, 2)).toEqual(["Learned hashes", "Debrid library"]);
+    expect(list.map((s) => s.lastTest)).toEqual([null, null, null]);
     const none = harness({ indexer: false });
     expect(((await (await none.call("/api/sources")).json()) as Source[]).map((s) => s.id)).toEqual(
-      ["builtin:learned"],
+      ["builtin:learned", "builtin:debrid-library"],
     );
+  });
+
+  it("refuses to create, change or delete the built-in debrid library", async () => {
+    const h = harness({ indexer: false });
+    const post = await h.call(
+      "/api/sources",
+      h.json("POST", { kind: "debrid-library", name: "Mine", config: {} }),
+    );
+    expect(post.status).toBe(400);
+    const id = "builtin:debrid-library";
+    expect((await h.call(`/api/sources/${id}`, h.json("PATCH", { name: "x" }))).status).toBe(403);
+    expect((await h.call(`/api/sources/${id}`, { method: "DELETE" })).status).toBe(403);
+    // its test runs (no account on the Sources page: an empty sample) and is remembered
+    const test = await h.call(`/api/sources/${id}/test`, { method: "POST" });
+    expect(await test.json()).toMatchObject({ ok: true, results: 0 });
+    const list = (await (await h.call("/api/sources")).json()) as Source[];
+    expect(list.find((s) => s.id === id)?.lastTest).toMatchObject({ ok: true, results: 0 });
   });
 
   it("creates sources with encrypted, write-only secrets", async () => {

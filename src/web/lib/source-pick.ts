@@ -8,6 +8,8 @@ export interface PickRow {
   checked: boolean;
   /** picked earlier, but the source no longer exists */
   missing: boolean;
+  /** built in: always searched, whatever the selection (shown ticked, can't be unticked) */
+  locked: boolean;
 }
 
 const byPosition = (sources: readonly Source[]) =>
@@ -24,12 +26,18 @@ export function pickRows(sources: readonly Source[], picked: readonly string[]):
   const chosen = new Set(picked);
   const rows: PickRow[] = byPosition(sources).map((s) => {
     const kind = SOURCE_KIND_INFO[s.kind]?.label ?? s.kind;
+    const locked = s.origin === "builtin";
     return {
       id: s.id,
       name: s.name,
-      detail: s.enabled ? kind : `${kind} · off on the Sources page`,
-      checked: chosen.has(s.id),
+      detail: locked
+        ? "Built in · always searched"
+        : s.enabled
+          ? kind
+          : `${kind} · off on the Sources page`,
+      checked: locked || chosen.has(s.id),
       missing: false,
+      locked,
     };
   });
   const known = new Set(sources.map((s) => s.id));
@@ -41,6 +49,7 @@ export function pickRows(sources: readonly Source[], picked: readonly string[]):
         detail: "No longer on the Sources page; untick to drop it",
         checked: true,
         missing: true,
+        locked: false,
       });
   }
   return rows;

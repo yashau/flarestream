@@ -31,6 +31,8 @@ export interface SourcesStage {
   warnings: string[];
   /** ranking hints gathered alongside the search ({} when none) */
   hints: RankHints;
+  /** every info hash in the playing account's debrid library (empty without that source) */
+  libraryHashes: ReadonlySet<string>;
 }
 
 export async function searchAllSources(opts: {
@@ -62,11 +64,13 @@ export async function searchAllSources(opts: {
     records,
     selection: opts.selection,
     learned: repo !== null,
+    // every addon searches its own account's library (built in, always on)
+    library: true,
   });
   warnings.push(...loaded.warnings);
   if (loaded.sources.length === 0) {
     warnings.push("No torrent sources are configured");
-    return { results: [], runs: [], warnings, hints: {} };
+    return { results: [], runs: [], warnings, hints: {}, libraryHashes: new Set() };
   }
 
   const pool = createConnectionPool(MAX_OUTBOUND_CONNECTIONS);
@@ -96,5 +100,6 @@ export async function searchAllSources(opts: {
     runs: runs.map((r) => ({ ...r, error: r.error ? redact(r.error, env, secrets) : null })),
     warnings,
     hints,
+    libraryHashes: ctx.libraryHashes ?? new Set(),
   };
 }

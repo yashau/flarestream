@@ -190,14 +190,7 @@ describe("pipeline outbound concurrency", () => {
       config: {},
       secretEnc: await encryptSecret("https://addon.example/manifest.json", TEST_ENCRYPTION_KEY),
     });
-    await repo.insertSource({
-      ...BASE,
-      id: "s-l",
-      kind: "debrid-library",
-      name: "Library",
-      position: 3,
-      config: {},
-    });
+    // the debrid library is built in: no row, it runs for every search
     const out = await searchStreams({
       addon: ADDON,
       account: { id: "acc1", provider: "torbox", apiKey: "tb-key-123456" },
@@ -218,11 +211,11 @@ describe("pipeline outbound concurrency", () => {
     expect(out.warnings).toEqual([]);
     expect(out.sourceRuns?.map((r) => [r.label, r.count])).toEqual([
       ["learned", 0],
+      ["library", 0],
       // four queries (like Jackett's 4 × 10), merged into RELEASES candidates later
       ["torznab:Indexer", RELEASES * 4],
       ["torznab:Jackett", 40],
       ["stremio-addon:Public", 1],
-      ["debrid-library:Library", 0],
     ]);
     expect(net.peak()).toBe(MAX_OUTBOUND_CONNECTIONS);
   });

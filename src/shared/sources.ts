@@ -18,6 +18,13 @@ export const SOURCE_KINDS = [
   "seadex",
   "yts",
   "eztv",
+  "knaben",
+  "torrents-csv",
+  "rutor",
+  "comando",
+  "animetosho",
+  "nekobt",
+  "tokyotosho",
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
@@ -102,6 +109,54 @@ export const SOURCE_CONFIG_SCHEMAS = {
     url: httpUrl.optional().describe("EZTV URL or a mirror (default https://eztvx.to)"),
     timeoutMs,
   }),
+  /** Knaben's JSON search API, an index of public trackers (url default KNABEN_DEFAULT_URL) */
+  knaben: z.object({
+    url: httpUrl.optional().describe("Knaben API URL (default https://api.knaben.org/v1)"),
+    timeoutMs,
+  }),
+  /** Torrents-CSV's open database search (url default TORRENTS_CSV_DEFAULT_URL) */
+  "torrents-csv": z.object({
+    url: httpUrl
+      .optional()
+      .describe("Torrents-CSV URL or a mirror (default https://torrents-csv.com)"),
+    timeoutMs,
+  }),
+  /** Rutor (Russian) HTML search by Russian and English title (url default RUTOR_DEFAULT_URL) */
+  rutor: z.object({
+    url: httpUrl.optional().describe("Rutor URL or a mirror (default https://rutor.info)"),
+    timeoutMs,
+  }),
+  /** Comando (Brazilian Portuguese) WordPress API search (url default COMANDO_DEFAULT_URL) */
+  comando: z.object({
+    url: httpUrl
+      .optional()
+      .describe("Comando URL; the domain changes often (default https://comando1.com)"),
+    timeoutMs,
+  }),
+  /** AnimeTosho JSON feed: by AniDB id, else by title (url default ANIMETOSHO_DEFAULT_URL) */
+  animetosho: z.object({
+    url: httpUrl.optional().describe("AnimeTosho feed URL (default https://feed.animetosho.net)"),
+    timeoutMs,
+  }),
+  /** nekoBT JSON search API (url default NEKOBT_DEFAULT_URL) */
+  nekobt: z.object({
+    url: httpUrl.optional().describe("nekoBT URL (default https://nekobt.to)"),
+    timeoutMs,
+  }),
+  /**
+   * TokyoTosho RSS search (url default TOKYOTOSHO_DEFAULT_URL); categories: TokyoTosho
+   * category ids, default TOKYOTOSHO_DEFAULT_CATEGORIES (1 anime, 11 batch).
+   */
+  tokyotosho: z.object({
+    url: httpUrl.optional().describe("TokyoTosho URL (default https://www.tokyotosho.info)"),
+    categories: z
+      .array(z.number().int().min(1).max(99))
+      .min(1)
+      .max(10)
+      .optional()
+      .describe("TokyoTosho categories, e.g. 1 (anime), 11 (batch), 7 (raws); default 1 and 11"),
+    timeoutMs,
+  }),
 } satisfies Record<SourceKind, z.ZodType>;
 
 /** releases.moe, the former host, redirects here */
@@ -110,6 +165,23 @@ export const SEADEX_DEFAULT_URL = "https://seadex.moe";
 export const YTS_DEFAULT_URL = "https://movies-api.accel.li";
 /** the host the EZTV API page documents (eztv.re redirects here) */
 export const EZTV_DEFAULT_URL = "https://eztvx.to";
+/** the endpoint Knaben's API page documents (searches are POSTed to it) */
+export const KNABEN_DEFAULT_URL = "https://api.knaben.org/v1";
+/** the site; its search API is {url}/service/search */
+export const TORRENTS_CSV_DEFAULT_URL = "https://torrents-csv.com";
+/** rutor.is serves the same site */
+export const RUTOR_DEFAULT_URL = "https://rutor.info";
+/** comando.to redirects here (checked 2026-12-10); older domains are seized or challenged */
+export const COMANDO_DEFAULT_URL = "https://comando1.com";
+/** the feed host (feed.animetosho.org does not resolve) */
+export const ANIMETOSHO_DEFAULT_URL = "https://feed.animetosho.net";
+/** the site; its search API is {url}/api/v1/torrents/search */
+export const NEKOBT_DEFAULT_URL = "https://nekobt.to";
+/** the site; its RSS search is {url}/rss.php */
+export const TOKYOTOSHO_DEFAULT_URL = "https://www.tokyotosho.info";
+/** TokyoTosho categories searched by default: 1 anime, 11 batch */
+export const TOKYOTOSHO_DEFAULT_CATEGORIES: readonly number[] = [1, 11];
+
 export type SourceConfigOf<K extends SourceKind> = z.infer<(typeof SOURCE_CONFIG_SCHEMAS)[K]>;
 export type SourceConfig = SourceConfigOf<SourceKind>;
 
@@ -143,10 +215,11 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
   },
   "debrid-library": {
     label: "Debrid library",
-    description: "Offers what is already in the playing addon's debrid account, matched by title.",
+    description:
+      "What is already in the playing addon's own debrid account; always on, and listed first.",
     secret: "none",
     secretLabel: "",
-    creatable: true,
+    creatable: false,
   },
   learned: {
     label: "Learned hashes",
@@ -197,6 +270,62 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     label: "EZTV (TV)",
     description:
       "Searches EZTV TV episodes and season packs by IMDb id; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  knaben: {
+    label: "Knaben",
+    description:
+      "Searches Knaben, an index of public trackers (The Pirate Bay, 1337x, YTS, RuTracker, Nyaa and more), by title; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  rutor: {
+    label: "Rutor (Russian)",
+    description:
+      "Searches Rutor for films and TV, mostly with Russian audio, by Russian and English title; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  "torrents-csv": {
+    label: "Torrents-CSV",
+    description:
+      "Searches Torrents-CSV, an open database of seeded public torrents, by title; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  comando: {
+    label: "Comando (Brazilian Portuguese)",
+    description:
+      "Searches Comando for Brazilian Portuguese dubbed films and TV by title; no account. A public site that may block Cloudflare IP addresses; its domain changes often.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  animetosho: {
+    label: "AnimeTosho (anime)",
+    description:
+      "Searches AnimeTosho, which mirrors Nyaa, nekoBT and TokyoTosho, by AniDB id or title; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  nekobt: {
+    label: "nekoBT (anime)",
+    description:
+      "Searches nekoBT anime torrents by title, then by the show it recognises; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  tokyotosho: {
+    label: "TokyoTosho (anime)",
+    description:
+      "Searches TokyoTosho's RSS feed for anime by title and episode number (no seeder counts); no account. A public site that may block Cloudflare IP addresses.",
     secret: "none",
     secretLabel: "",
     creatable: true,
@@ -256,7 +385,7 @@ export const sourcePatchSchema = z
 export type SourcePatch = z.infer<typeof sourcePatchSchema>;
 
 export interface Source {
-  /** uuid for stored sources; "builtin:learned" for the implicit learned source */
+  /** uuid for stored sources; "builtin:learned" / "builtin:debrid-library" for the implicit ones */
   id: string;
   kind: SourceKind;
   name: string;
@@ -293,3 +422,6 @@ export interface SourceTestResult {
 
 /** id of the implicit learned source */
 export const LEARNED_SOURCE_ID = "builtin:learned";
+
+/** id of the implicit debrid library source (the playing addon's own account) */
+export const LIBRARY_SOURCE_ID = "builtin:debrid-library";
