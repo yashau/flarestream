@@ -4,7 +4,7 @@
 import { Hono } from "hono";
 import type { MediaRequest } from "../core/types.ts";
 import type { AddonRecord, Repo } from "../db/repo.ts";
-import type { HonoEnv } from "../lib/env.ts";
+import { metaConfig, type HonoEnv } from "../lib/env.ts";
 import { renderInstallPage } from "../pages/install.ts";
 import { searchStreams } from "../pipeline.ts";
 import { apiError, defer, originOf, type C, type ServerCtx } from "./context.ts";
@@ -41,8 +41,8 @@ function manifestFor(addon: AddonRecord, origin: string) {
     description: `Private FlareStream addon for ${addon.recipient}: debrid-cached streams for movies and series.`,
     logo: `${origin}/favicon.svg`,
     resources: ["stream"],
-    types: ["movie", "series"],
-    idPrefixes: ["tt", "tmdb:", "tvdb:"],
+    types: ["movie", "series", "anime"],
+    idPrefixes: ["tt", "tmdb:", "tvdb:", "kitsu:"],
     catalogs: [],
     behaviorHints: { configurable: false, configurationRequired: false },
   };
@@ -115,7 +115,9 @@ export function stremioRoutes(sc: ServerCtx) {
     const { addon, repo } = found;
     const type = c.req.param("type");
     const rawId = (c.req.param("id") ?? "").replace(/\.json$/, "");
-    const req = type ? sc.deps.integrations.parseMediaRequest(type, rawId) : null;
+    const parsed = type ? sc.deps.integrations.parseMediaRequest(type, rawId) : null;
+    if (!parsed) return c.json({ streams: [] });
+    const req = await animeRequest(c, sc, parsed);
     if (!req) return c.json({ streams: [] });
 
     const opened = await openAccount(c.env, repo, addon.debridAccountId);
@@ -171,6 +173,23 @@ export function stremioRoutes(sc: ServerCtx) {
   r.get("/:token/play/:hash/:name?", async (c) => (await play(c)) ?? notFound(c));
 
   return r;
+}
+
+/** kitsu ids → IMDb/TVDB ids + TVDB numbering; other requests pass through. Null: unmappable. */
+async function animeRequest(c: C, sc: ServerCtx, req: MediaRequest): Promise<MediaRequest | null> {
+  if (req.kitsuId == null) return req;
+  const integ = sc.deps.integrations;
+  if (!integ.resolveKitsu) return null;
+  try {
+    return await integ.resolveKitsu(req, {
+      meta: integ.createMetaProvider(metaConfig(c.env)),
+      cache: c.env.CACHE,
+      background: (work) => defer(c, work),
+    });
+  } catch {
+    // Kitsu / the id dataset unreachable: no streams this time (the client retries later)
+    return null;
+  }
 }
 
 function mediaFields(req: MediaRequest) {

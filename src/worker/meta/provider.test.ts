@@ -170,6 +170,31 @@ describe("meta provider precedence", () => {
     expect(await missing.resolve(must(parseMediaRequest("movie", "tt8")))).toBeNull();
     expect(missLookup).toHaveBeenCalledTimes(1);
   });
+
+  it("copies the anime ids and absolute number of a mapped kitsu request into the meta", async () => {
+    const lookup = vi.fn(async () =>
+      frag({ source: "tmdb", imdbId: "tt7", title: "S", absoluteByEpisode: { "2:5": 99 } }),
+    );
+    const provider = createMetaProviderFrom({ tmdb: { lookup }, tvdb: null, imdb: [] });
+    const req = {
+      ...must(parseMediaRequest("series", "tt7:2:5")),
+      kitsuId: 42,
+      anime: { anilistId: 1, malId: 2, anidbId: 3, absoluteEpisode: 17 },
+    };
+    expect(await provider.resolve(req)).toMatchObject({
+      absoluteEpisode: 17,
+      anilistId: 1,
+      malId: 2,
+      anidbId: 3,
+      kitsuId: 42,
+    });
+    // without a known absolute number the metadata's own one stays
+    const plain = await provider.resolve({
+      ...req,
+      anime: { ...req.anime, absoluteEpisode: null },
+    });
+    expect(plain?.absoluteEpisode).toBe(99);
+  });
 });
 
 describe("createMetaProvider wiring", () => {

@@ -23,8 +23,18 @@ export interface MediaRequest {
    * TVDB season/episode before searching.
    */
   kitsuId?: number | null;
+  /** anime ids and numbering found while mapping a kitsu request (copied into MediaMeta) */
+  anime?: AnimeRequestInfo;
   season: number | null;
   episode: number | null;
+}
+
+export interface AnimeRequestInfo {
+  anilistId: number | null;
+  malId: number | null;
+  anidbId: number | null;
+  /** absolute episode number of the requested episode, when known */
+  absoluteEpisode: number | null;
 }
 
 /** Resolved metadata for a request (TMDB primary; TVDB, Cinemeta and IMDb suggestions as fallbacks). */
@@ -311,6 +321,18 @@ export interface IntegrationFactories {
   createProwlarrSource(cfg: ProwlarrConfig): SourceProvider;
   /** any configured source, through the registry (src/worker/sources/registry.ts); throws on bad config */
   createSource(spec: SourceSpec, ctx: SourceContext): SourceProvider;
+  /**
+   * Maps a kitsu request (req.kitsuId) to IMDb/TVDB/TMDB ids and TVDB season/episode
+   * (src/worker/anime); null when the id can't be mapped. Absent: kitsu ids are unsupported.
+   */
+  resolveKitsu?(
+    req: MediaRequest,
+    deps: {
+      meta: MetaProvider;
+      cache?: KVNamespace;
+      background?: (work: () => Promise<unknown>) => void;
+    },
+  ): Promise<MediaRequest | null>;
   /** fill infoHash from magnet / downloadUrl (.torrent or magnet redirect); drops unresolvable; bounded concurrency */
   resolveInfoHashes(
     results: SourceResult[],
