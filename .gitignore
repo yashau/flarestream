@@ -12,4 +12,5 @@ dist
 .vscode/*
 !.vscode/extensions.json
 .lead/
+.claude/
 HANDOFF.md
