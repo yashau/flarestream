@@ -3,6 +3,7 @@ import {
   apiRequest,
   ApiRequestError,
   errorMessage,
+  isAccountFull,
   parseErrorBody,
   SESSION_EXPIRED,
 } from "./api-client.ts";
@@ -31,6 +32,16 @@ describe("errorMessage", () => {
     );
     expect(errorMessage(new TypeError("Failed to fetch"))).toBe("Failed to fetch");
     expect(errorMessage("nope")).toBe("Something went wrong");
+  });
+});
+
+describe("isAccountFull", () => {
+  it("is true only for a 409 from the API", () => {
+    expect(isAccountFull(new ApiRequestError(409, { error: "Shared is full (2/2 addons)." }))).toBe(
+      true,
+    );
+    expect(isAccountFull(new ApiRequestError(400, { error: "bad" }))).toBe(false);
+    expect(isAccountFull(new Error("409"))).toBe(false);
   });
 });
 

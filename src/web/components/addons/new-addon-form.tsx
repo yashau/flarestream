@@ -1,11 +1,8 @@
-import {
-  createAddonSchema,
-  type Addon,
-  type CreateAddonInput,
-  type DebridAccount,
-  type Template,
-} from "@shared/api.ts";
+import type { Addon, DebridAccount, Template } from "@shared/api.ts";
+import { useQueryClient } from "@tanstack/react-query";
+import { CircleAlertIcon } from "lucide-react";
 import { useId } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -18,9 +15,12 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { useCreateAddon } from "@/lib/api";
+import { firstAvailableAccount, toCreateAddonInput, type NewAddonFormValues } from "@/lib/accounts";
+import { queryKeys, useCreateAddon } from "@/lib/api";
+import { errorMessage, isAccountFull } from "@/lib/api-client";
 import { useAppForm, visibleErrors } from "@/lib/form";
-import { AccountSelect } from "./account-select.tsx";
+import { newAddonFormSchema } from "@/lib/new-addon-schema";
+import { AccountChoiceFields } from "./account-choice-fields.tsx";
 import { TemplatePicker } from "./template-picker.tsx";
 
 interface NewAddonFormProps {
@@ -30,20 +30,49 @@ interface NewAddonFormProps {
   onCancel: () => void;
 }
 
-/** Recipient, display name, account, template. Everything else can be tuned later. */
+const TEXT_FIELDS = [
+  {
+    name: "recipient",
+    label: "Who is it for?",
+    placeholder: "e.g. Alice",
+    description: undefined,
+    autoFocus: true,
+  },
+  {
+    name: "name",
+    label: "Addon name",
+    placeholder: undefined,
+    description: "Shown in their Stremio / Nuvio addon list.",
+    autoFocus: false,
+  },
+] as const;
+
+/** Recipient, display name, account (shared or their own key), template. */
 export function NewAddonForm({ accounts, templates, onCreated, onCancel }: NewAddonFormProps) {
   const id = useId();
+  const qc = useQueryClient();
   const create = useCreateAddon();
+  const available = firstAvailableAccount(accounts);
+  const defaultValues: NewAddonFormValues = {
+    recipient: "",
+    name: "FlareStream",
+    templateId: templates[0]?.id ?? null,
+    // no account with room (or none at all): start on "their own key"
+    accountMode: available ? "existing" : "new",
+    debridAccountId: available?.id ?? "",
+    newProvider: "torbox",
+    newApiKey: "",
+    newAccountName: "",
+  };
   const form = useAppForm({
-    defaultValues: {
-      recipient: "",
-      name: "FlareStream",
-      debridAccountId: accounts[0]?.id ?? "",
-      templateId: templates[0]?.id ?? null,
-    } as CreateAddonInput,
-    validators: { onChange: createAddonSchema },
+    defaultValues,
+    validators: { onChange: newAddonFormSchema },
     onSubmit: async ({ value }) => {
-      const addon = await create.mutateAsync(value);
+      const addon = await create.mutateAsync(toCreateAddonInput(value)).catch((e: unknown) => {
+        // refresh usage so the select disables the account that filled up
+        if (isAccountFull(e)) void qc.invalidateQueries({ queryKey: queryKeys.accounts });
+        throw e;
+      });
       onCreated(addon);
     },
   });
@@ -51,74 +80,54 @@ export function NewAddonForm({ accounts, templates, onCreated, onCancel }: NewAd
   return (
     <form
       noValidate
+      autoComplete="off"
       onSubmit={(e) => {
         e.preventDefault();
         void form.handleSubmit().catch(() => undefined);
       }}
     >
       <FieldGroup>
-        <form.Field name="recipient">
-          {(field) => {
-            const errors = visibleErrors(field.state.meta);
-            return (
-              <Field data-invalid={errors.length > 0}>
-                <FieldLabel htmlFor={`${id}-recipient`}>Who is it for?</FieldLabel>
-                <Input
-                  id={`${id}-recipient`}
-                  autoFocus
-                  autoComplete="off"
-                  placeholder="e.g. Alice"
-                  value={field.state.value}
-                  onChange={(e) => field.handleChange(e.target.value)}
-                  onBlur={field.handleBlur}
-                  aria-invalid={errors.length > 0}
-                />
-                <FieldError errors={errors} />
-              </Field>
-            );
-          }}
-        </form.Field>
+        {TEXT_FIELDS.map((tf) => (
+          <form.Field key={tf.name} name={tf.name}>
+            {(field) => {
+              const errors = visibleErrors(field.state.meta);
+              return (
+                <Field data-invalid={errors.length > 0}>
+                  <FieldLabel htmlFor={`${id}-${tf.name}`}>{tf.label}</FieldLabel>
+                  <Input
+                    id={`${id}-${tf.name}`}
+                    autoFocus={tf.autoFocus}
+                    autoComplete="off"
+                    placeholder={tf.placeholder}
+                    value={field.state.value}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    onBlur={field.handleBlur}
+                    aria-invalid={errors.length > 0}
+                  />
+                  {tf.description && <FieldDescription>{tf.description}</FieldDescription>}
+                  <FieldError errors={errors} />
+                </Field>
+              );
+            }}
+          </form.Field>
+        ))}
 
-        <form.Field name="name">
-          {(field) => {
-            const errors = visibleErrors(field.state.meta);
-            return (
-              <Field data-invalid={errors.length > 0}>
-                <FieldLabel htmlFor={`${id}-name`}>Addon name</FieldLabel>
-                <Input
-                  id={`${id}-name`}
-                  autoComplete="off"
-                  value={field.state.value ?? ""}
-                  onChange={(e) => field.handleChange(e.target.value)}
-                  onBlur={field.handleBlur}
-                  aria-invalid={errors.length > 0}
-                />
-                <FieldDescription>Shown in their Stremio / Nuvio addon list.</FieldDescription>
-                <FieldError errors={errors} />
-              </Field>
-            );
-          }}
-        </form.Field>
-
-        <form.Field name="debridAccountId">
-          {(field) => {
-            const errors = visibleErrors(field.state.meta);
-            return (
-              <Field data-invalid={errors.length > 0}>
-                <FieldLabel htmlFor={`${id}-account`}>Debrid account</FieldLabel>
-                <AccountSelect
-                  id={`${id}-account`}
-                  accounts={accounts}
-                  value={field.state.value}
-                  onChange={field.handleChange}
-                  onBlur={field.handleBlur}
-                  invalid={errors.length > 0}
-                />
-                <FieldError errors={errors} />
-              </Field>
-            );
-          }}
-        </form.Field>
+        <form.Subscribe selector={(s) => s.values.recipient}>
+          {(recipient) => (
+            <AccountChoiceFields
+              form={form}
+              fields={{
+                accountMode: "accountMode",
+                debridAccountId: "debridAccountId",
+                newProvider: "newProvider",
+                newApiKey: "newApiKey",
+                newAccountName: "newAccountName",
+              }}
+              accounts={accounts}
+              recipient={recipient}
+            />
+          )}
+        </form.Subscribe>
 
         {templates.length > 0 && (
           <form.Field name="templateId">
@@ -133,7 +142,7 @@ export function NewAddonForm({ accounts, templates, onCreated, onCancel }: NewAd
                 <div className="max-h-72 overflow-y-auto rounded-lg">
                   <TemplatePicker
                     templates={templates}
-                    value={field.state.value ?? null}
+                    value={field.state.value}
                     onChange={field.handleChange}
                     aria-labelledby={`${id}-template`}
                   />
@@ -141,6 +150,14 @@ export function NewAddonForm({ accounts, templates, onCreated, onCancel }: NewAd
               </FieldSet>
             )}
           </form.Field>
+        )}
+
+        {create.isError && (
+          <Alert variant="destructive">
+            <CircleAlertIcon aria-hidden />
+            <AlertTitle>Couldn't create the addon</AlertTitle>
+            <AlertDescription>{errorMessage(create.error)}</AlertDescription>
+          </Alert>
         )}
 
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

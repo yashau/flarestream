@@ -1,6 +1,7 @@
-import { createAccountSchema, DEBRID_PROVIDERS, type DebridProviderId } from "@shared/api.ts";
-import { EyeIcon, EyeOffIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { DEBRID_PROVIDERS, type DebridProviderId } from "@shared/api.ts";
+import { CircleAlertIcon } from "lucide-react";
+import { useId } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,27 +21,26 @@ import {
   FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
+import { addAccountFormSchema } from "@/lib/account-form-schema";
+import { toCreateAccountInput, type AccountFormValues } from "@/lib/accounts";
 import { useCreateAccount } from "@/lib/api";
+import { errorMessage } from "@/lib/api-client";
 import { useAppForm, visibleErrors } from "@/lib/form";
 import { PROVIDER_LABELS } from "@/lib/providers";
 import { ChoiceCards } from "../filters/choice-cards.tsx";
+import { SecretInput } from "../secret-input.tsx";
+import { MaxAddonsField } from "./max-addons-field.tsx";
 
 const PROVIDER_INFO: Record<DebridProviderId, { title: string; description: string }> = {
   torbox: {
     title: PROVIDER_LABELS.torbox,
-    description:
-      "Reports which results are cached. One account can be shared with up to 10 people.",
+    description: "Reports which results are cached. You choose how many people can share it.",
   },
   realdebrid: {
     title: PROVIDER_LABELS.realdebrid,
-    description: "Can't report cache status, so results show as unknown until played.",
+    description:
+      "One person per key: Real-Debrid streams to one place at a time. Cache status shows as unknown.",
   },
 };
 
@@ -51,13 +51,18 @@ const KEY_HELP: Record<DebridProviderId, string> = {
 
 function AddAccountForm({ onDone }: { onDone: () => void }) {
   const id = useId();
-  const [showKey, setShowKey] = useState(false);
   const create = useCreateAccount();
+  const defaultValues: AccountFormValues = {
+    name: "",
+    provider: "torbox",
+    apiKey: "",
+    maxAddons: 1,
+  };
   const form = useAppForm({
-    defaultValues: { name: "", provider: "torbox" as DebridProviderId, apiKey: "" },
-    validators: { onChange: createAccountSchema },
+    defaultValues,
+    validators: { onChange: addAccountFormSchema },
     onSubmit: async ({ value }) => {
-      await create.mutateAsync(value);
+      await create.mutateAsync(toCreateAccountInput(value));
       onDone();
     },
   });
@@ -81,6 +86,7 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
                 <Input
                   id={`${id}-name`}
                   autoFocus
+                  autoComplete="off"
                   placeholder="e.g. My TorBox"
                   value={field.state.value}
                   onChange={(e) => field.handleChange(e.target.value)}
@@ -115,27 +121,13 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
             return (
               <Field data-invalid={errors.length > 0}>
                 <FieldLabel htmlFor={`${id}-key`}>API key</FieldLabel>
-                <InputGroup>
-                  <InputGroupInput
-                    id={`${id}-key`}
-                    type={showKey ? "text" : "password"}
-                    autoComplete="new-password"
-                    spellCheck={false}
-                    value={field.state.value}
-                    onChange={(e) => field.handleChange(e.target.value)}
-                    onBlur={field.handleBlur}
-                    aria-invalid={errors.length > 0}
-                  />
-                  <InputGroupAddon align="inline-end">
-                    <InputGroupButton
-                      size="icon-xs"
-                      aria-label={showKey ? "Hide API key" : "Show API key"}
-                      onClick={() => setShowKey((v) => !v)}
-                    >
-                      {showKey ? <EyeOffIcon aria-hidden /> : <EyeIcon aria-hidden />}
-                    </InputGroupButton>
-                  </InputGroupAddon>
-                </InputGroup>
+                <SecretInput
+                  id={`${id}-key`}
+                  value={field.state.value}
+                  onChange={field.handleChange}
+                  onBlur={field.handleBlur}
+                  invalid={errors.length > 0}
+                />
                 <form.Subscribe selector={(s) => s.values.provider}>
                   {(provider) => (
                     <FieldDescription>
@@ -149,6 +141,30 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
             );
           }}
         </form.Field>
+        <form.Subscribe selector={(s) => s.values.provider}>
+          {(provider) =>
+            provider === "torbox" && (
+              <form.Field name="maxAddons">
+                {(field) => (
+                  <MaxAddonsField
+                    id={`${id}-max`}
+                    value={field.state.value}
+                    onChange={field.handleChange}
+                    onBlur={field.handleBlur}
+                    errors={visibleErrors(field.state.meta)}
+                  />
+                )}
+              </form.Field>
+            )
+          }
+        </form.Subscribe>
+        {create.isError && (
+          <Alert variant="destructive">
+            <CircleAlertIcon aria-hidden />
+            <AlertTitle>Couldn't add the account</AlertTitle>
+            <AlertDescription>{errorMessage(create.error)}</AlertDescription>
+          </Alert>
+        )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onDone}>
             Cancel

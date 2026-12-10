@@ -19,6 +19,8 @@ export interface AccountRecord {
   apiKeyEnc: string;
   keyHint: string;
   createdAt: string;
+  /** how many addons may use this account (>= 1) */
+  maxAddons: number;
 }
 
 export interface TemplateRecord {
@@ -61,6 +63,11 @@ export interface Repo {
   listAccounts(): Promise<(AccountRecord & { addonCount: number })[]>;
   getAccount(id: string): Promise<AccountRecord | null>;
   insertAccount(rec: AccountRecord): Promise<void>;
+  /**
+   * Writes name, key and maxAddons in one statement that only applies while the account's
+   * addon count is <= the new maxAddons. False when it does not exist or that check fails.
+   */
+  updateAccount(rec: AccountRecord): Promise<boolean>;
   /** false when it did not exist */
   deleteAccount(id: string): Promise<boolean>;
   countAddonsUsingAccount(id: string): Promise<number>;
@@ -74,8 +81,21 @@ export interface Repo {
   listAddons(): Promise<AddonRecord[]>;
   getAddon(id: string): Promise<AddonRecord | null>;
   getAddonByToken(token: string): Promise<AddonRecord | null>;
-  insertAddon(rec: AddonRecord): Promise<void>;
-  /** writes every mutable column of the record */
+  /**
+   * Inserts only while the addon's account has room (addon count < maxAddons), checked in the
+   * same statement. False when the account is full or does not exist.
+   */
+  insertAddon(rec: AddonRecord): Promise<boolean>;
+  /**
+   * Inserts a new account and its first addon in one transaction (both or neither).
+   * Throws when either write fails.
+   */
+  insertAccountWithAddon(account: AccountRecord, addon: AddonRecord): Promise<void>;
+  /**
+   * Writes every mutable column of the record. Moving the addon to another account only
+   * applies while that account has room (checked in the same statement). False when the
+   * addon does not exist or the target account is full / missing.
+   */
   updateAddon(rec: AddonRecord): Promise<boolean>;
   /** also removes its events */
   deleteAddon(id: string): Promise<boolean>;

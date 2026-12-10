@@ -44,6 +44,11 @@ export function errorMessage(error: unknown): string {
   return "Something went wrong";
 }
 
+/** 409 from addon create/move: the chosen debrid account has no room left. */
+export function isAccountFull(error: unknown): boolean {
+  return error instanceof ApiRequestError && error.status === 409;
+}
+
 export async function apiRequest<T>(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,

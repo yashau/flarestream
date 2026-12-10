@@ -20,6 +20,8 @@ export interface SqlStatement {
 }
 export interface SqlDatabase {
   prepare(query: string): SqlStatement;
+  /** runs the statements in one transaction: all apply, or none (D1 batch semantics) */
+  batch(statements: SqlStatement[]): Promise<{ meta: { changes: number } }[]>;
 }
 
 interface AccountRow {
@@ -29,6 +31,7 @@ interface AccountRow {
   api_key_enc: string;
   key_hint: string;
   created_at: string;
+  max_addons: number;
 }
 
 interface TemplateRow {
@@ -87,6 +90,7 @@ const toAccount = (r: AccountRow): AccountRecord => ({
   apiKeyEnc: r.api_key_enc,
   keyHint: r.key_hint,
   createdAt: r.created_at,
+  maxAddons: r.max_addons,
 });
 
 const toTemplate = (r: TemplateRow): TemplateRecord => ({
@@ -116,6 +120,15 @@ const toAddon = (r: AddonRow): AddonRecord => ({
 const ADDON_COLS =
   "id, token, name, recipient, note, enabled, debrid_account_id, template_id, filters, created_at, updated_at, last_seen_at";
 
+/**
+ * True while account `?7` has room for one more addon. Used inside INSERT/UPDATE so the
+ * check and the write are one statement: D1 runs each statement atomically against a single
+ * SQLite database (writes are serialized), so two concurrent creates cannot both see the
+ * last free slot. A missing account compares against NULL, which is never true.
+ */
+const ACCOUNT_HAS_ROOM = `(SELECT COUNT(*) FROM addons WHERE debrid_account_id = ?7)
+  < (SELECT max_addons FROM debrid_accounts WHERE id = ?7)`;
+
 const SUMMARY_SELECT = `SELECT addon_id,
   SUM(kind = 'manifest') AS installs,
   SUM(kind = 'search') AS searches,
@@ -132,7 +145,7 @@ export class D1Repo implements Repo {
   async listAccounts() {
     const { results } = await this.#db
       .prepare(
-        `SELECT a.id, a.name, a.provider, a.api_key_enc, a.key_hint, a.created_at,
+        `SELECT a.id, a.name, a.provider, a.api_key_enc, a.key_hint, a.created_at, a.max_addons,
            (SELECT COUNT(*) FROM addons d WHERE d.debrid_account_id = a.id) AS addon_count
          FROM debrid_accounts a ORDER BY a.created_at, a.id`,
       )
@@ -148,13 +161,28 @@ export class D1Repo implements Repo {
     return r ? toAccount(r) : null;
   }
 
-  async insertAccount(a: AccountRecord) {
-    await this.#db
+  #insertAccountStmt(a: AccountRecord) {
+    return this.#db
       .prepare(
-        "INSERT INTO debrid_accounts (id, name, provider, api_key_enc, key_hint, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        `INSERT INTO debrid_accounts (id, name, provider, api_key_enc, key_hint, created_at, max_addons)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
       )
-      .bind(a.id, a.name, a.provider, a.apiKeyEnc, a.keyHint, a.createdAt)
+      .bind(a.id, a.name, a.provider, a.apiKeyEnc, a.keyHint, a.createdAt, a.maxAddons);
+  }
+
+  async insertAccount(a: AccountRecord) {
+    await this.#insertAccountStmt(a).run();
+  }
+
+  async updateAccount(a: AccountRecord) {
+    const res = await this.#db
+      .prepare(
+        `UPDATE debrid_accounts SET name = ?2, api_key_enc = ?3, key_hint = ?4, max_addons = ?5
+         WHERE id = ?1 AND (SELECT COUNT(*) FROM addons WHERE debrid_account_id = ?1) <= ?5`,
+      )
+      .bind(a.id, a.name, a.apiKeyEnc, a.keyHint, a.maxAddons)
       .run();
+    return res.meta.changes > 0;
   }
 
   async deleteAccount(id: string) {
@@ -232,10 +260,11 @@ export class D1Repo implements Repo {
     return r ? toAddon(r) : null;
   }
 
-  async insertAddon(a: AddonRecord) {
-    await this.#db
+  #insertAddonStmt(a: AddonRecord) {
+    return this.#db
       .prepare(
-        `INSERT INTO addons (${ADDON_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
+        `INSERT INTO addons (${ADDON_COLS})
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 WHERE ${ACCOUNT_HAS_ROOM}`,
       )
       .bind(
         a.id,
@@ -250,16 +279,35 @@ export class D1Repo implements Repo {
         a.createdAt,
         a.updatedAt,
         a.lastSeenAt,
-      )
-      .run();
+      );
+  }
+
+  async insertAddon(a: AddonRecord) {
+    const res = await this.#insertAddonStmt(a).run();
+    return res.meta.changes > 0;
+  }
+
+  async insertAccountWithAddon(account: AccountRecord, addon: AddonRecord) {
+    // One D1 batch = one transaction: if the addon insert throws (e.g. a constraint), the
+    // account insert is rolled back too, so no orphan account is left behind.
+    const [, added] = await this.#db.batch([
+      this.#insertAccountStmt(account),
+      this.#insertAddonStmt({ ...addon, debridAccountId: account.id }),
+    ]);
+    if (!added || added.meta.changes === 0) {
+      // only reachable if the new account had no room (maxAddons < 1, which the CHECK forbids)
+      await this.deleteAccount(account.id);
+      throw new Error("addon was not created for the new account");
+    }
   }
 
   async updateAddon(a: AddonRecord) {
+    // moving to another account (?7 differs from the stored one) needs room there
     const res = await this.#db
       .prepare(
         `UPDATE addons SET token = ?2, name = ?3, recipient = ?4, note = ?5, enabled = ?6,
            debrid_account_id = ?7, template_id = ?8, filters = ?9, updated_at = ?10
-         WHERE id = ?1`,
+         WHERE id = ?1 AND (debrid_account_id = ?7 OR ${ACCOUNT_HAS_ROOM})`,
       )
       .bind(
         a.id,

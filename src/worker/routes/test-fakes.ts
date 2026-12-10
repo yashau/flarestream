@@ -18,7 +18,7 @@ import type {
   SourceResult,
 } from "../core/types.ts";
 import { MemoryRepo } from "../db/memory-repo.ts";
-import type { AddonRecord } from "../db/repo.ts";
+import type { AccountRecord, AddonRecord } from "../db/repo.ts";
 import type { AppDeps } from "../deps.ts";
 import { bytesToBase64, encryptSecret } from "../lib/crypto.ts";
 import type { EdgeCache } from "../lib/edge-cache.ts";
@@ -277,21 +277,31 @@ export function harness(
   };
 }
 
-/** Insert an account + addon directly into the repo. */
+/** Insert a debrid account directly into the repo (default: TorBox "acc1" with room for 10). */
+export async function seedAccount(
+  repo: MemoryRepo,
+  over: Partial<AccountRecord> = {},
+): Promise<AccountRecord> {
+  const rec: AccountRecord = {
+    id: "acc1",
+    name: "TorBox",
+    provider: "torbox",
+    apiKeyEnc: await encryptSecret(API_KEY, TEST_ENCRYPTION_KEY),
+    keyHint: API_KEY.slice(-4),
+    createdAt: new Date(T0).toISOString(),
+    maxAddons: 10,
+    ...over,
+  };
+  await repo.insertAccount(rec);
+  return rec;
+}
+
+/** Insert an addon directly into the repo (creating account "acc1" when missing). */
 export async function seedAddon(
   repo: MemoryRepo,
   over: Partial<AddonRecord> = {},
 ): Promise<AddonRecord> {
-  if (!repo.accounts.has("acc1")) {
-    await repo.insertAccount({
-      id: "acc1",
-      name: "TorBox",
-      provider: "torbox",
-      apiKeyEnc: await encryptSecret(API_KEY, TEST_ENCRYPTION_KEY),
-      keyHint: API_KEY.slice(-4),
-      createdAt: new Date(T0).toISOString(),
-    });
-  }
+  if (!repo.accounts.has("acc1")) await seedAccount(repo);
   const rec: AddonRecord = {
     id: "0f8fad5b-d9cb-469f-a165-70867728950e",
     token: "tok_abcdefghijklmnopqrstuvwxyz0123456789ABCDE",
@@ -307,6 +317,6 @@ export async function seedAddon(
     lastSeenAt: null,
     ...over,
   };
-  await repo.insertAddon(rec);
+  if (!(await repo.insertAddon(rec))) throw new Error(`seed: ${rec.debridAccountId} is full`);
   return rec;
 }

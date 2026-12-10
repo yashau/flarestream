@@ -1,5 +1,6 @@
 /**
- * In-memory Repo for tests (same semantics as D1Repo, incl. the FK on debrid accounts).
+ * In-memory Repo for tests (same semantics as D1Repo, incl. the FK on debrid accounts,
+ * the unique addon token and the per-account addon capacity).
  */
 import type { AddonSummaryStats, DailyStat, PlayEvent } from "@shared/api.ts";
 import type { AccountRecord, AddonRecord, EventInput, Repo, TemplateRecord } from "./repo.ts";
@@ -22,6 +23,12 @@ export class MemoryRepo implements Repo {
   }
   async insertAccount(rec: AccountRecord) {
     this.accounts.set(rec.id, { ...rec });
+  }
+  async updateAccount(rec: AccountRecord) {
+    const cur = this.accounts.get(rec.id);
+    if (!cur || this.#used(rec.id) > rec.maxAddons) return false;
+    this.accounts.set(rec.id, { ...rec, provider: cur.provider, createdAt: cur.createdAt });
+    return true;
   }
   async deleteAccount(id: string) {
     if (await this.countAddonsUsingAccount(id)) throw new Error("FOREIGN KEY constraint failed");
@@ -61,12 +68,39 @@ export class MemoryRepo implements Repo {
     const a = [...this.addons.values()].find((x) => x.token === token);
     return a ? { ...a } : null;
   }
+  #hasRoom(accountId: string) {
+    const acc = this.accounts.get(accountId);
+    return !!acc && this.#used(accountId) < acc.maxAddons;
+  }
+  #used(accountId: string) {
+    return [...this.addons.values()].filter((d) => d.debridAccountId === accountId).length;
+  }
+  /** emulates the PRIMARY KEY / UNIQUE (token) constraints */
+  #assertUnique(rec: AddonRecord) {
+    if ([...this.addons.values()].some((a) => a.id === rec.id || a.token === rec.token)) {
+      throw new Error("UNIQUE constraint failed: addons");
+    }
+  }
   async insertAddon(rec: AddonRecord) {
+    if (!this.#hasRoom(rec.debridAccountId)) return false;
+    this.#assertUnique(rec);
     this.addons.set(rec.id, { ...rec });
+    return true;
+  }
+  async insertAccountWithAddon(account: AccountRecord, addon: AddonRecord) {
+    // validate everything before mutating, so a failure leaves neither row (like the D1 batch)
+    if (this.accounts.has(account.id)) throw new Error("UNIQUE constraint failed: debrid_accounts");
+    if (account.maxAddons < 1) throw new Error("CHECK constraint failed: max_addons");
+    this.#assertUnique(addon);
+    this.accounts.set(account.id, { ...account });
+    this.addons.set(addon.id, { ...addon, debridAccountId: account.id });
   }
   async updateAddon(rec: AddonRecord) {
     const cur = this.addons.get(rec.id);
     if (!cur) return false;
+    if (rec.debridAccountId !== cur.debridAccountId && !this.#hasRoom(rec.debridAccountId)) {
+      return false;
+    }
     this.addons.set(rec.id, { ...rec, createdAt: cur.createdAt, lastSeenAt: cur.lastSeenAt });
     return true;
   }
