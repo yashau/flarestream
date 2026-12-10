@@ -3,22 +3,25 @@
  * rewrites tmdb: ids to tt before it loads a meta, so tt must work as well as tmdb:.
  *
  * Cost: a tt/tvdb id is mapped to its TMDB id once (KV, 30 days); then a movie is one TMDB
- * call, a series one call plus one per 20 seasons (in parallel, alongside one keyless Cinemeta
- * call that tells which seasons IMDb has). The dispatcher caches the built meta in KV and
- * answers 404 (clients fall back to Cinemeta) when this fails or takes longer than its budget;
- * each call here is short and never retried so a slow TMDB fails fast.
+ * call, a series one call plus up to four season calls in parallel, alongside one keyless
+ * Cinemeta call for IMDb's episode list (started at once for a tt id). The dispatcher caches
+ * the built meta in KV and answers 404 (clients fall back to Cinemeta) when this fails or takes
+ * longer than its budget; a cold build that runs past the budget still finishes in the
+ * background and fills the cache, so the next request is warm. The calls are therefore not
+ * tied to the request's signal; their own timeouts bound them, and they are never retried.
  */
 import type { BrowseType } from "@shared/browse.ts";
 import { fetchJson } from "../../lib/http.ts";
 import type { BrowseCtx, MetaBuilder, MetaQuery, MetaResult } from "../types.ts";
 import { createTmdbApi, type TmdbApi } from "./api.ts";
+import { dayOf, type EpisodeRef } from "./episode-map.ts";
 import { fetchMovie, movieToMeta } from "./meta-movie.ts";
 import { fetchSeasons, fetchSeries, seasonChunks, seriesToMeta } from "./meta-series.ts";
 import { imdbIdOf } from "./to-stremio.ts";
 
-/** one TMDB call may take this long (the dispatcher's whole budget is 3 s) */
-export const META_CALL_TIMEOUT_MS = 2500;
-export const CINEMETA_TIMEOUT_MS = 2000;
+/** one TMDB call may take this long (a cold build may outlive the 3 s response budget) */
+export const META_CALL_TIMEOUT_MS = 8000;
+export const CINEMETA_TIMEOUT_MS = 6000;
 export const CINEMETA_BASE = "https://v3-cinemeta.strem.io";
 export const ID_KV_PREFIX = "browse:tmdbid:v1:";
 export const ID_HIT_TTL_S = 30 * 86_400;
@@ -75,32 +78,33 @@ export async function resolveTmdbId(
 }
 
 interface CinemetaMeta {
-  meta?: { videos?: { season?: number; released?: string | null; firstAired?: string }[] } | null;
+  meta?: {
+    videos?: {
+      season?: number;
+      episode?: number;
+      released?: string | null;
+      firstAired?: string | null;
+    }[];
+  } | null;
 }
 
 /**
- * Seasons (> 0) Cinemeta lists with at least one dated episode, or null when Cinemeta could not
- * be asked (then every season keeps the IMDb id).
+ * IMDb's episodes as Cinemeta lists them, or null when Cinemeta could not be asked (an empty
+ * list: Cinemeta knows the title but lists no episodes).
  */
-export async function imdbSeasons(
+export async function imdbEpisodes(
   imdbId: string,
-  ctx: Pick<BrowseCtx, "fetch" | "signal">,
-): Promise<Set<number> | null> {
+  ctx: Pick<BrowseCtx, "fetch">,
+): Promise<EpisodeRef[] | null> {
   try {
     const res = await fetchJson<CinemetaMeta>(
       `${CINEMETA_BASE}/meta/series/${encodeURIComponent(imdbId)}.json`,
-      {
-        label: "Cinemeta",
-        timeoutMs: CINEMETA_TIMEOUT_MS,
-        retries: 0,
-        fetch: ctx.fetch,
-        signal: ctx.signal,
-      },
+      { label: "Cinemeta", timeoutMs: CINEMETA_TIMEOUT_MS, retries: 0, fetch: ctx.fetch },
     );
-    const out = new Set<number>();
+    const out: EpisodeRef[] = [];
     for (const v of res?.meta?.videos ?? []) {
-      if (typeof v.season === "number" && v.season > 0 && (v.released || v.firstAired)) {
-        out.add(v.season);
+      if (typeof v.season === "number" && v.season >= 0 && typeof v.episode === "number") {
+        out.push({ season: v.season, episode: v.episode, day: dayOf(v.released ?? v.firstAired) });
       }
     }
     return out;
@@ -114,18 +118,24 @@ async function buildSeries(
   tmdbId: number,
   q: MetaQuery,
   ctx: BrowseCtx,
+  early: { imdbId: string; episodes: Promise<EpisodeRef[] | null> } | null,
 ): Promise<MetaResult | null> {
   const language = ctx.settings.language;
   const details = await fetchSeries(api, tmdbId, language);
   if (!details) return null;
-  const imdbId = imdbIdOf(details) ?? (q.id.startsWith("tt") ? q.id : undefined);
-  const [seasons, seasonsOnImdb] = await Promise.all([
+  const imdbId = imdbIdOf(details) ?? early?.imdbId;
+  const episodesOnImdb = !imdbId
+    ? Promise.resolve(null)
+    : early?.imdbId === imdbId
+      ? early.episodes
+      : imdbEpisodes(imdbId, ctx);
+  const [seasons, imdbList] = await Promise.all([
     fetchSeasons(api, tmdbId, language, seasonChunks(details)),
-    imdbId ? imdbSeasons(imdbId, ctx) : Promise.resolve(null),
+    episodesOnImdb,
   ]);
   const withImdb = imdbId && !imdbIdOf(details) ? { external_ids: { imdb_id: imdbId } } : {};
   return seriesToMeta(
-    { details: { ...details, ...withImdb }, seasons, imdbSeasons: seasonsOnImdb },
+    { details: { ...details, ...withImdb }, seasons, imdbEpisodes: imdbList },
     q,
     { language, now: ctx.now },
   );
@@ -139,13 +149,17 @@ export const tmdbMetaBuilder: MetaBuilder = {
     if (!ref) return null;
     const api = createTmdbApi(ctx.keys.tmdb, {
       fetch: ctx.fetch,
-      signal: ctx.signal,
       timeoutMs: META_CALL_TIMEOUT_MS,
       retries: 0,
     });
+    // IMDb's episode list does not wait for the TMDB lookups
+    const early =
+      q.type === "series" && ref.kind === "imdb"
+        ? { imdbId: ref.id, episodes: imdbEpisodes(ref.id, ctx) }
+        : null;
     const tmdbId = await resolveTmdbId(api, ctx.kv, q.type, ref);
     if (!tmdbId) return null;
-    if (q.type === "series") return buildSeries(api, tmdbId, q, ctx);
+    if (q.type === "series") return buildSeries(api, tmdbId, q, ctx, early);
     const d = await fetchMovie(api, tmdbId, ctx.settings.language);
     if (!d) return null;
     const fallbackImdb = ref.kind === "imdb" ? ref.id : null;
