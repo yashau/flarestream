@@ -118,3 +118,49 @@ describe("maxPerLanguage", () => {
     expect(run(names, { sort: ["resolution"] })).toHaveLength(5);
   });
 });
+
+describe("source priority order", () => {
+  const names = [
+    "Inception.2010.1080p.BluRay.REMUX-GRP",
+    "Inception.2010.1080p.BluRay-GRP",
+    "Inception.2010.1080p.WEB-DL-GRP",
+    "Inception.2010.1080p.WEBRip-GRP",
+    "Inception.2010.1080p.HDTV-GRP",
+  ];
+
+  it("ranks by a full custom order, and by the usual order without one", () => {
+    const order = ["webdl", "webrip", "bluray", "hdtv", "remux"] as const;
+    expect(run(names, { sort: ["source"], preferSources: [...order] })).toEqual([
+      names[2],
+      names[3],
+      names[1],
+      names[4],
+      names[0],
+    ]);
+    // absent or empty: today's fixed order, REMUX first
+    expect(run(names, { sort: ["source"] })).toEqual(names);
+    expect(run(names, { sort: ["source"], preferSources: [] })).toEqual(names);
+  });
+});
+
+describe("maxPerSource", () => {
+  const remux = (i: number) => `Inception.2010.2160p.BluRay.REMUX-R${i}`;
+  const names = [remux(1), remux(2), remux(3), "Inception.2010.1080p.WEB-DL-GRP", remux(4)];
+
+  it("keeps at most N per source after ranking, the best of each", () => {
+    // ranked by resolution: every REMUX is 2160p, so they would fill the top three places
+    expect(run(names, { sort: ["resolution"], maxResults: 3 })).toEqual(names.slice(0, 3));
+    expect(run(names, { sort: ["resolution"], maxResults: 3, maxPerSource: 2 })).toEqual([
+      names[0],
+      names[1],
+      names[3],
+    ]);
+  });
+
+  it("is unlimited at 0 or absent (old stored filters behave the same)", () => {
+    expect(run(names, { sort: ["resolution"], maxPerSource: 0 })).toEqual(
+      run(names, { sort: ["resolution"] }),
+    );
+    expect(run(names, { sort: ["resolution"] })).toHaveLength(5);
+  });
+});

@@ -26,18 +26,7 @@ export const RESOLUTION_LABELS: Record<Resolution, string> = {
   unknown: "Unknown",
 };
 
-export const SOURCE_LABELS: Record<Source, string> = {
-  remux: "REMUX",
-  bluray: "BluRay",
-  webdl: "WEB-DL",
-  webrip: "WEBRip",
-  hdtv: "HDTV",
-  dvd: "DVD",
-  screener: "Screener",
-  telesync: "Telesync",
-  cam: "CAM",
-  unknown: "Unknown",
-};
+export { SOURCE_LABELS } from "@shared/filters.ts";
 
 /** Theatre recordings and pre-release copies: almost never wanted. */
 export const TRASH_SOURCES: readonly Source[] = ["cam", "telesync", "screener"];

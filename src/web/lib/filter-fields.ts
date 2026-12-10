@@ -43,6 +43,7 @@ export const FILTER_FIELDS = {
   preferAudio: "preferAudio",
   preferChannels: "preferChannels",
   maxPerLanguage: "maxPerLanguage",
+  maxPerSource: "maxPerSource",
   hideUnreleased: "hideUnreleased",
   showAdult: "showAdult",
   precacheNext: "precacheNext",

@@ -31,6 +31,18 @@ interface PreferListProps<T extends string> {
   labels: Record<T, string>;
   value: readonly T[] | undefined;
   onChange: (value: T[]) => void;
+  /** spell out the usual order while the list is empty (when it is simply `options`' order) */
+  showUsualOrder?: boolean;
+}
+
+/** what an empty list ranks by */
+function usualOrderText<T extends string>(
+  options: readonly T[],
+  labels: Record<T, string>,
+  spellOut: boolean,
+): string {
+  if (!spellOut) return "No preference: the usual order.";
+  return `No preference: the usual order, ${options.map((o) => labels[o]).join(", ")}.`;
 }
 
 function PreferList<T extends string>({
@@ -41,6 +53,7 @@ function PreferList<T extends string>({
   labels,
   value = [],
   onChange,
+  showUsualOrder = false,
 }: PreferListProps<T>) {
   const id = useId();
   const info = useMemo(() => titlesOnly(labels), [labels]);
@@ -55,7 +68,7 @@ function PreferList<T extends string>({
         value={value}
         onChange={onChange}
         addLabel="Add a preference"
-        emptyText="No preference: the usual order."
+        emptyText={usualOrderText(options, labels, showUsualOrder)}
         aria-labelledby={`${id}-legend`}
       />
       {value.length > 0 && !sort.includes(sortKey) && (
@@ -89,6 +102,7 @@ export const PreferencesSection = withFieldGroup({
                     labels={SOURCE_LABELS}
                     value={f.state.value}
                     onChange={f.handleChange}
+                    showUsualOrder
                   />
                 )}
               </group.Field>

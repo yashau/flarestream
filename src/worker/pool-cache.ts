@@ -109,6 +109,8 @@ export const FILTER_FIELD_USE: Record<keyof FilterProfile, "search" | "serve" | 
   preferChannels: "search",
   // capped while ranking the pool (engine applyFilters), not when serving
   maxPerLanguage: "search",
+  // like maxPerResolution: applied to the ranked pool when serving (stream-pool.ts withLimits)
+  maxPerSource: "serve",
   hideUnreleased: "search",
   showAdult: "search",
   // acts after a play (precache-next.ts), never on what a search returns

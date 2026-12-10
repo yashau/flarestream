@@ -1,7 +1,7 @@
 /**
  * Serving a ranked stream pool: the pipeline ranks (and KV-caches) up to REFILL_POOL_MAX
  * candidates with the addon's per-list limits switched off. Each request then drops the hashes
- * marked failed and only then applies maxResults / maxPerResolution, so a hidden torrent is
+ * marked failed and only then applies maxResults / maxPerResolution / maxPerSource, so a hidden torrent is
  * replaced by the next-best one instead of leaving a gap.
  *
  * The pool holds data (candidates: the source result, the parsed release, cache status, the
@@ -22,6 +22,9 @@ import type { SourceRun } from "./sources/run.ts";
  * the per-request lookup stays one statement; the profile's maxResults tops out at 100.
  */
 export const REFILL_POOL_MAX = 99;
+
+/** the addon's limits applied when serving (never part of the pool's cache key) */
+export type ServeLimits = Pick<FilterProfile, "maxResults" | "maxPerResolution" | "maxPerSource">;
 
 export interface StreamPool {
   meta: MediaMeta | null;
@@ -91,7 +94,7 @@ export async function withoutFailed<T extends StreamPool>(
 }
 
 /**
- * The addon's maxResults / maxPerResolution over a ranked pool (rank order is kept); only the
+ * The addon's maxResults / maxPerResolution / maxPerSource over a ranked pool (rank order is kept); only the
  * first entry of each group counts, its twins are dropped.
  *
  * `pinned`: the info hash of the pack the person last played for this show (pack-pin.ts).
@@ -102,7 +105,7 @@ export async function withoutFailed<T extends StreamPool>(
  */
 export function withLimits<T extends StreamPool>(
   pool: T,
-  limits: Pick<FilterProfile, "maxResults" | "maxPerResolution">,
+  limits: ServeLimits,
   pinned?: string | null,
 ): T {
   const kept = limitedIndexes(pool, limits);
@@ -122,11 +125,10 @@ export function withLimits<T extends StreamPool>(
   return pickOrdered(pool, order);
 }
 
-function limitedIndexes(
-  pool: StreamPool,
-  limits: Pick<FilterProfile, "maxResults" | "maxPerResolution">,
-): number[] {
+function limitedIndexes(pool: StreamPool, limits: ServeLimits): number[] {
   const perRes = new Map<string, number>();
+  const perSource = new Map<string, number>();
+  const maxSource = limits.maxPerSource ?? 0;
   const keep = new Set<number>();
   const groupsSeen = new Set<number>();
   for (let i = 0; i < pool.candidates.length && keep.size < limits.maxResults; i++) {
@@ -138,7 +140,11 @@ function limitedIndexes(
     const res = pool.candidates[i]?.parsed.resolution ?? "";
     const n = perRes.get(res) ?? 0;
     if (limits.maxPerResolution > 0 && n >= limits.maxPerResolution) continue;
+    const source = pool.candidates[i]?.parsed.source ?? "";
+    const m = perSource.get(source) ?? 0;
+    if (maxSource > 0 && m >= maxSource) continue;
     perRes.set(res, n + 1);
+    perSource.set(source, m + 1);
     keep.add(i);
   }
   return [...keep];

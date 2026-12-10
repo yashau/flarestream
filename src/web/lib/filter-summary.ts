@@ -93,6 +93,7 @@ export function summarizeFilters(f: FilterProfile): string[] {
   if (f.libraryCatalog === false) parts.push("No library catalog");
   parts.push(...summarizeBrowse(f.browse));
   parts.push(`Top ${f.maxResults}`);
+  if ((f.maxPerSource ?? 0) > 0) parts.push(`${f.maxPerSource} per source`);
   if ((f.maxPerLanguage ?? 0) > 0) parts.push(`${f.maxPerLanguage} per language`);
   return parts;
 }
