@@ -30,6 +30,10 @@ export interface MediaMeta {
   year: number | null;
   /** series only: episodes per season, when known (helps pack detection) */
   seasonEpisodeCounts?: Record<number, number>;
+  /** TVDB id, when known (additive; filled by the meta integration) */
+  tvdbId?: number | null;
+  /** series only: absolute number of the requested episode (anime-style numbering), when known */
+  absoluteEpisode?: number;
 }
 
 export interface MetaProvider {
@@ -120,6 +124,8 @@ export interface PlayTarget {
   fileId?: string | null;
   /** release title, used as filename hint */
   title?: string | null;
+  /** absolute episode number (anime-style numbering) of the requested episode, when known */
+  absoluteEpisode?: number | null;
 }
 
 export interface DebridProvider {
