@@ -32,7 +32,7 @@ export function AppSidebar() {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" render={<Link to="/addons" onClick={close} />}>
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-orange-500 text-white">
                 <ZapIcon className="size-4" aria-hidden />
               </div>
               <div className="grid flex-1 text-left leading-tight">
