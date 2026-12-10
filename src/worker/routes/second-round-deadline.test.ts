@@ -5,6 +5,7 @@
  * test is about the timing only.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { PreviewResult } from "@shared/api.ts";
 import type { Candidate, StremioStream } from "../core/types.ts";
 import { PARTIAL_CLIENT_MAX_AGE_S, STREAM_DEADLINE_MS } from "../deadline.ts";
 import { release, seedOwnAddon, slowHarness, timedGet } from "./deadline-fakes.ts";
@@ -41,7 +42,7 @@ async function setup(checkMs: number) {
     const body = (await out.res.json()) as { streams: StremioStream[]; cacheMaxAge: number };
     return { ...out, body };
   };
-  return { h, get };
+  return { h, addon, get };
 }
 
 beforeEach(() => {
@@ -66,8 +67,6 @@ describe("second cache-check round under the deadline", () => {
     const { h, get } = await setup(2_000);
     const first = await get();
     expect(first.ms).toBeLessThanOrEqual(STREAM_DEADLINE_MS);
-    // not even started: it could not have answered in time
-    expect(h.integ.availability).toHaveBeenCalledTimes(1);
     expect(titles(first.body.streams)).toEqual(FIRST.map((r) => r.title).sort());
     expect(first.body.cacheMaxAge).toBe(PARTIAL_CLIENT_MAX_AGE_S);
 
@@ -78,5 +77,22 @@ describe("second cache-check round under the deadline", () => {
     const next = await get();
     expect(next.body.streams).toHaveLength(5);
     expect(next.body.cacheMaxAge).not.toBe(PARTIAL_CLIENT_MAX_AGE_S);
+  });
+
+  it("is never sent by the early pass when it would not fit (preview timings)", async () => {
+    const { h, addon } = await setup(2_000);
+    const out = await timedGet(
+      h,
+      `/api/addons/${addon.id}/preview?type=series&id=tt0903747:1:2&timings=1&deadline=1`,
+      "http://localhost:8787",
+    );
+    const body = (await out.res.json()) as PreviewResult;
+    await out.background();
+    expect(body.partial).toBe(true);
+    const early = body.timings?.filter((t) => t.stage.startsWith("early/check:"));
+    expect(early?.map((t) => [t.stage, t.detail])).toEqual([
+      ["early/check:1", "3 hashes (3 new), 3 cached, 3 files, ~343 B"],
+      ["early/check:2", "skipped: 2 hashes, out of time"],
+    ]);
   });
 });
