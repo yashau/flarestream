@@ -22,6 +22,7 @@ export const SOURCE_KINDS = [
   "torrents-csv",
   "rutor",
   "comando",
+  "torrent-db",
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
@@ -128,6 +129,11 @@ export const SOURCE_CONFIG_SCHEMAS = {
     url: httpUrl
       .optional()
       .describe("Comando URL; the domain changes often (default https://comando1.com)"),
+    timeoutMs,
+  }),
+  /** a shared torrent hash database server, looked up by IMDb id (url required, no default) */
+  "torrent-db": z.object({
+    url: httpUrl.describe("Torrent database server URL, e.g. https://hashdb.example.com"),
     timeoutMs,
   }),
 } satisfies Record<SourceKind, z.ZodType>;
@@ -266,6 +272,14 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     label: "Comando (Brazilian Portuguese)",
     description:
       "Searches Comando for Brazilian Portuguese dubbed films and TV by title; no account. A public site that may block Cloudflare IP addresses; its domain changes often.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  "torrent-db": {
+    label: "Shared torrent database",
+    description:
+      "A public server that collects torrent hashes seen by other addon instances; looked up by IMDb id. Third-party service: may change or disappear.",
     secret: "none",
     secretLabel: "",
     creatable: true,

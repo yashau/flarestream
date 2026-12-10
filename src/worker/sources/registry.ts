@@ -27,6 +27,7 @@ import { createRutorSource } from "./rutor.ts";
 import { createSeadexSource } from "./seadex.ts";
 import { createStremioAddonSource } from "./stremio-addon.ts";
 import { createTorboxSearchSource } from "./torbox-search.ts";
+import { createTorrentDbSource } from "./torrent-db.ts";
 import { createTorrentsCsvSource } from "./torrents-csv.ts";
 import { createTorznabSource } from "./torznab.ts";
 import { createYtsSource } from "./yts.ts";
@@ -62,6 +63,7 @@ export const SOURCE_FACTORIES: Record<SourceKind, AnyFactory> = {
   seadex: defineSource("seadex", createSeadexSource),
   "stremio-addon": defineSource("stremio-addon", createStremioAddonSource),
   "torbox-search": defineSource("torbox-search", createTorboxSearchSource),
+  "torrent-db": defineSource("torrent-db", createTorrentDbSource),
   "torrents-csv": defineSource("torrents-csv", createTorrentsCsvSource),
   torznab: defineSource("torznab", createTorznabSource),
   yts: defineSource("yts", createYtsSource),

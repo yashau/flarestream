@@ -164,7 +164,10 @@ only see a hint.
 - **Comando**: Brazilian Portuguese dubbed films and TV through its WordPress API; only
   magnets named for the requested title and year (or season) are kept. Its domain changes
   often: point the source's URL at the current one.
-- Knaben, Torrents-CSV, Rutor and Comando are not retried: when one answers HTTP 429 or 403,
+- **Shared torrent database**: a public server (its URL is required) that collects torrent
+  hashes seen by other addon instances, looked up by IMDb id; a show's whole list is fetched
+  once and cached for 15 minutes. A third-party service that may change or disappear.
+- Knaben, Torrents-CSV, Rutor, Comando and the shared torrent database are not retried: when one answers HTTP 429 or 403,
   it is paused for its Retry-After (one to fifteen minutes) and reported as failing until then.
 - **DMM hash lists**: see below.
 
