@@ -7,6 +7,9 @@
  * [{title, info_hash (hex, may be null), magnet_uri, total_size (bytes), seeders, status
  * ("complete", "processing", "skipped", "unknown"), anidb_aid, anidb_eid, nyaa_id, ...}].
  * No match: an empty array.
+ * The original animetosho.org stopped adding torrents in May 2026 and shut its own feed
+ * server down in October 2026; the default feed host belongs to animetosho.net, which carries
+ * the index on (same JSON feed, still updated). Point `url` elsewhere if that changes.
  *
  * The AniDB id comes from the request (kitsu ids) or from the anime id dataset by TVDB id and
  * season, read-only (never downloads it). Without one, or when the id finds nothing for the
