@@ -2,12 +2,13 @@
  * Several sources through the stream route / preview: learned hashes, configured sources,
  * per-addon selection, merged origins and per-source counts.
  */
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { PreviewResult } from "@shared/api.ts";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import type { StremioStream } from "../core/types.ts";
 import { encryptSecret } from "../lib/crypto.ts";
 import { engine } from "../engine/index.ts";
+import { RANK_HINT_PROVIDERS, type RankHintProvider } from "../sources/hints.ts";
 import {
   HASH_A,
   HASH_B,
@@ -88,6 +89,40 @@ describe("multi-source search", () => {
     });
     await disabled.call(PATH(a2.token), {}, O);
     expect(disabled.integ.search).not.toHaveBeenCalled();
+  });
+
+  it("ranks preferred release groups first when an enabled source gives that hint", async () => {
+    const h = harness({ deps: { engine } });
+    await seedJackett(h);
+    const two = [
+      sourceResult("Breaking.Bad.S01E02.2160p.WEB-DL.x264-BIG", HASH_A),
+      sourceResult("Breaking.Bad.S01E02.720p.WEB-DL.x264-Fav", HASH_B),
+    ];
+    h.integ.search.mockResolvedValue(two);
+    const provider = vi.fn<RankHintProvider>(async () => ({
+      preferGroups: { best: ["fav"], alternatives: [] },
+    }));
+    RANK_HINT_PROVIDERS.torznab = provider;
+    try {
+      const addon = await seedAddon(h.repo);
+      const res = (await (await h.call(PATH(addon.token), {}, O)).json()) as {
+        streams: StremioStream[];
+      };
+      expect(res.streams.map((s) => s.url.split("/play/")[1]?.slice(0, 40))).toEqual([
+        HASH_B,
+        HASH_A,
+      ]);
+      expect(provider).toHaveBeenCalledOnce();
+    } finally {
+      delete RANK_HINT_PROVIDERS.torznab;
+    }
+    const plain = harness({ deps: { engine } });
+    plain.integ.search.mockResolvedValue(two);
+    const a2 = await seedAddon(plain.repo);
+    const res = (await (await plain.call(PATH(a2.token), {}, O)).json()) as {
+      streams: StremioStream[];
+    };
+    expect(res.streams[0]?.url).toContain(HASH_A);
   });
 
   it("shows per-source counts in the admin preview", async () => {

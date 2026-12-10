@@ -46,6 +46,38 @@ describe("play route", () => {
     ]);
   });
 
+  it("counts a successful play on the learned hash (once per coalesced burst)", async () => {
+    const h = harness();
+    const addon = await seedAddon(h.repo);
+    await h.repo.learnHashes(
+      [
+        {
+          infoHash: HASH_A,
+          title: "Breaking.Bad.S01E02.2160p.WEB-DL",
+          sizeBytes: null,
+          seeders: null,
+          resolution: "2160p",
+          source: "webdl",
+          codec: "unknown",
+          group: null,
+          origins: [],
+          matches: [],
+        },
+      ],
+      "2026-01-01T00:00:00.000Z",
+      "2025-12-31T00:00:00.000Z",
+    );
+    await h.call(playPath(addon.token), { headers: IP }, O);
+    await h.call(playPath(addon.token), { method: "HEAD", headers: IP }, O);
+    expect(h.repo.learned.hashes.get(HASH_A)).toMatchObject({
+      plays: 1,
+      lastSeenAt: new Date(T0).toISOString(),
+    });
+    h.integ.resolve.mockResolvedValueOnce({ status: "error", message: "dead", code: "failed" });
+    await h.call(playPath(addon.token).replace("e=2", "e=3"), { headers: IP }, O);
+    expect(h.repo.learned.hashes.get(HASH_A)?.plays).toBe(1);
+  });
+
   it("ignores malformed optional params", async () => {
     const h = harness();
     const addon = await seedAddon(h.repo);

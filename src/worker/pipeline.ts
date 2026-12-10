@@ -307,7 +307,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     maxResults: PREFILTER_MAX_RESULTS,
     maxPerResolution: 0,
   };
-  const pre = engine.applyFilters(matching, preProfile, req, meta);
+  const pre = engine.applyFilters(matching, preProfile, req, meta, stage.hints);
 
   // 5. info hashes
   let resolved: SourceResult[];
@@ -373,7 +373,13 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     maxPerResolution: 0,
   };
   // second dedupe pass: the same release under different hashes (title + exact size)
-  const final = engine.applyFilters(collapseSameRelease(candidates), poolProfile, req, meta);
+  const final = engine.applyFilters(
+    collapseSameRelease(candidates),
+    poolProfile,
+    req,
+    meta,
+    stage.hints,
+  );
   const streams: StremioStream[] = [];
   const previewRows: PreviewStream[] = [];
   const hashes: string[] = [];

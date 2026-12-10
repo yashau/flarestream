@@ -46,6 +46,8 @@ PROWLARR_API_KEY=
 # Only when Prowlarr sits behind Cloudflare Access (see below); empty otherwise.
 PROWLARR_ACCESS_CLIENT_ID=
 PROWLARR_ACCESS_CLIENT_SECRET=
+# Optional token for source imports that read GitHub; empty otherwise.
+GITHUB_TOKEN=
 ```
 
 Then create the local database and start the dev server:
@@ -92,7 +94,9 @@ Open the URL `cf dev` prints. Local state (D1, KV) lives in `.cloudflare/state`.
    This looks up the database by name. Add `-- --id <uuid>` to skip the lookup.
 
 A daily cron (03:17 UTC) deletes usage events older than 180 days (`EVENT_RETENTION_DAYS` in
-`src/worker/scheduled.ts`).
+`src/worker/scheduled.ts`) and learned hashes not seen for 180 days. A second cron, every 15
+minutes, runs background imports for source kinds that need one, and only while such a source
+is enabled. With no such source it only reads the source list.
 
 ## Cloudflare Access
 

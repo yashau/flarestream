@@ -22,8 +22,12 @@ export default defineConfig(({ mode }) => ({
       runWorkerFirst: ["/api/*", "/u/*"],
     },
     observability: { enabled: true },
-    // Daily at 03:17 UTC: delete usage events older than EVENT_RETENTION_DAYS (src/worker/scheduled.ts).
-    triggers: [triggers.scheduled({ schedule: "17 3 * * *" })],
+    // src/worker/scheduled.ts: daily at 03:17 UTC retention (events, failed hashes, learned
+    // hashes); every 15 min the imports of source kinds that have an enabled source (none by default).
+    triggers: [
+      triggers.scheduled({ schedule: "17 3 * * *" }),
+      triggers.scheduled({ schedule: "*/15 * * * *" }),
+    ],
     env: {
       DB: bindings.d1(
         mode === "development" ? { name: D1_NAME, id: LOCAL_D1_ID } : { name: D1_NAME },
@@ -45,6 +49,8 @@ export default defineConfig(({ mode }) => ({
       // Access service token if Prowlarr sits behind a Cloudflare Tunnel + Access; empty strings otherwise.
       PROWLARR_ACCESS_CLIENT_ID: bindings.secret(),
       PROWLARR_ACCESS_CLIENT_SECRET: bindings.secret(),
+      // Optional GitHub token for source imports that read GitHub; set an empty string when unused.
+      GITHUB_TOKEN: bindings.secret(),
     },
   },
 }));

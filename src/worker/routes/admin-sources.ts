@@ -17,9 +17,9 @@ import type { SourceRecord } from "../db/source-store.ts";
 import { EncryptionKeyError, encryptSecret, newId } from "../lib/crypto.ts";
 import { errorMessage, redact, type HonoEnv } from "../lib/env.ts";
 import { MAX_OUTBOUND_CONNECTIONS } from "../lib/http.ts";
-import { createLearnedLookup } from "../sources/learned.ts";
+import { buildSourceContext } from "../sources/context.ts";
 import { loadSources, sourceDto, sourceDtos } from "../sources/load.ts";
-import { createConnectionPool, pooledCache } from "../sources/pool.ts";
+import { createConnectionPool } from "../sources/pool.ts";
 import { addonBase } from "../sources/stremio-addon.ts";
 import { apiError, isoNow, parseBody, type C, type ServerCtx } from "./context.ts";
 
@@ -189,13 +189,9 @@ export function sourceRoutes(sc: ServerCtx) {
     const started = sc.now();
     const secrets = [source.spec.secret ?? ""].filter(Boolean);
     try {
-      const provider = source.create({
-        fetch: pool.fetch,
-        cache: pooledCache(c.env.CACHE, pool),
-        debrid: null,
-        learned: createLearnedLookup(repo),
-        now: () => sc.now(),
-      });
+      const provider = source.create(
+        buildSourceContext({ env: c.env, pool, repo, debrid: null, now: () => sc.now() }),
+      );
       const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(source.timeoutMs)]);
       const results = await provider.search(SOURCE_TEST_META, SOURCE_TEST_REQ, signal);
       const res: SourceTestResult = {
