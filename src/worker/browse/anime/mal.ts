@@ -11,7 +11,8 @@ import { idNum, plainText, yearOf, type AnimeItem, type AnimeKind } from "./item
 import { animeJson, staleCached } from "./store.ts";
 
 export const MAL_API = "https://api.myanimelist.net/v2";
-const MAL_FIELDS = "alternative_titles,start_date,synopsis,genres,media_type,main_picture";
+const MAL_FIELDS =
+  "alternative_titles,start_date,start_season,synopsis,genres,media_type,main_picture";
 const DETAIL_FIELDS = "alternative_titles,num_episodes,status,rating,genres,media_type";
 type MalCtx = Pick<BrowseCtx, "fetch" | "signal" | "now" | "kv">;
 type AnimeGenre = (typeof ANIME_GENRES)[number];
@@ -40,7 +41,8 @@ export const MAL_GENRE_NAMES: Record<AnimeGenre, string> = {
 
 export type MalList =
   | { kind: "airing" }
-  | { kind: "season"; season: string; year: number }
+  /** premieres: only titles that started this season (MyAnimeList also lists carry-overs) */
+  | { kind: "season"; season: string; year: number; premieres?: boolean }
   | { kind: "top" }
   | { kind: "upcoming" }
   | { kind: "search"; text: string };
@@ -72,6 +74,7 @@ interface MalNode {
   main_picture?: { medium?: string; large?: string } | null;
   synopsis?: string | null;
   start_date?: string | null;
+  start_season?: { year?: number; season?: string } | null;
   media_type?: string | null;
   genres?: { name?: string }[] | null;
 }
@@ -131,7 +134,14 @@ export async function malList(
   url.searchParams.set("fields", MAL_FIELDS);
   if (includeAdult) url.searchParams.set("nsfw", "true");
   const body = await malGet<{ data?: { node?: MalNode }[] }>(ctx, clientId, url);
-  return (body?.data ?? []).map((d) => fromMal(d.node ?? {}));
+  let nodes = (body?.data ?? []).map((d) => d.node ?? {});
+  if (list.kind === "season" && list.premieres) {
+    const season = list.season.toLowerCase();
+    nodes = nodes.filter(
+      (n) => n.start_season?.year === list.year && n.start_season.season === season,
+    );
+  }
+  return nodes.map(fromMal);
 }
 
 /** What a meta takes from MyAnimeList's entry. */

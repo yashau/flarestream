@@ -101,6 +101,7 @@ export const malNode = (malId: number, over: Record<string, unknown> = {}) => ({
     alternative_titles: { en: `Anime ${malId}`, ja: "", synonyms: [] },
     media_type: "tv",
     start_date: "2026-10-01",
+    start_season: { year: 2026, season: "fall" },
     genres: [{ id: 1, name: "Action" }],
     main_picture: { large: `https://img.example/${malId}.jpg` },
     synopsis: "A story.",

@@ -56,6 +56,32 @@ describe("anime catalogs", () => {
     noRetiredHosts(f);
   });
 
+  it("keeps This Season to premieres; Trending also lists carry-overs and long runners", async () => {
+    const rows = [
+      malNode(21, {
+        alternative_titles: { en: "One Piece" },
+        start_date: "1999-10-20",
+        start_season: { year: 1999, season: "fall" },
+      }),
+      malNode(1002, { alternative_titles: { en: "New This Fall" } }),
+      malNode(1003, {
+        alternative_titles: { en: "Second Cour" },
+        start_season: { year: 2026, season: "summer" },
+      }),
+    ];
+    const f = fakeCtx(route(rows), { keys: MAL_KEY });
+    const names = async (id: string) =>
+      (await animeCatalogs.list(query(id), f.ctx)).metas.map((m) => m.name);
+    expect(await names("fs.anime.trending")).toEqual(["One Piece", "New This Fall", "Second Cour"]);
+    expect(await names("fs.anime.season")).toEqual(["New This Fall"]);
+    // both read MyAnimeList's season list by members; only the filter differs
+    expect(malCalls(f).map((c) => c.url.searchParams.get("sort"))).toEqual([
+      "anime_num_list_users",
+      "anime_num_list_users",
+    ]);
+    expect(malCalls(f)[1]?.url.searchParams.get("fields")).toContain("start_season");
+  });
+
   it("starts finished pages fresh on every deploy (never older code's pages)", async () => {
     let rows = [malNode(1001, { alternative_titles: { en: "Old Code's Pick" } })];
     const f = fakeCtx((u) => route(rows)(u, null), { keys: MAL_KEY });

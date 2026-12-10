@@ -9,7 +9,6 @@ const src = (over: Partial<VideoSource>): VideoSource => ({
   kitsu: [],
   streaming: [],
   startDate: "2026-10-01",
-  endDate: null,
   next: null,
   special: false,
   absoluteOffset: null,
@@ -52,7 +51,7 @@ describe("anime episode list", () => {
         title: "Episode 3",
         season: 1,
         episode: 3,
-        released: "2026-10-15T00:00:00.000Z",
+        // no known date: none invented (it used to be the start plus two weeks)
       },
     ]);
   });
@@ -67,8 +66,23 @@ describe("anime episode list", () => {
     );
     expect(v).toHaveLength(21);
     expect(v[20]).toMatchObject({ id: "kitsu:7:21", available: false });
-    expect(v.slice(0, 20).every((e) => Date.parse(e.released ?? "") <= NOW)).toBe(true);
+    expect(v.slice(0, 20).every((e) => !e.released || Date.parse(e.released) <= NOW)).toBe(true);
     expect(v[19]).not.toHaveProperty("available");
+  });
+
+  it("leaves dates it doesn't know empty instead of inventing weekly ones", () => {
+    const v = buildVideos(
+      src({ count: 1155, kitsu: [{ number: 2, airdate: "1999-10-27" }], startDate: "1999-10-20" }),
+    );
+    expect(v[0]?.released).toBe("1999-10-20T00:00:00.000Z");
+    expect(v[1]?.released).toBe("1999-10-27T00:00:00.000Z");
+    expect(v[1154]).toEqual({
+      id: "kitsu:7:1155",
+      title: "Episode 1155",
+      season: 1,
+      episode: 1155,
+    });
+    expect(v.slice(2).some((e) => e.released !== undefined)).toBe(false);
   });
 
   it("puts specials in season 0 and shows absolute numbers of split entries", () => {
@@ -102,6 +116,6 @@ describe("anime episode list", () => {
     );
     expect(v.map((e) => e.episode)).toEqual([1, 2, 4, 5]);
     expect(v.at(-1)).toMatchObject({ available: false, released: "2026-12-13T00:15:00.000Z" });
-    expect(v.slice(0, -1).every((e) => Date.parse(e.released ?? "") <= NOW)).toBe(true);
+    expect(v.slice(0, -1).every((e) => !e.released || Date.parse(e.released) <= NOW)).toBe(true);
   });
 });
