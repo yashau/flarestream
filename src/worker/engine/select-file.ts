@@ -90,28 +90,40 @@ export function selectFile(files: DebridFile[], target: PlayTarget): DebridFile 
   if (infos.length === 0) return null;
   const hinted = target.fileId ? infos.find((f) => f.file.id === target.fileId) : undefined;
 
-  if (target.type === "movie" || target.season === null || target.episode === null) {
+  const airDate = target.airDate ?? null;
+  const wantsEpisode = target.season !== null && target.episode !== null;
+  if (target.type === "movie" || (!wantsEpisode && airDate === null)) {
     return hinted?.file ?? largest(infos);
   }
 
   const torrent = target.title ? parseRelease(target.title) : null;
   const covs = new Map(infos.map((f) => [f, coverage(f, torrent)] as const));
   const matching = infos.filter((f) => coversTarget(covs.get(f) ?? null, target));
-  if (hinted && matching.includes(hinted)) return hinted.file;
-  if (matching.length > 0) return largest(matching);
+  // a file holding just this episode beats a multi-episode file (S01E01E02) that also has it
+  const singles = matching.filter((f) => covs.get(f)?.episodes.length === 1);
+  const preferred = singles.length > 0 ? singles : matching;
+  if (hinted && preferred.includes(hinted)) return hinted.file;
+  if (preferred.length > 0) return largest(preferred);
+
+  // daily shows: files named by air date ("Show.2024.01.15.mkv")
+  if (airDate !== null) {
+    const dated = infos.filter((f) => f.parsed.airDate === airDate);
+    if (dated.length > 0) return largest(dated);
+  }
 
   // single-episode torrent whose video file names carry no episode info at all
   const isThatEpisode =
     torrent !== null &&
-    torrent.seasons.length === 1 &&
-    torrent.seasons[0] === target.season &&
-    torrent.episodes.length === 1 &&
-    torrent.episodes[0] === target.episode;
+    ((torrent.seasons.length === 1 &&
+      torrent.seasons[0] === target.season &&
+      torrent.episodes.length === 1 &&
+      torrent.episodes[0] === target.episode) ||
+      (airDate !== null && torrent.airDate === airDate));
   if (!isThatEpisode) return null;
   const silent = infos.filter((f) => covs.get(f) === null && !isSeriesFile(f.parsed));
   return silent.length === infos.length ? largest(silent) : null;
 }
 
 function isSeriesFile(p: ParsedRelease): boolean {
-  return p.seasons.length > 0 || p.episodes.length > 0;
+  return p.seasons.length > 0 || p.episodes.length > 0 || (p.airDate ?? null) !== null;
 }

@@ -104,6 +104,19 @@ describe("applyFilters: season packs", () => {
       "Breaking.Bad.S01E02.1080p.WEB.x264",
     ]);
   });
+  it("drops packs without the requested season and keeps season-less complete packs", () => {
+    const packs = [
+      candidate("Breaking.Bad.S02-S05.1080p.WEB.x264"),
+      candidate("Breaking.Bad.Complete.Series.S02-S05.1080p.WEB.x264"),
+      candidate("Breaking.Bad.COMPLETE.1080p.WEB.x264"),
+      candidate("Breaking.Bad.The.Complete.Series.720p.WEB.x264"),
+    ];
+    const p = profile({ sort: ["resolution"] });
+    expect(titles(applyFilters(packs, p, req, showMeta))).toEqual([
+      "Breaking.Bad.COMPLETE.1080p.WEB.x264",
+      "Breaking.Bad.The.Complete.Series.720p.WEB.x264",
+    ]);
+  });
 });
 
 describe("applyFilters: size bounds", () => {

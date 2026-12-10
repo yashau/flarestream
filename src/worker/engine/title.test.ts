@@ -322,10 +322,32 @@ const falsePositives: Case[] = [
     { title: "Shogun", year: 2024, source: "webdl" },
   ],
   ["Show 2x5 HDTV", { seasons: [], episodes: [] }],
+  ["Movie.2019.10bit.1080p.x265", { airDate: null, year: 2019 }],
+];
+
+const daily: Case[] = [
+  [
+    "The.Daily.Show.2024.01.15.Guest.Name.1080p.WEB.h264-EDITH",
+    {
+      title: "The Daily Show",
+      airDate: "2024-01-15",
+      year: null,
+      seasons: [],
+      episodes: [],
+      isPack: false,
+    },
+  ],
+  ["Jeopardy 2023-11-02 720p HDTV", { title: "Jeopardy", airDate: "2023-11-02" }],
+  ["Late.Show.15.03.2022.720p.WEB", { title: "Late Show", airDate: "2022-03-15" }],
+  ["Show.2024.02.30.720p.HDTV", { airDate: null }],
+  [
+    "The.Tonight.Show.Starring.Jimmy.Fallon.2024.01.15.Guest.720p.WEB",
+    { airDate: "2024-01-15", resolution: "720p", channels: null },
+  ],
 ];
 
 describe("parseRelease corpus", () => {
-  const all = [...movies, ...episodes, ...packs, ...anime, ...falsePositives];
+  const all = [...movies, ...episodes, ...packs, ...anime, ...falsePositives, ...daily];
   it("has a large enough corpus", () => {
     expect(all.length).toBeGreaterThanOrEqual(80);
   });
