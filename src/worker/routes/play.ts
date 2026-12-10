@@ -12,8 +12,15 @@
  *     2. the Cache API holds the result for the datacenter (covers other isolates).
  *   KV is not used: it is eventually consistent (a marker written now may be invisible
  *   for up to a minute), its minimum TTL is 60 s, and every write spends the daily quota.
+ * - Uncached results (TorBox account + filters with cachedOnly off, debrid/uncached.ts):
+ *   the click queues a real download (the debrid layer checks free slots and the account's
+ *   hourly budget) and plays the "downloading" video; later clicks play the file once it
+ *   is ready. Each person may start UNCACHED_ADDS_PER_PERSON_PER_HOUR downloads per hour,
+ *   counted from their 'queued' events in D1; over that only cached results play and an
+ *   uncached one gets the "busy" video.
  */
 import type { PlayTarget, ResolveErrorCode, ResolveResult } from "../core/types.ts";
+import { queuesUncached, UNCACHED_ADDS_PER_PERSON_PER_HOUR } from "../debrid/uncached.ts";
 import type { AddonRecord, FailedHashRecord, Repo } from "../db/repo.ts";
 import { edgeJson } from "../lib/edge-cache.ts";
 import { errorMessage, redact } from "../lib/env.ts";
@@ -23,11 +30,6 @@ import { PLAY_DEDUPE_S, recordEvent, recordEventOnce } from "./events.ts";
 
 /** repeated requests for the same play target within this window share one resolve */
 export const PLAY_COALESCE_S = 45;
-/**
- * Whether a click may start a real (uncached) download on the debrid service. The owner has
- * not decided this yet; until then playback is cached-only.
- */
-export const ALLOW_UNCACHED_PLAYBACK: boolean = false;
 
 /** Static status videos (scripts/make-status-videos.mjs). Bump the -vN suffix when changed. */
 export const STATUS_VIDEOS = {
@@ -130,7 +132,6 @@ export function playHandler(sc: ServerCtx, load: LoadAddon) {
       absoluteEpisode: intParam(c.req.query("a")),
       airDate: airDate && AIR_DATE_RE.test(airDate) ? airDate : null,
       clientIp,
-      ...(ALLOW_UNCACHED_PLAYBACK ? { allowUncached: true } : {}),
     };
     const fields = {
       mediaType: target.type,
@@ -163,6 +164,14 @@ export function playHandler(sc: ServerCtx, load: LoadAddon) {
           `play:${addon.id}:${target.infoHash}:${season ?? ""}:${episode ?? ""}`,
           PLAY_DEDUPE_S,
         );
+      } else if (result.status === "downloading" && result.queued) {
+        // not deduped: these rows are the per-person hourly count
+        recordEvent(c, sc, repo, addon, {
+          ...fields,
+          kind: "queued",
+          title: name ? sc.deps.engine.parseRelease(name).title || null : null,
+          detail: name,
+        });
       } else if (result.status === "error") {
         recordEvent(c, sc, repo, addon, { ...fields, kind: "error", detail: result.message });
         const mark = failedHashMark(target.infoHash, result.code, sc.now());
@@ -197,6 +206,16 @@ export function playHandler(sc: ServerCtx, load: LoadAddon) {
   };
 }
 
+/** Whether this addon may start another uncached download this hour (D1 unreadable → no). */
+async function underPersonCap(sc: ServerCtx, repo: Repo, addon: AddonRecord): Promise<boolean> {
+  const since = new Date(sc.now() - 3600_000).toISOString();
+  try {
+    return (await repo.countEvents(addon.id, "queued", since)) < UNCACHED_ADDS_PER_PERSON_PER_HOUR;
+  } catch {
+    return false;
+  }
+}
+
 /** Never throws; error messages are redacted. */
 async function resolveTarget(
   c: C,
@@ -209,11 +228,25 @@ async function resolveTarget(
   if (!opened.ok) return { status: "error", message: opened.message };
   const { account } = opened;
   try {
+    // Uncached TorBox results queue a real download, up to the per-person hourly cap.
+    let play = target;
+    let capped = false;
+    if (queuesUncached(account.provider, addon.filters)) {
+      if (await underPersonCap(sc, repo, addon)) play = { ...target, allowUncached: true };
+      else capped = true;
+    }
     const debrid = sc.deps.integrations.createDebridProvider(account.provider, account.apiKey, {
       selectFile: (files, t) => sc.deps.engine.selectFile(files, t),
       cache: c.env.CACHE,
     });
-    const result = await debrid.resolve(target);
+    const result = await debrid.resolve(play);
+    if (capped && result.status === "error" && result.code === "not_cached") {
+      return {
+        status: "error",
+        code: "uncached_limit",
+        message: `play failed: this addon reached its limit of ${UNCACHED_ADDS_PER_PERSON_PER_HOUR} new downloads per hour`,
+      };
+    }
     if (result.status !== "error") return result;
     return {
       ...result,

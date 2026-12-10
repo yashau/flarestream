@@ -26,6 +26,7 @@ import type {
   StremioStream,
 } from "./core/types.ts";
 import type { AddonRecord } from "./db/repo.ts";
+import { cachedFirst, queuesUncached } from "./debrid/uncached.ts";
 import type { AppDeps } from "./deps.ts";
 import { sha256Hex } from "./lib/crypto.ts";
 import { errorMessage, metaConfig, prowlarrConfig, redact, type AppEnv } from "./lib/env.ts";
@@ -340,8 +341,11 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     warn("debrid availability check failed", err);
   }
 
-  // 7. final filter + format
-  const final = engine.applyFilters(candidates, addon.filters, req, meta);
+  // 7. final filter + format (uncached TorBox results, when allowed, rank after cached ones)
+  const profile = queuesUncached(account.provider, addon.filters)
+    ? cachedFirst(addon.filters)
+    : addon.filters;
+  const final = engine.applyFilters(candidates, profile, req, meta);
   const streams: StremioStream[] = [];
   const previewRows: PreviewStream[] = [];
   const hashes: string[] = [];

@@ -2,7 +2,7 @@
  * In-memory Repo for tests (same semantics as D1Repo, incl. the FK on debrid accounts,
  * the unique addon token and the per-account addon capacity).
  */
-import type { AddonSummaryStats, DailyStat, PlayEvent } from "@shared/api.ts";
+import type { AddonSummaryStats, DailyStat, EventKind, PlayEvent } from "@shared/api.ts";
 import type {
   AccountRecord,
   AddonRecord,
@@ -135,6 +135,10 @@ export class MemoryRepo implements Repo {
       out.set(e.addonId, s);
     }
     return out;
+  }
+  async countEvents(addonId: string, kind: EventKind, since: string) {
+    return this.events.filter((e) => e.addonId === addonId && e.kind === kind && e.at >= since)
+      .length;
   }
   async dailyStats(addonId: string, since: string) {
     const days = new Map<string, DailyStat>();

@@ -119,7 +119,12 @@ export type ResolveResult =
   | { status: "ok"; url: string; filename: string | null }
   /** queued on the debrid service but not downloaded yet */
   /** progress is a percentage 0-100 when known */
-  | { status: "downloading"; progress: number | null }
+  | {
+      status: "downloading";
+      progress: number | null;
+      /** true when this very resolve started the download (an uncached add) */
+      queued?: boolean;
+    }
   | {
       status: "error";
       message: string;

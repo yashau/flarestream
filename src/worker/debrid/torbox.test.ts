@@ -383,13 +383,41 @@ describe("TorBox resolve: adding", () => {
     const res = await createTorboxProvider(KEY, { selectFile, cache: kv }).resolve(
       target({ allowUncached: true }),
     );
-    expect(res).toEqual({ status: "downloading", progress: 25 });
+    // queued: this resolve started the download (the play route counts it per person)
+    expect(res).toEqual({ status: "downloading", progress: 25, queued: true });
     const [first, second] = creates(calls);
     expect(form(first).get("add_only_if_cached")).toBe("true");
     expect(form(second).has("add_only_if_cached")).toBe(false);
     expect(form(second).has("as_queued")).toBe(false);
     const budgetKey = [...kv.store.keys()].find((k) => k.startsWith("budget:v1:uncached:"));
     expect(JSON.parse(kv.store.get(budgetKey ?? "") ?? "[]")).toHaveLength(1);
+  });
+
+  it("marks an uncached add as queued even without a torrent id; existing downloads are not", async () => {
+    mockFetch(
+      route({
+        [MYLIST]: () => ok([]),
+        [QUEUED]: () => ok([]),
+        [ME]: () => ok({ plan: 2 }),
+        [CREATE]: (req) =>
+          form(req).get("add_only_if_cached") === "true"
+            ? tbError("DOWNLOAD_NOT_CACHED", 404)
+            : ok({ torrent_id: 0, queued_id: 9 }),
+      }),
+    );
+    expect(
+      await createTorboxProvider(KEY, { selectFile }).resolve(target({ allowUncached: true })),
+    ).toEqual({ status: "downloading", progress: null, queued: true });
+
+    mockFetch(
+      route({
+        [MYLIST]: () => ok([torrent({ download_finished: false, progress: 0.5 })]),
+        [QUEUED]: () => ok([]),
+      }),
+    );
+    expect(
+      await createTorboxProvider(KEY, { selectFile }).resolve(target({ allowUncached: true })),
+    ).toEqual({ status: "downloading", progress: 50 });
   });
 
   it("refuses an uncached add when every plan slot is busy, or TorBox says ACTIVE_LIMIT", async () => {

@@ -347,3 +347,46 @@ describe("D1Repo failed hashes", () => {
     expect(all).toEqual(new Set([h(2)]));
   });
 });
+
+describe("D1Repo queued events", () => {
+  const EPOCH = "2000-01-01T00:00:00.000Z";
+
+  it("stores 'queued' events and counts them per addon, kind and time", async () => {
+    await repo.insertAddon(addon());
+    await repo.insertAddon(addon({ id: "ad2", token: "tok2" }));
+    const ev = (addonId: string, kind: "queued" | "play", at: string) =>
+      repo.insertEvent({ addonId, kind, at });
+    await ev("ad1", "queued", "2026-12-10T09:00:00.000Z");
+    await ev("ad1", "queued", "2026-12-10T10:30:00.000Z");
+    await ev("ad1", "queued", "2026-12-10T10:59:00.000Z");
+    await ev("ad1", "play", "2026-12-10T10:59:00.000Z");
+    await ev("ad2", "queued", "2026-12-10T10:59:00.000Z");
+    expect(await repo.countEvents("ad1", "queued", "2026-12-10T10:00:00.000Z")).toBe(2);
+    expect(await repo.countEvents("ad1", "play", "2026-12-10T10:00:00.000Z")).toBe(1);
+    expect(await repo.countEvents("ad3", "queued", EPOCH)).toBe(0);
+  });
+
+  it("migration 0005 keeps existing events and their constraints", async () => {
+    const db = freshDb("0005");
+    db.exec(`INSERT INTO debrid_accounts (id, name, provider, api_key_enc, key_hint, created_at)
+      VALUES ('acc', 'S', 'torbox', 'e', 'h', '${T0}')`);
+    db.exec(`INSERT INTO addons
+      (id, token, name, recipient, debrid_account_id, filters, created_at, updated_at)
+      VALUES ('a', 'ta', 'F', 'R', 'acc', '{}', '${T0}', '${T0}')`);
+    db.exec(`INSERT INTO events (id, addon_id, kind, at, detail)
+      VALUES (41, 'a', 'play', '${T0}', 'x'), (42, 'a', 'error', '${T0}', 'y')`);
+    const insert = (addonId: string, kind: string) => () =>
+      db.exec(`INSERT INTO events (addon_id, kind, at) VALUES ('${addonId}', '${kind}', '${T0}')`);
+    expect(insert("a", "queued")).toThrow(/CHECK/);
+    for (const f of migrationFiles().filter((n) => n >= "0005")) {
+      db.exec(readFileSync(`${MIGRATIONS_DIR}/${f}`, "utf8"));
+    }
+    const migrated = new D1Repo(adapter(db));
+    await migrated.insertEvent({ addonId: "a", kind: "queued", at: T0 });
+    expect(await migrated.countEvents("a", "play", EPOCH)).toBe(1);
+    expect(await migrated.countEvents("a", "queued", EPOCH)).toBe(1);
+    expect(await migrated.recentErrors("a", 5)).toEqual([{ at: T0, detail: "y" }]);
+    expect(insert("a", "bogus")).toThrow(/CHECK/);
+    expect(insert("nope", "play")).toThrow(/FOREIGN KEY/);
+  });
+});

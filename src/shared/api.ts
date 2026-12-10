@@ -9,7 +9,7 @@ import { filterProfileSchema, type FilterProfile } from "./filters.ts";
 export const DEBRID_PROVIDERS = ["torbox", "realdebrid"] as const;
 export type DebridProviderId = (typeof DEBRID_PROVIDERS)[number];
 
-export const EVENT_KINDS = ["manifest", "search", "play", "error"] as const;
+export const EVENT_KINDS = ["manifest", "search", "play", "error", "queued"] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
 export interface ApiError {
@@ -208,6 +208,8 @@ export interface AddonStats {
   addonId: string;
   days: number;
   totals: AddonSummaryStats;
+  /** uncached downloads this addon queued on TorBox within the window */
+  queued: number;
   daily: DailyStat[];
   recentPlays: PlayEvent[];
   recentErrors: { at: string; detail: string }[];
