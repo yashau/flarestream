@@ -1,12 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { ResolveErrorCode, ResolveResult } from "../core/types.ts";
-import {
-  FAILED_HASH_TTL_DAYS,
-  failedHashMark,
-  PLAY_COALESCE_S,
-  STATUS_VIDEOS,
-  statusVideoFor,
-} from "./play.ts";
+import { FAILED_HASH_TTL_DAYS, failedHashMark, PLAY_COALESCE_S, STATUS_VIDEOS } from "./play.ts";
 import { API_KEY, HASH_A, harness, seedAddon, T0, TEST_ORIGIN } from "./test-fakes.ts";
 
 const O = TEST_ORIGIN;
@@ -135,10 +129,14 @@ describe("play route", () => {
 
   it("redirects to status videos instead of failing", async () => {
     const cases: [ResolveResult, string][] = [
-      [{ status: "downloading", progress: 42 }, STATUS_VIDEOS.downloading],
+      [{ status: "downloading", progress: 42 }, "/status/downloading-40-v1.mp4"],
+      [{ status: "downloading", progress: null }, STATUS_VIDEOS.downloading],
       [{ status: "error", message: "no", code: "not_cached" }, STATUS_VIDEOS.unavailable],
       [{ status: "error", message: "slow", code: "rate_limited" }, STATUS_VIDEOS.busy],
-      [{ status: "error", message: `bad key ${API_KEY}`, code: "auth" }, STATUS_VIDEOS.error],
+      [{ status: "error", message: `bad key ${API_KEY}`, code: "auth" }, STATUS_VIDEOS.invalidKey],
+      [{ status: "error", message: "plan", code: "subscription" }, STATUS_VIDEOS.subscription],
+      [{ status: "error", message: "slots", code: "no_slot" }, STATUS_VIDEOS.noSlot],
+      [{ status: "error", message: "down", code: "network" }, STATUS_VIDEOS.down],
     ];
     for (const [result, video] of cases) {
       const h = harness();
@@ -243,29 +241,5 @@ describe("play route", () => {
     expect((await h.call(`/u/${addon.token}/play/xyz/a.mkv`, {}, O)).status).toBe(404);
     expect((await h.call(playPath("y".repeat(43)), {}, O)).status).toBe(404);
     expect(h.integ.resolve).not.toHaveBeenCalled();
-  });
-});
-
-describe("statusVideoFor", () => {
-  it("maps every error code", () => {
-    const expected: Record<ResolveErrorCode, keyof typeof STATUS_VIDEOS> = {
-      not_cached: "unavailable",
-      no_file: "unavailable",
-      blocked: "unavailable",
-      uncached_limit: "busy",
-      account_limit: "busy",
-      rate_limited: "busy",
-      auth: "error",
-      failed: "error",
-      provider: "error",
-      network: "error",
-    };
-    for (const [code, video] of Object.entries(expected)) {
-      expect(
-        statusVideoFor({ status: "error", message: "x", code: code as ResolveErrorCode }),
-      ).toBe(video);
-    }
-    expect(statusVideoFor({ status: "error", message: "x" })).toBe("error");
-    expect(statusVideoFor({ status: "downloading", progress: null })).toBe("downloading");
   });
 });

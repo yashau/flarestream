@@ -266,12 +266,16 @@ export type ResolveResult =
  * - not_cached: caller asked for cached-only playback and the provider doesn't have it
  * - uncached_limit: our own hourly budget of uncached adds for this account is used up
  * - rate_limited: the provider's request rate limit was hit
- * - account_limit: provider-side account limits (active downloads, monthly/cooldown, traffic)
+ * - account_limit: other provider-side account limits (monthly/cooldown, traffic, too large)
+ * - no_slot: every active-download slot of the account is in use (an uncached add needs one)
+ * - person_limit: this addon (person) used up its own hourly allowance of new downloads
+ * - subscription: the account's plan has expired or doesn't include this (premium required)
  * - auth: API key rejected
  * - failed: the torrent itself failed (dead, virus, bad magnet, provider error state)
  * - blocked: the provider refuses this content (e.g. infringing file)
  * - no_file: no playable file matched the request
- * - provider / network: anything else on the provider side / no response
+ * - network: no answer, or the provider is unavailable (HTTP 502-504, Cloudflare 520-524)
+ * - provider: anything else on the provider side
  */
 export type ResolveErrorCode =
   | "not_cached"
@@ -283,7 +287,10 @@ export type ResolveErrorCode =
   | "blocked"
   | "no_file"
   | "provider"
-  | "network";
+  | "network"
+  | "no_slot"
+  | "person_limit"
+  | "subscription";
 
 export interface PlayTarget {
   infoHash: string;

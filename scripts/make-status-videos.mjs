@@ -20,12 +20,32 @@ const HEIGHT = 720;
 const SECONDS = 6;
 const FPS = 24;
 
-/** name -> [headline, detail] (uppercase; only glyphs in FONT) */
+/** Progress steps that get their own "downloading" video (src/worker/routes/status.ts). */
+const PROGRESS_STEPS = [10, 20, 30, 40, 50, 60, 70, 80, 90];
+
+/**
+ * name -> [headline, detail, progress?] (uppercase; only glyphs in FONT). The names must
+ * match STATUS_VIDEOS in src/worker/routes/status.ts.
+ */
 const VIDEOS = {
   downloading: ["DOWNLOADING", "TRY AGAIN IN A FEW MINUTES"],
   unavailable: ["NOT AVAILABLE", "ON YOUR DEBRID SERVICE"],
   busy: ["DEBRID SERVICE IS BUSY", "TRY AGAIN LATER"],
   error: ["SOMETHING WENT WRONG", "TRY ANOTHER STREAM"],
+  "invalid-key": ["DEBRID KEY REJECTED", "ASK THE ADDON OWNER TO UPDATE IT"],
+  subscription: ["DEBRID SUBSCRIPTION EXPIRED", "ASK THE ADDON OWNER TO RENEW IT"],
+  "no-slot": ["NO FREE DOWNLOAD SLOT", "PICK A CACHED STREAM OR WAIT"],
+  "hourly-limit": ["HOURLY DOWNLOAD LIMIT REACHED", "CACHED STREAMS STILL PLAY"],
+  down: ["DEBRID SERVICE IS DOWN", "TRY AGAIN IN A FEW MINUTES"],
+  disabled: ["THIS ADDON IS SWITCHED OFF", "ASK THE ADDON OWNER"],
+  "not-found": ["NO STREAMS FOUND", "TRY AGAIN LATER"],
+  filtered: ["ALL STREAMS FILTERED OUT", "YOUR FILTERS HID EVERY RESULT"],
+  ...Object.fromEntries(
+    PROGRESS_STEPS.map((p) => [
+      `downloading-${p}`,
+      [`DOWNLOADING ${p}%`, "TRY AGAIN IN A FEW MINUTES", p],
+    ]),
+  ),
 };
 
 const BG = [17, 17, 19];
@@ -61,6 +81,17 @@ const FONT = {
   X: ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"],
   Y: ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."],
   Z: ["#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"],
+  0: [".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."],
+  1: ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
+  2: [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
+  3: ["#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###."],
+  4: ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
+  5: ["#####", "#....", "####.", "....#", "....#", "#...#", ".###."],
+  6: ["..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###."],
+  7: ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
+  8: [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
+  9: [".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.."],
+  "%": ["##...", "##..#", "...#.", "..#..", ".#...", "#..##", "...##"],
   "-": [".....", ".....", ".....", "#####", ".....", ".....", "....."],
   ".": [".....", ".....", ".....", ".....", ".....", ".##..", ".##.."],
   " ": [".....", ".....", ".....", ".....", ".....", ".....", "....."],
@@ -97,7 +128,17 @@ function drawText(px, text, y, scale, color) {
 const fit = (text, max) =>
   Math.max(1, Math.min(max, Math.floor((WIDTH * 0.92) / (text.length * ADVANCE - 1))));
 
-function picture([headline, detail]) {
+const BAR_WIDTH = 640;
+const BAR_HEIGHT = 16;
+const BAR_TRACK = [52, 52, 58];
+
+function fillRect(px, x0, y0, w, h, color) {
+  for (let y = y0; y < y0 + h; y++) {
+    for (let x = x0; x < x0 + w; x++) px.set(color, (y * WIDTH + x) * 3);
+  }
+}
+
+function picture([headline, detail, progress]) {
   const px = canvas();
   const hs = fit(headline, 10);
   const ds = fit(detail, 6);
@@ -105,6 +146,13 @@ function picture([headline, detail]) {
   const top = Math.round((HEIGHT - block) / 2) - 20;
   drawText(px, headline, top, hs, HEADLINE);
   drawText(px, detail, top + 7 * hs + 5 * ds, ds, DETAIL);
+  if (progress !== undefined) {
+    // progress bar under the text, filled to `progress` percent
+    const x0 = Math.round((WIDTH - BAR_WIDTH) / 2);
+    const y0 = top + block + 5 * ds;
+    fillRect(px, x0, y0, BAR_WIDTH, BAR_HEIGHT, BAR_TRACK);
+    fillRect(px, x0, y0, Math.round((BAR_WIDTH * progress) / 100), BAR_HEIGHT, BRAND);
+  }
   drawText(px, "FLARESTREAM", HEIGHT - 7 * 3 - 40, 3, BRAND);
   return Buffer.concat([Buffer.from(`P6\n${WIDTH} ${HEIGHT}\n255\n`, "ascii"), px]);
 }

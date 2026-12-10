@@ -5,10 +5,12 @@
  * by title here and precisely (season / episode / year) by the engine afterwards.
  */
 import type { DebridProviderId } from "@shared/api.ts";
-import type { MediaMeta, SourceResult } from "../core/types.ts";
-import { RD_BASE } from "../debrid/realdebrid.ts";
+import type { MediaMeta, ResolveErrorCode, SourceResult } from "../core/types.ts";
+import { toDebridError } from "../debrid/common.ts";
+import { RD_BASE, readRealDebridError } from "../debrid/realdebrid.ts";
+import { readTorboxError } from "../debrid/torbox-api.ts";
 import { TORBOX_BASE } from "../debrid/torbox.ts";
-import { fetchJson, type HttpOptions } from "../lib/http.ts";
+import { fetchJson, HttpError, type HttpOptions } from "../lib/http.ts";
 import { sha256Hex } from "../lib/kv-cache.ts";
 import { normalizeInfoHash } from "./infohash.ts";
 import { normalizeTitle } from "./merge.ts";
@@ -49,7 +51,33 @@ function item(hash: unknown, name: unknown, size: unknown): LibraryItem | null {
   return { hash: h, name: name.trim(), size: num(size) };
 }
 
+const LIBRARY_ACCOUNT_CODES: ReadonlySet<ResolveErrorCode> = new Set(["auth", "subscription"]);
+
+/**
+ * The account behind a library read is unusable (key rejected, plan expired): rethrown as a
+ * DebridError so the stream list can say so (routes/status.ts). Other failures keep their
+ * own error and only cost the library's results.
+ */
+function accountProblem(provider: DebridProviderId, apiKey: string, err: unknown): unknown {
+  if (!(err instanceof HttpError) || err.kind !== "status") return err;
+  const read = provider === "torbox" ? readTorboxError : readRealDebridError;
+  const classified = toDebridError(provider, err, apiKey, read);
+  return LIBRARY_ACCOUNT_CODES.has(classified.code) ? classified : err;
+}
+
 export async function fetchLibrary(
+  provider: DebridProviderId,
+  apiKey: string,
+  opts: HttpOptions,
+): Promise<LibraryItem[]> {
+  try {
+    return await readLibrary(provider, apiKey, opts);
+  } catch (err) {
+    throw accountProblem(provider, apiKey, err);
+  }
+}
+
+async function readLibrary(
   provider: DebridProviderId,
   apiKey: string,
   opts: HttpOptions,

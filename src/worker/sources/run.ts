@@ -3,7 +3,14 @@
  * its own time limit inside the overall budget, then merges the results across sources
  * (merge.ts). A failing or slow source only costs its own results.
  */
-import type { MediaMeta, MediaRequest, SourceContext, SourceResult } from "../core/types.ts";
+import type {
+  MediaMeta,
+  MediaRequest,
+  ResolveErrorCode,
+  SourceContext,
+  SourceResult,
+} from "../core/types.ts";
+import { DebridError } from "../debrid/common.ts";
 import { errorMessage } from "../lib/env.ts";
 import type { LoadedSource } from "./load.ts";
 import { mergeSourceResults, type TitleScore } from "./merge.ts";
@@ -16,6 +23,8 @@ export interface SourceRun {
   ms: number;
   /** unredacted message; callers redact before showing or storing it */
   error: string | null;
+  /** the debrid account's problem, when the source failed on one (debrid-library.ts) */
+  code?: ResolveErrorCode;
 }
 
 export interface SourcesOutcome {
@@ -85,6 +94,7 @@ export async function runSources(opts: {
             count: 0,
             ms: now() - started,
             error: errorMessage(err),
+            ...(err instanceof DebridError ? { code: err.code } : {}),
           },
           results: [],
         };
