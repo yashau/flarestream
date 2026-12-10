@@ -8,7 +8,7 @@
  * (debrid_accounts.provider) and in cache keys: never rename one.
  */
 
-export const DEBRID_PROVIDERS = ["torbox", "realdebrid", "premiumize"] as const;
+export const DEBRID_PROVIDERS = ["torbox", "realdebrid", "premiumize", "debridlink"] as const;
 export type DebridProviderId = (typeof DEBRID_PROVIDERS)[number];
 
 /** the service new-account forms start on */
@@ -148,6 +148,30 @@ export const DEBRID_PROVIDER_INFO: { readonly [K in DebridProviderId]: DebridPro
         libraryCleanup: false,
         fileSelection: false,
         clientIp: false,
+        accountInfo: true,
+      },
+    },
+    debridlink: {
+      id: "debridlink",
+      name: "Debrid-Link",
+      short: "DL",
+      summary:
+        "Cache status shows as unknown until a click checks it. You choose how many people can share it.",
+      key: {
+        help: "Debrid-Link: Account → API key (debrid-link.com/webapp/apikey).",
+        url: "https://debrid-link.com/webapp/apikey",
+      },
+      maxAddons: null,
+      capabilities: {
+        cacheCheck: false,
+        cacheCheckBatch: null,
+        addMagnet: true,
+        uncachedDownloads: true,
+        downloadSlots: true,
+        libraryListing: true,
+        libraryCleanup: true,
+        fileSelection: false,
+        clientIp: true,
         accountInfo: true,
       },
     },

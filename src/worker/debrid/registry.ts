@@ -7,6 +7,7 @@
 import type { DebridProviderDescriptor, DebridProviderId } from "@shared/debrid-providers.ts";
 import type { DebridProvider } from "../core/types.ts";
 import type { DebridDeps, DebridModule } from "./module.ts";
+import { debridLinkModule } from "./debridlink-module.ts";
 import { premiumizeModule } from "./premiumize-module.ts";
 import { realDebridModule } from "./realdebrid-module.ts";
 import { torboxModule } from "./torbox-module.ts";
@@ -15,6 +16,7 @@ export const DEBRID_MODULES: { readonly [K in DebridProviderId]: DebridModule } 
   torbox: torboxModule,
   realdebrid: realDebridModule,
   premiumize: premiumizeModule,
+  debridlink: debridLinkModule,
 };
 
 export function debridModule(provider: DebridProviderId): DebridModule {
