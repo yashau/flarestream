@@ -47,6 +47,7 @@ describe("meta provider precedence", () => {
       aliases: ["ワンピース"],
       seasonEpisodeCounts: { 1: 61 },
       localTitles: { "ru-RU": "Ван-Пис" },
+      animation: true,
     });
     const tvdbLookup = vi.fn(async () =>
       frag({
@@ -56,6 +57,8 @@ describe("meta provider precedence", () => {
         aliases: ["OP"],
         seasonEpisodeCounts: { 1: 8 },
         absoluteByEpisode: { "1:2": 2, "2:1": 62 },
+        // TMDB left the original language out: TVDB's fills it in
+        originalLanguage: "ja",
       }),
     );
     const cinemeta = imdbStub("cinemeta", null);
@@ -83,6 +86,8 @@ describe("meta provider precedence", () => {
       seasonEpisodeCounts: { 1: 61 },
       localTitles: { "ru-RU": "Ван-Пис" },
       absoluteEpisode: 62,
+      originalLanguage: "ja",
+      animation: true,
     });
   });
 

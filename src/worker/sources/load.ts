@@ -5,9 +5,9 @@
  * and never logged.
  */
 import {
+  defaultSourceTimeoutMs,
   LEARNED_SOURCE_ID,
   LIBRARY_SOURCE_ID,
-  SOURCE_TIMEOUT_DEFAULT_MS,
   type Source,
   type SourceKind,
   type SourceLastTest,
@@ -64,9 +64,10 @@ const LIBRARY_SPEC: SourceSpec = {
 /** kinds that only run built in; a stored row of one (migration 0010) is never loaded */
 const BUILTIN_KINDS: ReadonlySet<SourceKind> = new Set(["learned", "debrid-library"]);
 
-function timeoutOf(config: Record<string, unknown>): number {
-  const t = config.timeoutMs;
-  return typeof t === "number" && t > 0 ? t : SOURCE_TIMEOUT_DEFAULT_MS;
+/** the configured timeout, else the kind's default (the search budget still caps it) */
+export function sourceTimeoutMs(spec: Pick<SourceSpec, "kind" | "config">): number {
+  const t = spec.config.timeoutMs;
+  return typeof t === "number" && t > 0 ? t : defaultSourceTimeoutMs(spec.kind);
 }
 
 export interface SourceLoad {
@@ -94,7 +95,7 @@ export async function loadSources(opts: {
   const registered = (spec: SourceSpec): LoadedSource => ({
     spec,
     label: sourceLabel(spec),
-    timeoutMs: timeoutOf(spec.config),
+    timeoutMs: sourceTimeoutMs(spec),
     create: (ctx) => integrations.createSource(spec, ctx),
   });
 

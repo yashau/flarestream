@@ -64,6 +64,13 @@ export interface MediaMeta {
    * sources whose release names use them; absent when unknown
    */
   localTitles?: Record<string, string>;
+  /**
+   * ISO 639-1 original language of the title (TMDB original_language, else TVDB's);
+   * absent = unknown (anime ids then imply Japanese, see engine/release-languages.ts)
+   */
+  originalLanguage?: string | null;
+  /** TMDB files the title under Animation (with a Japanese original language: anime) */
+  animation?: boolean;
 }
 
 export interface MetaProvider {
@@ -81,8 +88,15 @@ export interface ParsedRelease {
   audio: AudioTag[];
   /** "7.1", "5.1", "2.0" */
   channels: string | null;
-  /** ISO 639-1 codes detected; "multi" releases add "multi" */
+  /**
+   * AUDIO languages detected (ISO 639-1); multi-language / dual-audio releases add "multi".
+   * Languages named only as subtitles ("Eng Subs", "VOSTFR") are in `subtitles`, not here.
+   */
   languages: string[];
+  /** subtitle languages detected (ISO 639-1), "multi" for multi-language subtitles */
+  subtitles?: string[];
+  /** the name says "Dubbed" without naming the dub's language (so it is not the original audio) */
+  dubbed?: boolean;
   /** all seasons covered (empty for movies) */
   seasons: number[];
   /** all episodes covered within the season(s) (empty = whole season(s) / unknown) */

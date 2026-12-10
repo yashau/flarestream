@@ -134,9 +134,14 @@ describe("torznab source", () => {
     const results = await make(KEY, ctx).search(MOVIE_META, MOVIE_REQ, AbortSignal.timeout(5000));
     expect(results).toHaveLength(6); // 3 usable items × 2 queries (merged later by hash)
     const searches = calls.filter((c) => c.url.searchParams.get("t") !== "caps");
-    expect(searches.map((c) => c.url.searchParams.get("t"))).toEqual(["movie", "search"]);
+    // caps come first; the searches then run in parallel, in either order
+    expect(calls[0]?.url.searchParams.get("t")).toBe("caps");
+    const types = searches.map((c) => c.url.searchParams.get("t"));
+    expect(types).toHaveLength(2);
+    expect(new Set(types)).toEqual(new Set(["movie", "search"]));
     for (const c of calls) expect(c.url.searchParams.get("apikey")).toBe(KEY);
-    expect(searches[0]?.url.searchParams.get("cat")).toBe("2000");
+    const movie = searches.find((c) => c.url.searchParams.get("t") === "movie");
+    expect(movie?.url.searchParams.get("cat")).toBe("2000");
     expect([...kv.store.keys()].some((k) => k.startsWith("src:torznab-caps:"))).toBe(true);
 
     await make(KEY, ctx).search(MOVIE_META, MOVIE_REQ, AbortSignal.timeout(5000));

@@ -8,6 +8,12 @@ import type { Candidate, MediaMeta, MediaRequest } from "../../worker/core/types
 import { rankAndLimit, ruleDropReason, type DropReason } from "../../worker/engine/filter.ts";
 import { formatStream } from "../../worker/engine/format.ts";
 import { BYTES_PER_GB } from "../../worker/engine/rank.ts";
+import {
+  matchingRule,
+  originalLanguageOf,
+  releaseLanguages,
+  ruleTier,
+} from "../../worker/engine/release-languages.ts";
 import { parseRelease } from "../../worker/engine/title.ts";
 
 export type SampleCache = "cached" | "uncached" | "unknown";
@@ -24,7 +30,14 @@ export interface SampleRelease {
 export type PreviewType = "movie" | "series";
 
 export type PreviewOutcome =
-  | { kind: "shown"; position: number; name: string; description: string }
+  | {
+      kind: "shown";
+      position: number;
+      name: string;
+      description: string;
+      /** how the matching original-language rule ranked it (absent: no rule applies) */
+      ruleNote?: string;
+    }
   | { kind: "dropped"; reason: DropReason }
   | { kind: "limited" };
 
@@ -42,6 +55,8 @@ export const DROP_REASON_LABEL: Record<DropReason, string> = {
   seeders: "Too few seeders",
   "excluded-keyword": "Excluded keyword",
   "missing-keyword": "Missing a required keyword",
+  "missing-language": "Not in a required audio language",
+  "excluded-language": "Excluded audio language",
 };
 
 export const DEFAULT_SAMPLES: Record<PreviewType, Omit<SampleRelease, "id">[]> = {
@@ -70,6 +85,12 @@ export const DEFAULT_SAMPLES: Record<PreviewType, Omit<SampleRelease, "id">[]> =
       seeders: 300,
       cache: "unknown",
     },
+    {
+      name: "Example.Movie.2023.1080p.WEB-DL.DDP5.1.H.264.RUS-GRP",
+      sizeGb: 4.2,
+      seeders: 70,
+      cache: "cached",
+    },
     { name: "Example.Movie.2023.HDCAM.x264-GRP", sizeGb: 1.4, seeders: 900, cache: "cached" },
   ],
   series: [
@@ -92,6 +113,12 @@ export const DEFAULT_SAMPLES: Record<PreviewType, Omit<SampleRelease, "id">[]> =
       cache: "uncached",
     },
     { name: "Example.Show.S02E05.720p.HDTV.x264-GRP", sizeGb: 0.9, seeders: 12, cache: "unknown" },
+    {
+      name: "[Group] Example Show S02E05 [1080p][Dual Audio][Eng Subs]",
+      sizeGb: 1.4,
+      seeders: 30,
+      cache: "cached",
+    },
   ],
 };
 
@@ -101,11 +128,42 @@ const CACHED: Record<SampleCache, boolean | null> = {
   unknown: null,
 };
 
+/** The sample title's original language in the preview ("ja-anime": Japanese animation). */
+export const PREVIEW_ORIGINALS = [
+  { value: "unknown", label: "Unknown" },
+  { value: "en", label: "English" },
+  { value: "ja-anime", label: "Japanese (anime)" },
+  { value: "ja", label: "Japanese (live action)" },
+  { value: "ko", label: "Korean" },
+  { value: "fr", label: "French" },
+  { value: "es", label: "Spanish" },
+  { value: "ru", label: "Russian" },
+  { value: "hi", label: "Hindi" },
+] as const;
+export type PreviewOriginal = (typeof PREVIEW_ORIGINALS)[number]["value"];
+
+function originalMeta(original: PreviewOriginal): Partial<MediaMeta> {
+  if (original === "unknown") return {};
+  if (original === "ja-anime") return { originalLanguage: "ja", animation: true };
+  return { originalLanguage: original };
+}
+
 /** Metadata matching the samples. Request matching is skipped in the preview (no real title). */
-function previewContext(type: PreviewType): { meta: MediaMeta; req: MediaRequest } {
+function previewContext(
+  type: PreviewType,
+  original: PreviewOriginal,
+): { meta: MediaMeta; req: MediaRequest } {
   const series = type === "series";
   return {
-    meta: { type, imdbId: null, tmdbId: null, title: "Example", aliases: [], year: 2023 },
+    meta: {
+      type,
+      imdbId: null,
+      tmdbId: null,
+      title: "Example",
+      aliases: [],
+      year: 2023,
+      ...originalMeta(original),
+    },
     req: {
       type,
       rawId: "preview",
@@ -141,12 +199,15 @@ export function previewSamples(
   profile: FilterProfile,
   type: PreviewType,
   addonName: string,
+  original: PreviewOriginal = "unknown",
 ): PreviewOutcome[] {
-  const { meta, req } = previewContext(type);
+  const { meta, req } = previewContext(type, original);
   const candidates = samples.map(toCandidate);
   const reasons = candidates.map((c) => ruleDropReason(c, profile, req, meta));
   const kept = candidates.filter((_, i) => reasons[i] === null);
   const shown = rankAndLimit(kept, profile, meta, type === "movie");
+  const originalLanguage = originalLanguageOf(meta);
+  const rule = matchingRule(profile.originalLanguageRules, originalLanguage);
   return candidates.map((c, i): PreviewOutcome => {
     const reason = reasons[i];
     if (reason) return { kind: "dropped", reason };
@@ -158,6 +219,17 @@ export function previewSamples(
       position: position + 1,
       name: stream.name,
       description: stream.description,
+      ...(rule
+        ? { ruleNote: RULE_TIER_NOTE[ruleTier(releaseLanguages(c, meta), rule, originalLanguage)] }
+        : {}),
     };
   });
 }
+
+/** What the original-language rule made of a shown release, by tier (see ruleTier). */
+export const RULE_TIER_NOTE: Record<number, string> = {
+  3: "Language rule: preferred audio and subtitles (ranked first)",
+  2: "Language rule: preferred audio, subtitles not mentioned",
+  1: "Language rule: preferred audio, other subtitles",
+  0: "Language rule: not the preferred audio",
+};

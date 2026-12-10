@@ -209,11 +209,16 @@ describe("rutor source", () => {
     );
     const source = createSource(spec("rutor", { url: "https://rutor.example/" }), ctx);
     const res = await source.search(brother, movieReq, signal());
-    expect(calls.map((c) => `${c.url.origin}${decodeURIComponent(c.url.pathname)}`)).toEqual([
-      "https://rutor.example/search/0/0/100/2/Брат 1997",
-      "https://rutor.example/search/0/0/100/2/Brother 1997",
-    ]);
-    expect(calls[0]?.headers.get("user-agent")).toMatch(/^FlareStream/);
+    // both titles are searched in parallel, so the requests may go out in either order
+    const urls = calls.map((c) => `${c.url.origin}${decodeURIComponent(c.url.pathname)}`);
+    expect(urls).toHaveLength(2);
+    expect(new Set(urls)).toEqual(
+      new Set([
+        "https://rutor.example/search/0/0/100/2/Брат 1997",
+        "https://rutor.example/search/0/0/100/2/Brother 1997",
+      ]),
+    );
+    for (const c of calls) expect(c.headers.get("user-agent")).toMatch(/^FlareStream/);
     expect(res).toEqual([
       {
         infoHash: "ff67c129ecb613859a3f6852240908389b1949a1",

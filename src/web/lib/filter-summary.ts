@@ -1,5 +1,6 @@
 import { RESOLUTIONS, type FilterProfile } from "@shared/filters.ts";
 import { HDR_MODE_INFO, RESOLUTION_LABELS, TRASH_SOURCES } from "./filter-labels.ts";
+import { languageChipLabel } from "./language-choices.ts";
 
 const KNOWN_RESOLUTIONS = RESOLUTIONS.filter((r) => r !== "unknown");
 
@@ -40,6 +41,13 @@ export function summarizeFilters(f: FilterProfile): string[] {
   if (movie) parts.push(movie);
   const episode = sizeSummary("Episodes", f.episodeSizeGb);
   if (episode) parts.push(episode);
+
+  const required = f.requiredLanguages ?? [];
+  if (required.length > 0) parts.push(`Audio: ${required.map(languageChipLabel).join(", ")}`);
+  const excluded = f.excludedLanguages ?? [];
+  if (excluded.length > 0) parts.push(`No ${excluded.map(languageChipLabel).join(", ")} audio`);
+  const rules = f.originalLanguageRules?.length ?? 0;
+  if (rules > 0) parts.push(rules === 1 ? "1 language rule" : `${rules} language rules`);
 
   parts.push(`Top ${f.maxResults}`);
   return parts;

@@ -343,13 +343,18 @@ describe("comando source", () => {
       "https://comando.example/wp-json/wp/v2/posts",
       "https://comando.example/wp-json/wp/v2/posts",
     ]);
-    expect(Object.fromEntries(calls[0]?.url.searchParams ?? [])).toEqual({
+    // both titles are searched in parallel, so the requests may go out in either order
+    expect(new Set(calls.map((c) => c.url.searchParams.get("search")))).toEqual(
+      new Set(["Um Sonho de Liberdade", "The Shawshank Redemption"]),
+    );
+    const pt = calls.find((c) => c.url.searchParams.get("search") === "Um Sonho de Liberdade");
+    expect(Object.fromEntries(pt?.url.searchParams ?? [])).toEqual({
       search: "Um Sonho de Liberdade",
       orderby: "relevance",
       per_page: "10",
       _fields: "id,title,content",
     });
-    expect(calls[0]?.headers.get("user-agent")).toMatch(/^FlareStream/);
+    for (const c of calls) expect(c.headers.get("user-agent")).toMatch(/^FlareStream/);
     expect(res).toEqual([
       {
         infoHash: "2cb6121ef63451fdb9f8dbc251ae3f1279b59a94",

@@ -7,6 +7,24 @@ const profile = (patch: Partial<FilterProfile>): FilterProfile => ({
   ...patch,
 });
 
+describe("summarizeFilters: languages", () => {
+  it("names required / excluded audio languages and counts original-language rules", () => {
+    const parts = summarizeFilters(
+      profile({
+        requiredLanguages: ["en", "original"],
+        excludedLanguages: ["ru"],
+        originalLanguageRules: [
+          { whenOriginal: "ja", preferAudio: "original", preferSubtitles: "en" },
+        ],
+      }),
+    );
+    expect(parts).toContain("Audio: en (English), Original");
+    expect(parts).toContain("No ru (Russian) audio");
+    expect(parts).toContain("1 language rule");
+    expect(summarizeFilters(profile({})).some((p) => /audio|language/i.test(p))).toBe(false);
+  });
+});
+
 describe("summarizeFilters", () => {
   it("summarises the defaults", () => {
     expect(summarizeFilters(DEFAULT_FILTERS)).toEqual([

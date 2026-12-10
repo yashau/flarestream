@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { json, mockFetch, must, notFound } from "../sources/fetch-mock.ts";
-import { createTmdbClient, detectTmdbAuthMode } from "./tmdb.ts";
+import { createTmdbClient, detailsToFragment, detectTmdbAuthMode } from "./tmdb.ts";
 import { parseMediaRequest } from "./request.ts";
 
 afterEach(() => {
@@ -21,6 +21,11 @@ const movieDetails = {
   title: "The Shawshank Redemption",
   original_title: "The Shawshank Redemption",
   release_date: "1994-09-23",
+  original_language: "en",
+  genres: [
+    { id: 18, name: "Drama" },
+    { id: 80, name: "Crime" },
+  ],
   external_ids: { imdb_id: "tt0111161", tvdb_id: null },
   alternative_titles: {
     titles: [
@@ -89,6 +94,7 @@ describe("TMDB client", () => {
       aliases: ["Shawshank"],
       year: 1994,
       localTitles: { "ru-RU": "Побег из Шоушенка", "pt-BR": "Um Sonho de Liberdade" },
+      originalLanguage: "en",
     });
   });
 
@@ -145,5 +151,28 @@ describe("TMDB client", () => {
       .catch((e: unknown) => e)) as Error;
     expect(err.message).toBe("TMDB rejected the API key (401)");
     expect(err.message).not.toContain(V3);
+  });
+});
+
+describe("detailsToFragment: original language", () => {
+  it("reads original_language and the Animation genre (anime)", () => {
+    const f = detailsToFragment("series", {
+      ...tvDetails,
+      id: 209867,
+      name: "Frieren: Beyond Journey's End",
+      original_name: "葬送のフリーレン",
+      original_language: "ja",
+      genres: [
+        { id: 16, name: "Animation" },
+        { id: 10765, name: "Sci-Fi & Fantasy" },
+      ],
+    });
+    expect(f).toMatchObject({ originalLanguage: "ja", animation: true });
+  });
+
+  it("leaves both out when TMDB has no language ('xx') or no genres", () => {
+    const f = detailsToFragment("movie", { ...movieDetails, original_language: "xx", genres: [] });
+    expect(f?.originalLanguage).toBeUndefined();
+    expect(f?.animation).toBeUndefined();
   });
 });
