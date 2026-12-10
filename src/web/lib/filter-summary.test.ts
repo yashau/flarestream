@@ -23,6 +23,11 @@ describe("summarizeFilters: languages", () => {
     expect(parts).toContain("1 language rule");
     expect(summarizeFilters(profile({})).some((p) => /audio|language/i.test(p))).toBe(false);
   });
+
+  it("mentions the release-date gate only when it is on", () => {
+    expect(summarizeFilters(profile({ hideUnreleased: true }))).toContain("Hides unreleased");
+    expect(summarizeFilters(profile({}))).not.toContain("Hides unreleased");
+  });
 });
 
 describe("summarizeFilters", () => {

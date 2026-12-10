@@ -250,6 +250,12 @@ export const filterProfileSchema = z.object({
    */
   maxPerLanguage: z.number().int().min(0).max(100).optional(),
   /**
+   * Hide everything for a movie not yet out digitally (TMDB release dates; recent theatrical-only
+   * releases count as not out) or an episode that hasn't aired. Torrents already in the
+   * person's debrid library still show. Unknown dates never hide anything.
+   */
+  hideUnreleased: z.boolean().optional(),
+  /**
    * Show the debrid account's finished downloads as the "Debrid library" catalog in
    * Stremio/Nuvio. Absent = on. Off empties the catalog; the manifest never changes.
    */
