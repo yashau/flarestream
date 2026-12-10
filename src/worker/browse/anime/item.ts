@@ -1,5 +1,5 @@
 /**
- * One anime from any service (Kitsu, MyAnimeList / Jikan), normalised, and its catalog
+ * One anime from any service (Kitsu, MyAnimeList), normalised, and its catalog
  * preview. The preview id is the one most stream addons understand: "kitsu:<id>" when the
  * Kitsu id is known, else "mal:<id>".
  */

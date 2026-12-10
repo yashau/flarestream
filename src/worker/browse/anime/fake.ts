@@ -93,17 +93,19 @@ export const entry = (over: Partial<AnimeEntry>): AnimeEntry => ({
 
 export const json429 = () => new Response("{}", { status: 429, headers: { "retry-after": "120" } });
 
-/** A Jikan anime (list answers) with MyAnimeList id `malId`. */
-export const jikanAnime = (malId: number, over: Record<string, unknown> = {}) => ({
-  mal_id: malId,
-  title: `Romaji ${malId}`,
-  title_english: `Anime ${malId}`,
-  type: "TV",
-  year: 2026,
-  genres: [{ name: "Action" }],
-  images: { jpg: { large_image_url: `https://img.example/${malId}.jpg` } },
-  synopsis: "A story.\n\n[Written by MAL Rewrite]",
-  ...over,
+/** A MyAnimeList API list row (`{ node }`) with MyAnimeList id `malId`. */
+export const malNode = (malId: number, over: Record<string, unknown> = {}) => ({
+  node: {
+    id: malId,
+    title: `Romaji ${malId}`,
+    alternative_titles: { en: `Anime ${malId}`, ja: "", synonyms: [] },
+    media_type: "tv",
+    start_date: "2026-10-01",
+    genres: [{ id: 1, name: "Action" }],
+    main_picture: { large: `https://img.example/${malId}.jpg` },
+    synopsis: "A story.",
+    ...over,
+  },
 });
 
 /** A Kitsu /mappings answer: external id → Kitsu id. */
