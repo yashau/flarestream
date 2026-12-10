@@ -63,6 +63,7 @@ describe("summarizeFilters", () => {
         preferSources: ["webdl"],
         preferAudio: ["ddp"],
         maxPerLanguage: 3,
+        maxPerSource: 2,
       }),
     );
     for (const p of [
@@ -73,13 +74,16 @@ describe("summarizeFilters", () => {
       "Bitrate ≥ 5 Mb/s",
       "No Stereo 2.0, Mono audio",
       "2 preference lists",
+      "2 per source",
       "3 per language",
     ]) {
       expect(parts).toContain(p);
     }
     // empty lists and an unbounded bitrate add nothing
     expect(
-      summarizeFilters(profile({ preferGroups: [], bitrateMbps: { min: null, max: null } })),
+      summarizeFilters(
+        profile({ preferGroups: [], bitrateMbps: { min: null, max: null }, maxPerSource: 0 }),
+      ),
     ).toEqual(summarizeFilters(DEFAULT_FILTERS));
   });
 

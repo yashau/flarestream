@@ -153,7 +153,7 @@ export function applyFilters(
 
 /**
  * Sort the kept candidates (with optional ranking hints), then apply maxPerResolution,
- * maxPerLanguage and maxResults.
+ * maxPerSource, maxPerLanguage and maxResults.
  */
 export function rankAndLimit(
   kept: Candidate[],
@@ -165,17 +165,22 @@ export function rankAndLimit(
   const ranked = rankCandidates(kept, profile, meta, isMovie, hints);
   const perRes = new Map<string, number>();
   const perLang = new Map<string, number>();
+  const perSource = new Map<string, number>();
   const maxLang = profile.maxPerLanguage ?? 0;
+  const maxSource = profile.maxPerSource ?? 0;
   const out: Candidate[] = [];
   for (const c of ranked) {
     if (out.length >= profile.maxResults) break;
     const n = perRes.get(c.parsed.resolution) ?? 0;
     if (profile.maxPerResolution > 0 && n >= profile.maxPerResolution) continue;
+    const s = perSource.get(c.parsed.source) ?? 0;
+    if (maxSource > 0 && s >= maxSource) continue;
     const lang =
       maxLang > 0 ? limitLanguage(rankingLanguages(c, meta), profile.preferredLanguages) : "";
     const l = perLang.get(lang) ?? 0;
     if (maxLang > 0 && l >= maxLang) continue;
     perRes.set(c.parsed.resolution, n + 1);
+    perSource.set(c.parsed.source, s + 1);
     perLang.set(lang, l + 1);
     out.push(c);
   }

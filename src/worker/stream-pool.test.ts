@@ -78,6 +78,23 @@ describe("stream pool", () => {
     ]);
   });
 
+  it("applies maxPerSource in rank order, after ranking (0 or absent = unlimited)", () => {
+    const p = pool(["2160p", "2160p", "2160p", "1080p", "2160p"]);
+    const sources = ["remux", "remux", "remux", "webdl", "bluray"] as const;
+    p.candidates.forEach((c, i) => {
+      c.parsed.source = sources[i] ?? "unknown";
+    });
+    const hashes = poolHashes(p);
+    const limits = { maxResults: 3, maxPerResolution: 0 };
+    expect(poolHashes(withLimits(p, { ...limits, maxPerSource: 2 }))).toEqual([
+      hashes[0],
+      hashes[1],
+      hashes[3],
+    ]);
+    expect(poolHashes(withLimits(p, { ...limits, maxPerSource: 0 }))).toEqual(hashes.slice(0, 3));
+    expect(poolHashes(withLimits(p, limits))).toEqual(hashes.slice(0, 3));
+  });
+
   it("drops failed hashes before the limits, so lower-ranked streams move up", async () => {
     const p = pool(["2160p", "2160p", "1080p"]);
     const hashes = poolHashes(p);

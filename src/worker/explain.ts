@@ -19,11 +19,11 @@ import {
   type PreviewExplainRow,
   type PreviewFate,
 } from "@shared/api.ts";
-import type { FilterProfile } from "@shared/filters.ts";
+import { SOURCE_LABELS, type FilterProfile, type Source } from "@shared/filters.ts";
 import type { Candidate, MediaMeta, MediaRequest, SourceResult } from "./core/types.ts";
 import { ruleDropReason } from "./engine/filter.ts";
 import { collapseGroups } from "./sources/same-release.ts";
-import type { StreamPool } from "./stream-pool.ts";
+import type { ServeLimits, StreamPool } from "./stream-pool.ts";
 
 type Row = PreviewExplainRow;
 
@@ -185,12 +185,7 @@ export class SearchExplain {
    * Serving: `pool` as ranked, `usable` without the failed hashes, `served` after the
    * addon's limits. Unserved kept entries are capped, with the limit that cut them.
    */
-  served(
-    pool: StreamPool,
-    usable: StreamPool,
-    served: StreamPool,
-    limits: Pick<FilterProfile, "maxResults" | "maxPerResolution">,
-  ) {
+  served(pool: StreamPool, usable: StreamPool, served: StreamPool, limits: ServeLimits) {
     const usableKeys = new Set(usable.candidates.map(keyOf));
     for (const c of pool.candidates) {
       if (!usableKeys.has(keyOf(c))) this.set(keyOf(c), "failed");
@@ -199,6 +194,10 @@ export class SearchExplain {
     /** served streams per resolution (the limit), ranked streams per resolution (the place) */
     const perRes = new Map<string, number>();
     const seenRes = new Map<string, number>();
+    /** the same per release source */
+    const perSource = new Map<Source, number>();
+    const seenSource = new Map<Source, number>();
+    const maxSource = limits.maxPerSource ?? 0;
     const groupsSeen = new Set<number>();
     let rank = 0;
     let taken = 0;
@@ -214,12 +213,20 @@ export class SearchExplain {
       const n = perRes.get(res) ?? 0;
       const place = (seenRes.get(res) ?? 0) + 1;
       seenRes.set(res, place);
+      const source = c.parsed.source;
+      const m = perSource.get(source) ?? 0;
+      const sourcePlace = (seenSource.get(source) ?? 0) + 1;
+      seenSource.set(source, sourcePlace);
       if (shown.has(key)) {
         perRes.set(res, n + 1);
+        perSource.set(source, m + 1);
         taken++;
         this.set(key, "shown");
       } else if (limits.maxPerResolution > 0 && n >= limits.maxPerResolution) {
         this.set(key, "capped", `#${place} at ${res}; at most ${limits.maxPerResolution} each`);
+      } else if (maxSource > 0 && m >= maxSource) {
+        const label = SOURCE_LABELS[source];
+        this.set(key, "capped", `#${sourcePlace} ${label}; at most ${maxSource} per source`);
       } else {
         this.set(key, "capped", `${taken} streams already; at most ${limits.maxResults}`);
       }

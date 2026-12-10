@@ -26,6 +26,20 @@ export const SOURCES = [
 ] as const;
 export type Source = (typeof SOURCES)[number];
 
+/** Short names for each source, as release names spell them (admin UI and preview explain). */
+export const SOURCE_LABELS: Record<Source, string> = {
+  remux: "REMUX",
+  bluray: "BluRay",
+  webdl: "WEB-DL",
+  webrip: "WEBRip",
+  hdtv: "HDTV",
+  dvd: "DVD",
+  screener: "Screener",
+  telesync: "Telesync",
+  cam: "CAM",
+  unknown: "Unknown",
+};
+
 export const CODECS = ["av1", "hevc", "avc", "vc1", "mpeg2", "xvid", "unknown"] as const;
 export type Codec = (typeof CODECS)[number];
 
@@ -251,6 +265,12 @@ export const filterProfileSchema = z.object({
    * language, else its first). 0 or absent = unlimited.
    */
   maxPerLanguage: z.number().int().min(0).max(100).optional(),
+  /**
+   * At most this many results per release source (REMUX, BluRay, WEB-DL, …), one number for
+   * every source, counted in rank order when serving like maxPerResolution. 0 or absent =
+   * unlimited. The order sources rank in is preferSources (the "source" sort key).
+   */
+  maxPerSource: z.number().int().min(0).max(100).optional(),
   /**
    * Hide everything for a movie not yet out digitally (TMDB release dates; recent theatrical-only
    * releases count as not out) or an episode that hasn't aired. Torrents already in the

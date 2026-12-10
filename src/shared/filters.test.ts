@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { DEFAULT_FILTERS, filterProfileSchema } from "./filters.ts";
+import { DEFAULT_FILTERS, filterProfileSchema, SOURCES } from "./filters.ts";
 
 describe("filterProfileSchema", () => {
   it("accepts the default profile", () => {
@@ -99,6 +99,30 @@ describe("prefer lists, channels and the per-language limit", () => {
     expect(parse({ excludeChannels: ["9.1"] }).success).toBe(false);
     expect(parse({ maxPerLanguage: 101 }).success).toBe(false);
     expect(parse({ maxPerLanguage: 1.5 }).success).toBe(false);
+  });
+});
+
+describe("source priority order and the per-source limit", () => {
+  const parse = (patch: object) => filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, ...patch });
+
+  it("accepts a full source order and a per-source limit", () => {
+    const p = { ...DEFAULT_FILTERS, preferSources: [...SOURCES].reverse(), maxPerSource: 2 };
+    expect(filterProfileSchema.parse(p)).toEqual(p);
+    expect(parse({ maxPerSource: 0 }).success).toBe(true);
+  });
+
+  it("parses filters stored before the limit unchanged (absent = unlimited)", () => {
+    const stored = JSON.parse(JSON.stringify(DEFAULT_FILTERS)) as object;
+    const parsed = filterProfileSchema.parse(stored);
+    expect(parsed).toEqual(DEFAULT_FILTERS);
+    expect(parsed.maxPerSource).toBeUndefined();
+    expect(parsed.preferSources).toBeUndefined();
+  });
+
+  it("rejects out-of-range limits", () => {
+    expect(parse({ maxPerSource: -1 }).success).toBe(false);
+    expect(parse({ maxPerSource: 101 }).success).toBe(false);
+    expect(parse({ maxPerSource: 2.5 }).success).toBe(false);
   });
 });
 
