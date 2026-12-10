@@ -378,6 +378,31 @@ catalog page spends at most 40 lookup requests, so a large library is mapped ove
 while titles wait, the catalog asks apps to come back after 10 seconds instead of 2 minutes. The filters' **Show debrid library catalog** switch (on by
 default) empties the catalog; the manifest stays the same, so nobody has to reinstall.
 
+## Attribution and data sources
+
+<a href="https://thetvdb.com/subscribe"><img src="https://thetvdb.com/images/attribution/logo1.png" alt="TheTVDB" height="40"></a>
+&nbsp;
+<a href="https://www.themoviedb.org"><img src="https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="TMDB" height="20"></a>
+
+[Metadata provided by TheTVDB. Please consider adding missing information or subscribing.](https://thetvdb.com/subscribe)
+
+This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by
+TMDB.
+
+TV schedule data from [TVmaze](https://www.tvmaze.com)
+([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). Artwork from
+[fanart.tv](https://fanart.tv) when `FANART_API_KEY` is set.
+
+FlareStream also uses MDBList, Cinemeta, IMDb, AniList, MyAnimeList, Jikan, Kitsu and the
+Anime-IDs dataset for metadata; YTS, EZTV, Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho,
+nekoBT, TokyoTosho, SeaDex, the Debrid Media Manager hash lists and TorBox search as torrent
+sources; and TorBox and Real-Debrid for playback. It is not affiliated with or endorsed by any of
+them. [ATTRIBUTION.md](ATTRIBUTION.md) links every service, its terms, and which ones need a
+key.
+
+The admin UI footer shows the TheTVDB and TMDB notices, and every title page FlareStream builds
+carries them as **Attribution** links, so people see them in Stremio and Nuvio too.
+
 ## Development
 
 See `AGENTS.md`. In short:

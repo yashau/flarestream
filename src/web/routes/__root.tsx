@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, Link, Outlet } from "@tanstack/react-router";
 import { ThemeProvider } from "next-themes";
+import { AppFooter } from "@/components/app-footer";
 import { AppHeader } from "@/components/app-header";
 import { AppSidebar } from "@/components/app-sidebar";
 import { QueryError } from "@/components/query-error";
@@ -46,6 +47,7 @@ function RootLayout() {
             <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 p-4 md:p-6">
               <Outlet />
             </main>
+            <AppFooter />
           </SidebarInset>
         </SidebarProvider>
         <Toaster position="top-center" />
