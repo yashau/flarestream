@@ -33,7 +33,7 @@ export interface AppOptions {
   jwksFetch?: FetchLike;
   /** clock (ms since epoch); default Date.now */
   now?: () => number;
-  /** fetch the provider checks (/api/diagnostics) use; default: global fetch */
+  /** fetch the provider checks (/api/diagnostics, /api/instance/test) use; default: global fetch */
   diagnosticsFetch?: typeof fetch;
   /** Cache API used for short-lived markers; default caches.default */
   edgeCache?: () => EdgeCache | null;

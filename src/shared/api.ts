@@ -237,11 +237,11 @@ export interface InstanceInfo {
     imdb: IntegrationStatus;
     /** configured when the TVDB_API_KEY secret is set */
     tvdb: IntegrationStatus;
-    /** MAL_CLIENT_ID (optional; anime rows fall back to a keyless source) — not probed */
+    /** MAL_CLIENT_ID (optional; anime rows fall back to a keyless source) */
     mal?: IntegrationStatus;
-    /** FANART_API_KEY (optional; TMDB artwork otherwise) — not probed */
+    /** FANART_API_KEY (optional; TMDB artwork otherwise) */
     fanart?: IntegrationStatus;
-    /** MDBLIST_API_KEY (optional; list slots and ratings line) — not probed */
+    /** MDBLIST_API_KEY (optional; list slots and ratings line; tested only when not paused) */
     mdblist?: IntegrationStatus;
   };
 }

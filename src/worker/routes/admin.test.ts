@@ -283,12 +283,12 @@ describe("instance", () => {
     });
   });
 
-  it("flags the optional browse keys as configured without probing them", async () => {
+  it("flags the optional browse keys as configured without calling them", async () => {
     const h = harness({
       env: { MAL_CLIENT_ID: "mal-id-1", FANART_API_KEY: " ", MDBLIST_API_KEY: "mdb-key-1" },
     });
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const res = await h.call("/api/instance/test", { method: "POST" });
+    const res = await h.call("/api/instance");
     const info = (await res.json()) as InstanceInfo;
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
