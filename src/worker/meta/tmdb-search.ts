@@ -35,6 +35,16 @@ interface SearchHit {
   poster_path?: string | null;
 }
 
+/** one TMDB search as sent and answered (admin diagnostics; no key in it) */
+export interface TmdbSearchTrace {
+  path: string;
+  query: string;
+  year: number | null;
+  language: string;
+  results: number;
+  top: { id: number | null; title: string; original: string; year: number | null }[];
+}
+
 export interface TmdbSearch {
   find(type: MediaType, title: string, year: number | null): Promise<TitleMatch | null>;
 }
@@ -89,7 +99,7 @@ function displayName(hit: SearchHit, searched: string): string {
 
 export function createTmdbSearch(
   apiKey: string,
-  opts: { fetch?: typeof fetch; timeoutMs?: number } = {},
+  opts: { fetch?: typeof fetch; timeoutMs?: number; onSearch?: (s: TmdbSearchTrace) => void } = {},
 ): TmdbSearch {
   const key = apiKey.trim();
   const mode = detectTmdbAuthMode(key);
@@ -126,7 +136,21 @@ export function createTmdbSearch(
       `/search/${type === "movie" ? "movie" : "tv"}`,
       params,
     );
-    return Array.isArray(body?.results) ? body.results : [];
+    const results = Array.isArray(body?.results) ? body.results : [];
+    opts.onSearch?.({
+      path: `/search/${type === "movie" ? "movie" : "tv"}`,
+      query: title,
+      year: year,
+      language: params.language ?? "",
+      results: results.length,
+      top: results.slice(0, 5).map((h) => ({
+        id: typeof h.id === "number" ? h.id : null,
+        title: h.title ?? h.name ?? "",
+        original: h.original_title ?? h.original_name ?? "",
+        year: parseYear(h.release_date ?? h.first_air_date),
+      })),
+    });
+    return results;
   }
 
   return {

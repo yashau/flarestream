@@ -325,10 +325,10 @@ describe("mappingStore", () => {
     return { data, cache };
   };
 
-  it("leaves misses written by older versions behind (v1 → v2)", async () => {
+  it("leaves misses written by older versions behind (v2 → v3)", async () => {
     clearMappingMemo();
     const { data, cache } = kv();
-    data.set("libmap:v1:movie:acct", { [h(1)]: hit(null) });
+    data.set("libmap:v2:movie:acct", { [h(1)]: hit(null) });
     expect(await mappingStore(cache, "acct", "movie").load()).toEqual({});
   });
 

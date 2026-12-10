@@ -26,8 +26,10 @@ export const MAP_CONCURRENCY = 4;
  * Key prefix of the mapping tables: bump its version when Mapping changes (cache-shapes.test.ts).
  * v2: v1 tables could hold misses that weren't real answers (no TMDB key, titles the
  * matcher read too strictly); they are left behind and every title is looked up again.
+ * v3: v2 tables hold misses for names read on Workers with the year left in the title
+ * ("Braveheart 1995": engine/title.ts read the clock at module load); dropped the same way.
  */
-export const MAPPING_CACHE_PREFIX = "libmap:v2:";
+export const MAPPING_CACHE_PREFIX = "libmap:v3:";
 /** tables kept in this isolate (KV reads can lag a write by up to a minute) */
 const MEMO_MAX = 64;
 
