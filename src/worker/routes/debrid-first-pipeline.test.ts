@@ -9,9 +9,16 @@ import type { Availability, SourceResult, StremioStream } from "../core/types.ts
 import { engine } from "../engine/index.ts";
 import { LIBRARY_NOTE } from "../engine/format.ts";
 import { json, mockFetch } from "../sources/fetch-mock.ts";
-import { LEARNED_SOURCE_NAME } from "../sources/load.ts";
+import { LEARNED_SOURCE_NAME, LIBRARY_SOURCE_NAME } from "../sources/load.ts";
 import { createSource } from "../sources/registry.ts";
-import { harness, seedAccount, seedAddon, T0, TEST_ORIGIN } from "./test-fakes.ts";
+import {
+  harness,
+  INDEXER_SOURCE_ID,
+  seedAccount,
+  seedAddon,
+  T0,
+  TEST_ORIGIN,
+} from "./test-fakes.ts";
 
 /** in the library; the indexer and the learned database return it too */
 const LIB = "1".repeat(40);
@@ -57,19 +64,8 @@ afterEach(() => {
 });
 
 async function setup(provider: "torbox" | "realdebrid", filters: FilterProfile) {
+  // the debrid library is built in: no source row to configure
   const h = harness({ deps: { engine } });
-  await h.repo.insertSource({
-    id: "src-library",
-    kind: "debrid-library",
-    name: "Library",
-    enabled: true,
-    position: 1,
-    config: {},
-    secretEnc: null,
-    keyHint: null,
-    createdAt: new Date(T0).toISOString(),
-    updatedAt: new Date(T0).toISOString(),
-  });
   const at = new Date(T0 - 86_400_000).toISOString();
   await h.repo.learnHashes(
     [LIB, LIB_TWIN].map((infoHash) => ({
@@ -149,7 +145,7 @@ describe("debrid tiers first, one stream per release", () => {
     const lib = body.streams[1];
     expect(lib?.name.split("\n")[0]).toBe("FlareStream 📚");
     expect(lib?.description).toContain(LIBRARY_NOTE);
-    for (const source of [LEARNED_SOURCE_NAME, "Indexer", "Library"]) {
+    for (const source of [LEARNED_SOURCE_NAME, "Indexer", LIBRARY_SOURCE_NAME]) {
       expect(lib?.description).toContain(source);
     }
     expect(body.streams.map(hashOf)).not.toContain(LIB_TWIN);
@@ -173,5 +169,11 @@ describe("debrid tiers first, one stream per release", () => {
     expect(body.streams.map(hashOf)).toEqual([LIB_ODD, LIB, UNCACHED, CACHED]);
     expect(body.streams[1]?.name.split("\n")[0]).toBe("FlareStream 📚");
     expect(calls.map((c) => c.url.pathname)).toEqual(["/rest/1.0/torrents"]);
+  });
+
+  it("is built in: a template that picks only the indexer still gets the library tier", async () => {
+    const { body } = await setup("torbox", { ...filters, sources: [INDEXER_SOURCE_ID] });
+    expect(body.streams.map(hashOf)).toEqual([LIB_ODD, LIB, CACHED, UNCACHED]);
+    expect(body.streams[1]?.description).toContain(LIBRARY_SOURCE_NAME);
   });
 });

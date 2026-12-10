@@ -215,10 +215,11 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
   },
   "debrid-library": {
     label: "Debrid library",
-    description: "Offers what is already in the playing addon's debrid account, matched by title.",
+    description:
+      "What is already in the playing addon's own debrid account; always on, and listed first.",
     secret: "none",
     secretLabel: "",
-    creatable: true,
+    creatable: false,
   },
   learned: {
     label: "Learned hashes",
@@ -384,7 +385,7 @@ export const sourcePatchSchema = z
 export type SourcePatch = z.infer<typeof sourcePatchSchema>;
 
 export interface Source {
-  /** uuid for stored sources; "builtin:learned" for the implicit learned source */
+  /** uuid for stored sources; "builtin:learned" / "builtin:debrid-library" for the implicit ones */
   id: string;
   kind: SourceKind;
   name: string;
@@ -421,3 +422,6 @@ export interface SourceTestResult {
 
 /** id of the implicit learned source */
 export const LEARNED_SOURCE_ID = "builtin:learned";
+
+/** id of the implicit debrid library source (the playing addon's own account) */
+export const LIBRARY_SOURCE_ID = "builtin:debrid-library";

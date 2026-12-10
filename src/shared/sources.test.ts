@@ -62,8 +62,11 @@ describe("source contract", () => {
     expect(issues({ kind: "stremio-addon", name: "A", secret: "https://a/manifest.json" })).toEqual(
       [],
     );
-    expect(issues({ kind: "debrid-library", name: "L", secret: "x" })).toEqual([
+    expect(issues({ kind: "yts", name: "Y", secret: "x" })).toEqual([
       "secret: this kind takes no secret",
+    ]);
+    expect(issues({ kind: "debrid-library", name: "L" })).toEqual([
+      "kind: Debrid library is built in",
     ]);
     expect(issues({ kind: "learned", name: "L" })).toEqual(["kind: Learned hashes is built in"]);
   });

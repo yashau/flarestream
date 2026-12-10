@@ -64,6 +64,8 @@ export async function searchAllSources(opts: {
     records,
     selection: opts.selection,
     learned: repo !== null,
+    // every addon searches its own account's library (built in, always on)
+    library: true,
   });
   warnings.push(...loaded.warnings);
   if (loaded.sources.length === 0) {

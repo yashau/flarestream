@@ -78,6 +78,7 @@ export const SourcesSection = withFieldGroup({
                               <Checkbox
                                 id={`${id}-${row.id}`}
                                 checked={row.checked}
+                                disabled={row.locked}
                                 onCheckedChange={(on) =>
                                   field.handleChange(togglePicked(picked, row.id, on, order))
                                 }
