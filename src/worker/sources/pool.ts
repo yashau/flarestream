@@ -12,8 +12,16 @@ export interface ConnectionPool {
   run<T>(fn: () => Promise<T>): Promise<T>;
   /** global fetch through the pool; the body is buffered before the slot is released */
   fetch: typeof fetch;
+  /** `fetch`, telling `watch` when each request really goes out (not while it queues) */
+  watchedFetch(watch: RequestWatch): typeof fetch;
   /** requests running right now (tests) */
   active(): number;
+}
+
+/** Follows one caller's requests through the pool (run.ts: which source waits on a site). */
+export interface RequestWatch {
+  /** a request got its slot and was sent; the returned call runs once its headers arrive or it fails */
+  sent(): () => void;
 }
 
 const NULL_BODY = new Set([101, 103, 204, 205, 304]);
@@ -46,19 +54,39 @@ export function createConnectionPool(limit: number, base: typeof fetch = fetch):
     }
   }
 
-  const pooledFetch: typeof fetch = (input, init) =>
-    run(async () => {
-      const res = await base(input, init);
-      if (NULL_BODY.has(res.status) || res.body === null) return res;
-      const body = await res.arrayBuffer();
-      return new Response(body, {
-        status: res.status,
-        statusText: res.statusText,
-        headers: res.headers,
+  const fetchVia =
+    (watch?: RequestWatch): typeof fetch =>
+    (input, init) =>
+      run(async () => {
+        // the caller gave up while this queued: don't spend the connection on it
+        init?.signal?.throwIfAborted();
+        const answered = watch?.sent();
+        let res: Response;
+        try {
+          res = await base(input, init);
+        } finally {
+          answered?.();
+        }
+        return buffered(res);
       });
-    });
 
-  return { run, fetch: pooledFetch, active: () => running };
+  return {
+    run,
+    fetch: fetchVia(),
+    watchedFetch: fetchVia,
+    active: () => running,
+  };
+}
+
+/** the response with its body read, so the slot can be released */
+async function buffered(res: Response): Promise<Response> {
+  if (NULL_BODY.has(res.status) || res.body === null) return res;
+  const body = await res.arrayBuffer();
+  return new Response(body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
 }
 
 /** key prefix of every source cache entry in KV */
