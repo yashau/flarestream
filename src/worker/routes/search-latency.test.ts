@@ -7,8 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { PreviewResult, PreviewTiming } from "@shared/api.ts";
 import { STREAM_DEADLINE_MS } from "../deadline.ts";
-import { release, slowHarness, timedGet } from "./deadline-fakes.ts";
-import { INDEXER_SOURCE_ID, seedAddon, T0 } from "./test-fakes.ts";
+import { release, seedOwnAddon, slowHarness, timedGet } from "./deadline-fakes.ts";
+import { INDEXER_SOURCE_ID, T0 } from "./test-fakes.ts";
 import { ADMIN, ALICE, world } from "./test-users.ts";
 
 const META_MS = 1_500;
@@ -33,7 +33,7 @@ async function coldPreview(query: string) {
     ],
     checkMs: CHECK_MS,
   });
-  const addon = await seedAddon(h.repo);
+  const addon = await seedOwnAddon(h);
   const out = await timedGet(
     h,
     `/api/addons/${addon.id}/preview?type=series&id=tt0903747:1:2&timings=1${query}`,

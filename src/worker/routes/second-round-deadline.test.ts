@@ -7,8 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { Candidate, StremioStream } from "../core/types.ts";
 import { PARTIAL_CLIENT_MAX_AGE_S, STREAM_DEADLINE_MS } from "../deadline.ts";
-import { release, slowHarness, timedGet } from "./deadline-fakes.ts";
-import { fakeEngine, INDEXER_SOURCE_ID, seedAddon, T0 } from "./test-fakes.ts";
+import { release, seedOwnAddon, slowHarness, timedGet } from "./deadline-fakes.ts";
+import { fakeEngine, INDEXER_SOURCE_ID, T0 } from "./test-fakes.ts";
 
 const round = vi.hoisted(() => ({ extra: [] as Candidate[] }));
 vi.mock("../check-select.ts", async (importOriginal) => {
@@ -35,7 +35,7 @@ async function setup(checkMs: number) {
     cached: null,
   }));
   const h = slowHarness({ sources: [{ id: INDEXER_SOURCE_ID, ms: 100, results: FIRST }], checkMs });
-  const addon = await seedAddon(h.repo);
+  const addon = await seedOwnAddon(h);
   const get = async () => {
     const out = await timedGet(h, `/u/${addon.token}/stream/series/tt0903747:1:2.json`);
     const body = (await out.res.json()) as { streams: StremioStream[]; cacheMaxAge: number };

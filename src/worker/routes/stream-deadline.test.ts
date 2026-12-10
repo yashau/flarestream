@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { StremioStream } from "../core/types.ts";
 import { PARTIAL_CLIENT_MAX_AGE_S, STREAM_DEADLINE_MS } from "../deadline.ts";
 import { FRESHNESS } from "../freshness.ts";
-import { release, slowHarness, timedGet, type Slowness } from "./deadline-fakes.ts";
-import { INDEXER_SOURCE_ID, seedAddon, T0 } from "./test-fakes.ts";
+import { release, seedOwnAddon, slowHarness, timedGet, type Slowness } from "./deadline-fakes.ts";
+import { INDEXER_SOURCE_ID, T0 } from "./test-fakes.ts";
 
 const HASH_A = "a".repeat(40);
 const HASH_B = "b".repeat(40);
@@ -24,7 +24,7 @@ type Body = { streams: StremioStream[]; cacheMaxAge: number };
 
 async function setup(s: Slowness) {
   const h = slowHarness(s);
-  const addon = await seedAddon(h.repo);
+  const addon = await seedOwnAddon(h);
   const get = async () => {
     const out = await timedGet(h, PATH(addon.token));
     return { ...out, body: (await out.res.json()) as Body };

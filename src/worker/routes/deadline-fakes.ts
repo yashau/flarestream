@@ -11,6 +11,7 @@ import {
   INDEXER_SOURCE_ID,
   makeExecCtx,
   SAMPLE_META,
+  seedAddon,
   T0,
   TEST_ORIGIN,
 } from "./test-fakes.ts";
@@ -60,6 +61,14 @@ export function release(title: string, infoHash: string, over: Partial<SourceRes
     ...over,
   };
   return r;
+}
+
+/**
+ * An addon of its own: searches still running are shared per pool key in the isolate
+ * (pool-cache.ts), so a test that left one running must not hand it to the next test.
+ */
+export function seedOwnAddon(h: ReturnType<typeof harness>) {
+  return seedAddon(h.repo, { id: crypto.randomUUID() });
 }
 
 /** a harness (clock: Date.now, so fake timers move it) with slow meta, sources and check */
