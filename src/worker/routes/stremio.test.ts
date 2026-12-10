@@ -122,6 +122,21 @@ describe("stream route", () => {
     expect(await hashesIn()).toContain(HASH_A);
   });
 
+  it("drops failed hashes from a freshly computed list", async () => {
+    const h = harness();
+    const addon = await seedAddon(h.repo);
+    await h.repo.recordFailedHash({
+      hash: HASH_B,
+      reason: "blocked",
+      until: new Date(T0 + 90 * 86_400_000).toISOString(),
+      at: new Date(T0).toISOString(),
+    });
+    const res = await h.call(`/u/${addon.token}/stream/series/tt0903747:1:2.json`, {}, O);
+    const body = (await res.json()) as { streams: StremioStream[] };
+    expect(body.streams.map((s) => s.url.includes(HASH_A))).toEqual([true]);
+    expect(h.integ.search).toHaveBeenCalledTimes(1);
+  });
+
   it("serves the list unfiltered when the failed-hash lookup fails", async () => {
     const h = harness();
     const addon = await seedAddon(h.repo);
