@@ -122,6 +122,15 @@ const SITE_PREFIXES = [
   /^\s*[[(]\s*[a-z0-9-]+\.(?:com|org|net|to|re|mx|lol|cc|me|io|xyz)\s*[\])]\s*-?\s*/i,
 ];
 const LEAD_BRACKET = /^\s*(?:\[([^\]]*)\]|【([^】]*)】)\s*/;
+/**
+ * A CJK title (with its bracketed notes) in front of the Latin release name, as some sites
+ * name torrents: "侠女内莉[全8集][简繁英字幕].Neagley.S01…". Skipped when a Latin title follows
+ * (checked by the caller), so the Latin name is the title; the notes still count as tags.
+ */
+const CJK_LEAD =
+  /^(?:[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}　-〿！-｠]+\s*(?:\[[^\]]*\]\s*|【[^】]*】\s*)*)+(?=[A-Za-z])/u;
+/** Media-library id tags: "{imdb-tt123}", "{tmdb-5}", "{tvdb-7}" (never part of a name). */
+const ID_TAG = /\{\s*(?:imdb|tmdb|tvdb)(?:id)?[-=][^}]*\}/gi;
 
 const GROUP_RE = /-([^\s\-.[\]()]{2,})(?:\s*\[[^\]]*\])*\s*$/;
 const NOT_A_GROUP =
@@ -190,8 +199,20 @@ function extractGroup(raw: string, titleEnd: number): { group: string | null; in
   return { group: name, index: m.index };
 }
 
+/** Where the title ends when it starts at `start`: the first series marker, tag or bracket. */
+function titleLimit(norm: string, start: number): number {
+  return minIndex(
+    parseSeries(norm, start).index,
+    firstIndex(ANCHOR_RE, norm, start),
+    firstIndex(ANCHOR_CS_RE, norm, start),
+    firstIndex(BRACKET_RE, norm, start + 1),
+  );
+}
+
 export function parseRelease(name: string): ParsedRelease {
-  let raw = stripExtension(name.trim()).replace(/\s+$/, "");
+  let raw = stripExtension(name.trim())
+    .replace(ID_TAG, (tag) => " ".repeat(tag.length))
+    .replace(/\s+$/, "");
   for (const re of SITE_PREFIXES) raw = raw.replace(re, (prefix) => " ".repeat(prefix.length));
   const norm = raw.replace(/[._]/g, " ");
 
@@ -212,6 +233,15 @@ export function parseRelease(name: string): ParsedRelease {
     start += m[0].length;
   }
   while (start < norm.length && norm[start] === " ") start++;
+  const cjk = CJK_LEAD.exec(norm.slice(start));
+  if (cjk) {
+    const latin = start + cjk[0].length;
+    // only when a Latin title follows (not straight away a season marker or a tag)
+    if (titleLimit(norm, latin) !== latin) {
+      leadTags += ` ${cjk[0]}`;
+      start = latin;
+    }
+  }
 
   const series = parseSeries(norm, start);
   const anchor = minIndex(

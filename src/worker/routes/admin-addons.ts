@@ -14,6 +14,7 @@ import { DEFAULT_FILTERS, type FilterProfile } from "@shared/filters.ts";
 import { EMPTY_SUMMARY, type AccountRecord, type AddonRecord, type Repo } from "../db/repo.ts";
 import { EncryptionKeyError, newId, newToken } from "../lib/crypto.ts";
 import type { HonoEnv } from "../lib/env.ts";
+import { SearchExplain } from "../explain.ts";
 import { searchStreams } from "../pipeline.ts";
 import {
   capacityRefusal,
@@ -300,6 +301,9 @@ export function addonRoutes(sc: ServerCtx) {
     if (!type || !id) return apiError(c, 400, "type and id query parameters are required");
     const req = sc.deps.integrations.parseMediaRequest(type, id);
     if (!req) return apiError(c, 400, "unsupported type or id");
+    // what became of every candidate: a diagnostic, admins only (explain.ts)
+    const explain = c.req.query("explain") === "1" ? new SearchExplain() : undefined;
+    if (explain && !isAdmin(c)) return apiError(c, 403, "explain is for admins only");
     // the same account resolution as the addon's own stream requests (grants, disabled owner)
     const opened = await openAddonAccount(c.env, repo, addon);
     if (!opened.ok) return apiError(c, 400, opened.message);
@@ -316,6 +320,7 @@ export function addonRoutes(sc: ServerCtx) {
       failedHashes: (hashes) => repo.failedHashes(hashes, new Date(sc.now()).toISOString()),
       repo,
       now: () => sc.now(),
+      explain,
     });
     const res: PreviewResult = {
       id,
@@ -328,6 +333,7 @@ export function addonRoutes(sc: ServerCtx) {
         ...(out.sourceRuns?.length ? [`sources: ${sourceSummary(out.sourceRuns)}`] : []),
         ...out.warnings,
       ],
+      ...(explain ? { explain: explain.result() } : {}),
     };
     return c.json(res);
   });

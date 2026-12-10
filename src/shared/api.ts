@@ -344,7 +344,69 @@ export interface PreviewResult {
   streams: PreviewStream[];
   /** non-fatal problems while searching, e.g. "torznab:Jackett search failed: timeout" */
   warnings?: string[];
+  /** with ?explain=1 (admins only): what became of every candidate */
+  explain?: PreviewExplain;
 }
+
+/**
+ * What became of one candidate in a preview search, in pipeline order:
+ * - no-match: not the requested title / episode
+ * - dropped: a filter rule (detail names it)
+ * - prefilter-cap: below the first cut made before the debrid check
+ * - no-hash: its info hash could not be resolved
+ * - not-cached: the debrid service doesn't have it and the addon serves cached streams only
+ * - twin: the same file / release as another stream (detail names it); a hidden backup
+ * - pool-cap: below the ranked pool's size
+ * - failed: recently failed to play
+ * - capped: passed everything, cut by the addon's maxResults / maxPerResolution
+ * - shown: served
+ */
+export const PREVIEW_FATES = [
+  "shown",
+  "capped",
+  "twin",
+  "failed",
+  "pool-cap",
+  "not-cached",
+  "dropped",
+  "no-hash",
+  "prefilter-cap",
+  "no-match",
+] as const;
+export type PreviewFate = (typeof PREVIEW_FATES)[number];
+
+export interface PreviewExplainRow {
+  release: string;
+  /** null: never resolved */
+  infoHash: string | null;
+  /** the sources that returned it */
+  origins: string[];
+  /** the whole torrent's size */
+  sizeBytes: number | null;
+  /** the file picked for the request, when the debrid check listed files */
+  fileName: string | null;
+  fileSizeBytes: number | null;
+  /** parsed resolution ("2160p", "unknown"); null when never parsed (no match stage) */
+  resolution: string | null;
+  cached: boolean | null;
+  inLibrary: boolean;
+  fate: PreviewFate;
+  /** why: the filter rule, the stream it is a twin of, the limit that cut it */
+  detail: string | null;
+  /** 1-based place in the ranked pool (twins not counted), when it was ranked */
+  rank: number | null;
+}
+
+export interface PreviewExplain {
+  /** at most PREVIEW_EXPLAIN_MAX_ROWS, in PREVIEW_FATES order then rank */
+  rows: PreviewExplainRow[];
+  /** candidates seen (one per info hash, or per unresolved result) */
+  total: number;
+  truncated: boolean;
+}
+
+/** bound on PreviewExplain.rows */
+export const PREVIEW_EXPLAIN_MAX_ROWS = 400;
 
 // ---------- Browse preview (the first items of one catalog for an addon) ----------
 
@@ -425,7 +487,7 @@ export const BROWSE_PREVIEW_LIMIT = 12;
  *   DELETE /api/addons/:id                    -> { ok: true }
  *   POST   /api/addons/:id/rotate-token       -> Addon  (old install links stop working)
  *   GET    /api/addons/:id/stats?days=30      -> AddonStats
- *   GET    /api/addons/:id/preview?type=series&id=tt0903747:1:2 -> PreviewResult
+ *   GET    /api/addons/:id/preview?type=series&id=tt0903747:1:2[&explain=1] -> PreviewResult
  *   POST   /api/addons/:id/browse-preview BrowsePreviewInput -> BrowsePreviewResult
  *   GET    /api/sources                       -> Source[]  (implicit env/builtin ones included, readOnly)
  *   POST   /api/sources         SourceInput   -> Source
