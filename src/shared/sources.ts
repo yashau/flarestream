@@ -22,6 +22,9 @@ export const SOURCE_KINDS = [
   "torrents-csv",
   "rutor",
   "comando",
+  "animetosho",
+  "nekobt",
+  "tokyotosho",
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
@@ -130,6 +133,30 @@ export const SOURCE_CONFIG_SCHEMAS = {
       .describe("Comando URL; the domain changes often (default https://comando1.com)"),
     timeoutMs,
   }),
+  /** AnimeTosho JSON feed: by AniDB id, else by title (url default ANIMETOSHO_DEFAULT_URL) */
+  animetosho: z.object({
+    url: httpUrl.optional().describe("AnimeTosho feed URL (default https://feed.animetosho.net)"),
+    timeoutMs,
+  }),
+  /** nekoBT JSON search API (url default NEKOBT_DEFAULT_URL) */
+  nekobt: z.object({
+    url: httpUrl.optional().describe("nekoBT URL (default https://nekobt.to)"),
+    timeoutMs,
+  }),
+  /**
+   * TokyoTosho RSS search (url default TOKYOTOSHO_DEFAULT_URL); categories: TokyoTosho
+   * category ids, default TOKYOTOSHO_DEFAULT_CATEGORIES (1 anime, 11 batch).
+   */
+  tokyotosho: z.object({
+    url: httpUrl.optional().describe("TokyoTosho URL (default https://www.tokyotosho.info)"),
+    categories: z
+      .array(z.number().int().min(1).max(99))
+      .min(1)
+      .max(10)
+      .optional()
+      .describe("TokyoTosho categories, e.g. 1 (anime), 11 (batch), 7 (raws); default 1 and 11"),
+    timeoutMs,
+  }),
 } satisfies Record<SourceKind, z.ZodType>;
 
 /** releases.moe, the former host, redirects here */
@@ -146,6 +173,14 @@ export const TORRENTS_CSV_DEFAULT_URL = "https://torrents-csv.com";
 export const RUTOR_DEFAULT_URL = "https://rutor.info";
 /** comando.to redirects here (checked 2026-12-10); older domains are seized or challenged */
 export const COMANDO_DEFAULT_URL = "https://comando1.com";
+/** the feed host (feed.animetosho.org does not resolve) */
+export const ANIMETOSHO_DEFAULT_URL = "https://feed.animetosho.net";
+/** the site; its search API is {url}/api/v1/torrents/search */
+export const NEKOBT_DEFAULT_URL = "https://nekobt.to";
+/** the site; its RSS search is {url}/rss.php */
+export const TOKYOTOSHO_DEFAULT_URL = "https://www.tokyotosho.info";
+/** TokyoTosho categories searched by default: 1 anime, 11 batch */
+export const TOKYOTOSHO_DEFAULT_CATEGORIES: readonly number[] = [1, 11];
 
 export type SourceConfigOf<K extends SourceKind> = z.infer<(typeof SOURCE_CONFIG_SCHEMAS)[K]>;
 export type SourceConfig = SourceConfigOf<SourceKind>;
@@ -266,6 +301,30 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     label: "Comando (Brazilian Portuguese)",
     description:
       "Searches Comando for Brazilian Portuguese dubbed films and TV by title; no account. A public site that may block Cloudflare IP addresses; its domain changes often.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  animetosho: {
+    label: "AnimeTosho (anime)",
+    description:
+      "Searches AnimeTosho, which mirrors Nyaa, nekoBT and TokyoTosho, by AniDB id or title; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  nekobt: {
+    label: "nekoBT (anime)",
+    description:
+      "Searches nekoBT anime torrents by title, then by the show it recognises; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  tokyotosho: {
+    label: "TokyoTosho (anime)",
+    description:
+      "Searches TokyoTosho's RSS feed for anime by title and episode number (no seeder counts); no account. A public site that may block Cloudflare IP addresses.",
     secret: "none",
     secretLabel: "",
     creatable: true,
