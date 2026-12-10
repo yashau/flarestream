@@ -69,5 +69,7 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts"],
+    // CSS is blanked in tests, except `?raw` imports: tests that check styles.css read its text.
+    css: { include: [/[?&]raw(?:&|$)/] },
   },
 });

@@ -2,6 +2,7 @@ import { DEBRID_PROVIDERS, type DebridProviderId } from "@shared/api.ts";
 import { CircleAlertIcon } from "lucide-react";
 import { useId } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { DIALOG_FORM, DialogBody, SCROLLING_DIALOG_CONTENT } from "@/components/dialog-body";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,6 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { addAccountFormSchema } from "@/lib/account-form-schema";
+import { cn } from "@/lib/utils";
 import { toCreateAccountInput, type AccountFormValues } from "@/lib/accounts";
 import { useCreateAccount } from "@/lib/api";
 import { errorMessage } from "@/lib/api-client";
@@ -69,6 +71,7 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
 
   return (
     <form
+      className={DIALOG_FORM}
       noValidate
       autoComplete="off"
       onSubmit={(e) => {
@@ -76,109 +79,111 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
         void form.handleSubmit().catch(() => undefined);
       }}
     >
-      <FieldGroup>
-        <form.Field name="name">
-          {(field) => {
-            const errors = visibleErrors(field.state.meta);
-            return (
-              <Field data-invalid={errors.length > 0}>
-                <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
-                <Input
-                  id={`${id}-name`}
-                  autoFocus
-                  autoComplete="off"
-                  placeholder="e.g. My TorBox"
-                  value={field.state.value}
-                  onChange={(e) => field.handleChange(e.target.value)}
-                  onBlur={field.handleBlur}
-                  aria-invalid={errors.length > 0}
-                />
-                <FieldError errors={errors} />
-              </Field>
-            );
-          }}
-        </form.Field>
-        <form.Field name="provider">
-          {(field) => (
-            <FieldSet>
-              <FieldLegend variant="label" id={`${id}-provider`}>
-                Service
-              </FieldLegend>
-              <ChoiceCards
-                options={DEBRID_PROVIDERS}
-                info={PROVIDER_INFO}
-                value={field.state.value}
-                onChange={field.handleChange}
-                columns={2}
-                aria-labelledby={`${id}-provider`}
-              />
-            </FieldSet>
-          )}
-        </form.Field>
-        <form.Field name="apiKey">
-          {(field) => {
-            const errors = visibleErrors(field.state.meta);
-            return (
-              <Field data-invalid={errors.length > 0}>
-                <FieldLabel htmlFor={`${id}-key`}>API key</FieldLabel>
-                <SecretInput
-                  id={`${id}-key`}
+      <DialogBody>
+        <FieldGroup>
+          <form.Field name="name">
+            {(field) => {
+              const errors = visibleErrors(field.state.meta);
+              return (
+                <Field data-invalid={errors.length > 0}>
+                  <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
+                  <Input
+                    id={`${id}-name`}
+                    autoFocus
+                    autoComplete="off"
+                    placeholder="e.g. My TorBox"
+                    value={field.state.value}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    onBlur={field.handleBlur}
+                    aria-invalid={errors.length > 0}
+                  />
+                  <FieldError errors={errors} />
+                </Field>
+              );
+            }}
+          </form.Field>
+          <form.Field name="provider">
+            {(field) => (
+              <FieldSet>
+                <FieldLegend variant="label" id={`${id}-provider`}>
+                  Service
+                </FieldLegend>
+                <ChoiceCards
+                  options={DEBRID_PROVIDERS}
+                  info={PROVIDER_INFO}
                   value={field.state.value}
                   onChange={field.handleChange}
-                  onBlur={field.handleBlur}
-                  invalid={errors.length > 0}
+                  columns={2}
+                  aria-labelledby={`${id}-provider`}
                 />
-                <form.Subscribe selector={(s) => s.values.provider}>
-                  {(provider) => (
-                    <FieldDescription>
-                      {KEY_HELP[provider]} Stored encrypted; only the last 4 characters are shown
-                      afterwards.
-                    </FieldDescription>
-                  )}
-                </form.Subscribe>
-                <FieldError errors={errors} />
-              </Field>
-            );
-          }}
-        </form.Field>
-        <form.Subscribe selector={(s) => s.values.provider}>
-          {(provider) =>
-            provider === "torbox" && (
-              <form.Field name="maxAddons">
-                {(field) => (
-                  <MaxAddonsField
-                    id={`${id}-max`}
+              </FieldSet>
+            )}
+          </form.Field>
+          <form.Field name="apiKey">
+            {(field) => {
+              const errors = visibleErrors(field.state.meta);
+              return (
+                <Field data-invalid={errors.length > 0}>
+                  <FieldLabel htmlFor={`${id}-key`}>API key</FieldLabel>
+                  <SecretInput
+                    id={`${id}-key`}
                     value={field.state.value}
                     onChange={field.handleChange}
                     onBlur={field.handleBlur}
-                    errors={visibleErrors(field.state.meta)}
+                    invalid={errors.length > 0}
                   />
-                )}
-              </form.Field>
-            )
-          }
-        </form.Subscribe>
-        {create.isError && (
-          <Alert variant="destructive">
-            <CircleAlertIcon aria-hidden />
-            <AlertTitle>Couldn't add the account</AlertTitle>
-            <AlertDescription>{errorMessage(create.error)}</AlertDescription>
-          </Alert>
-        )}
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onDone}>
-            Cancel
-          </Button>
-          <form.Subscribe selector={(s) => s.isSubmitting}>
-            {(isSubmitting) => (
-              <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting && <Spinner data-icon="inline-start" />}
-                Add account
-              </Button>
-            )}
+                  <form.Subscribe selector={(s) => s.values.provider}>
+                    {(provider) => (
+                      <FieldDescription>
+                        {KEY_HELP[provider]} Stored encrypted; only the last 4 characters are shown
+                        afterwards.
+                      </FieldDescription>
+                    )}
+                  </form.Subscribe>
+                  <FieldError errors={errors} />
+                </Field>
+              );
+            }}
+          </form.Field>
+          <form.Subscribe selector={(s) => s.values.provider}>
+            {(provider) =>
+              provider === "torbox" && (
+                <form.Field name="maxAddons">
+                  {(field) => (
+                    <MaxAddonsField
+                      id={`${id}-max`}
+                      value={field.state.value}
+                      onChange={field.handleChange}
+                      onBlur={field.handleBlur}
+                      errors={visibleErrors(field.state.meta)}
+                    />
+                  )}
+                </form.Field>
+              )
+            }
           </form.Subscribe>
-        </DialogFooter>
-      </FieldGroup>
+          {create.isError && (
+            <Alert variant="destructive">
+              <CircleAlertIcon aria-hidden />
+              <AlertTitle>Couldn't add the account</AlertTitle>
+              <AlertDescription>{errorMessage(create.error)}</AlertDescription>
+            </Alert>
+          )}
+        </FieldGroup>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDone}>
+          Cancel
+        </Button>
+        <form.Subscribe selector={(s) => s.isSubmitting}>
+          {(isSubmitting) => (
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting && <Spinner data-icon="inline-start" />}
+              Add account
+            </Button>
+          )}
+        </form.Subscribe>
+      </DialogFooter>
     </form>
   );
 }
@@ -192,7 +197,7 @@ export function AddAccountDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className={cn(SCROLLING_DIALOG_CONTENT, "sm:max-w-lg")}>
         <DialogHeader>
           <DialogTitle>Add debrid account</DialogTitle>
           <DialogDescription>Addons stream through this account.</DialogDescription>
