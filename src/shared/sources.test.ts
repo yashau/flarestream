@@ -56,8 +56,8 @@ describe("source contract", () => {
   });
 
   it("enforces required / forbidden secrets and built-in kinds", () => {
-    expect(issues({ kind: "prowlarr", name: "P", config: { url: "https://p" } })).toEqual([
-      "secret: API key is required",
+    expect(issues({ kind: "stremio-addon", name: "A" })).toEqual([
+      "secret: Addon URL (manifest or base) is required",
     ]);
     expect(issues({ kind: "stremio-addon", name: "A", secret: "https://a/manifest.json" })).toEqual(
       [],

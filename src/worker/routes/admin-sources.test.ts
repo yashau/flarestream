@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { Source, SourceTestResult } from "@shared/sources.ts";
 import { decryptSecret } from "../lib/crypto.ts";
 import { secretHint } from "./admin-sources.ts";
-import { harness, seedAddon, TEST_ENCRYPTION_KEY } from "./test-fakes.ts";
+import { harness, INDEXER_SOURCE_ID, seedAddon, TEST_ENCRYPTION_KEY } from "./test-fakes.ts";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 
 const JACKETT_KEY = "jackett-key-0123456789";
@@ -27,7 +27,7 @@ describe("/api/sources: last test and deletion", () => {
     ).json()) as Source;
     h.integ.search.mockRejectedValueOnce(new Error(`bad key ${JACKETT_KEY}`));
     await h.call(`/api/sources/${created.id}/test`, { method: "POST" });
-    await h.call("/api/sources/env:prowlarr/test", { method: "POST" });
+    await h.call("/api/sources/builtin:learned/test", { method: "POST" });
     const all = await list(h);
     const stored = all.find((s) => s.id === created.id);
     expect(stored?.lastTest).toMatchObject({
@@ -35,11 +35,11 @@ describe("/api/sources: last test and deletion", () => {
       error: "bad key ***",
       at: expect.any(String),
     });
-    expect(all.find((s) => s.id === "env:prowlarr")?.lastTest).toMatchObject({
+    expect(all.find((s) => s.id === "builtin:learned")?.lastTest).toMatchObject({
       ok: true,
-      results: 3,
+      results: 0,
     });
-    expect(all.find((s) => s.id === "builtin:learned")?.lastTest).toBeNull();
+    expect(all.find((s) => s.id === INDEXER_SOURCE_ID)?.lastTest).toBeNull();
     expect(JSON.stringify(all)).not.toContain(JACKETT_KEY);
     // editing the source keeps it
     await h.call(`/api/sources/${created.id}`, h.json("PATCH", { name: "J2" }));
@@ -81,25 +81,23 @@ describe("/api/sources: last test and deletion", () => {
 });
 
 describe("/api/sources", () => {
-  it("lists the built-in learned source and the Prowlarr from Worker secrets read-only", async () => {
+  it("lists the built-in learned source read-only, then the stored ones", async () => {
     const h = harness();
     const list = (await (await h.call("/api/sources")).json()) as Source[];
     expect(list.map((s) => [s.id, s.kind, s.origin, s.readOnly])).toEqual([
       ["builtin:learned", "learned", "builtin", true],
-      ["env:prowlarr", "prowlarr", "env", true],
+      [INDEXER_SOURCE_ID, "torznab", "db", false],
     ]);
     expect(list[0]?.name).toBe("Learned hashes");
-    expect(list[1]?.name).toBe("Prowlarr (from Worker secrets)");
     expect(list.map((s) => s.lastTest)).toEqual([null, null]);
-    expect(JSON.stringify(list)).not.toContain("prowlarr-secret");
-    const none = harness({ env: { PROWLARR_URL: "", PROWLARR_API_KEY: "" } });
+    const none = harness({ indexer: false });
     expect(((await (await none.call("/api/sources")).json()) as Source[]).map((s) => s.id)).toEqual(
       ["builtin:learned"],
     );
   });
 
   it("creates sources with encrypted, write-only secrets", async () => {
-    const h = harness();
+    const h = harness({ indexer: false });
     const res = await h.call(
       "/api/sources",
       h.json("POST", {
@@ -138,9 +136,6 @@ describe("/api/sources", () => {
     const h = harness();
     const post = (body: unknown) => h.call("/api/sources", h.json("POST", body));
     expect((await post({ kind: "learned", name: "x" })).status).toBe(400);
-    expect((await post({ kind: "prowlarr", name: "x", config: { url: "https://p" } })).status).toBe(
-      400,
-    );
     expect((await post({ kind: "torznab", name: "x", config: { url: "nope" } })).status).toBe(400);
     expect((await post({ kind: "stremio-addon", name: "x", secret: "not a url" })).status).toBe(
       400,
@@ -172,9 +167,9 @@ describe("/api/sources", () => {
     );
     expect(((await (await patch({ secret: null })).json()) as Source).hasSecret).toBe(false);
     expect((await patch({ config: { url: "ftp://x" } })).status).toBe(400);
-    expect((await h.call("/api/sources/env:prowlarr", h.json("PATCH", { name: "x" }))).status).toBe(
-      403,
-    );
+    expect(
+      (await h.call("/api/sources/builtin:learned", h.json("PATCH", { name: "x" }))).status,
+    ).toBe(403);
     expect((await h.call("/api/sources/builtin:learned", { method: "DELETE" })).status).toBe(403);
     expect((await h.call(`/api/sources/${created.id}`, { method: "DELETE" })).status).toBe(200);
     expect((await h.call(`/api/sources/${created.id}`, { method: "DELETE" })).status).toBe(404);
@@ -183,7 +178,7 @@ describe("/api/sources", () => {
 
   it("tests a source with a sample search: counts, latency, sample titles", async () => {
     const h = harness();
-    const res = await h.call("/api/sources/env:prowlarr/test", { method: "POST" });
+    const res = await h.call(`/api/sources/${INDEXER_SOURCE_ID}/test`, { method: "POST" });
     const body = (await res.json()) as SourceTestResult;
     expect(body).toMatchObject({ ok: true, results: 3, withHash: 2, error: null });
     expect(body.sample).toHaveLength(3);

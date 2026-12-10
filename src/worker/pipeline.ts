@@ -1,12 +1,12 @@
 /**
  * Stream search pipeline for one addon + request:
- *   meta -> Prowlarr -> parse/match -> pre-filter -> resolve hashes -> debrid availability
+ *   meta -> sources -> parse/match -> pre-filter -> resolve hashes -> debrid availability
  *   -> pick file -> final filter/rank -> format, cached in KV.
  *
  * Outbound connections: a Worker invocation may hold 6 connections at once (fetch, KV and
  * Cache API calls all count). The stages run strictly one after another, and each stage
  * caps its own fan-out at MAX_OUTBOUND_CONNECTIONS (5, lib/http.ts): meta lookups are
- * sequential, Prowlarr runs at most 5 queries at once, hash resolution 5 workers, TorBox
+ * sequential, the sources share one pool of 5 connections, hash resolution 5 workers, TorBox
  * availability 3 batches. So one search never has more than 5 fetches in flight, which
  * leaves a connection free for the request's own KV/Cache API bookkeeping.
  * (pipeline-concurrency.test.ts checks this against the real integrations.)
@@ -29,14 +29,14 @@ import type { AddonRecord, Repo } from "./db/repo.ts";
 import { cachedFirst, queuesUncached } from "./debrid/uncached.ts";
 import type { AppDeps } from "./deps.ts";
 import { sha256Hex } from "./lib/crypto.ts";
-import { errorMessage, metaConfig, prowlarrConfig, redact, type AppEnv } from "./lib/env.ts";
+import { errorMessage, metaConfig, redact, type AppEnv } from "./lib/env.ts";
 import { learnedEntries, freshAfter } from "./sources/learned.ts";
 import { collapseSameRelease } from "./sources/merge.ts";
 import type { SourceRun } from "./sources/run.ts";
 import { searchAllSources } from "./sources/search.ts";
 import { REFILL_POOL_MAX, withLimits, withoutFailed, type StreamPool } from "./stream-pool.ts";
 
-/** time budget for the Prowlarr search */
+/** time budget for searching every source */
 export const SEARCH_BUDGET_MS = 9_000;
 /** time budget for resolving info hashes from .torrent / magnet redirects */
 export const HASH_BUDGET_MS = 5_000;
@@ -77,8 +77,8 @@ export interface SearchInput {
    */
   failedHashes?: (hashes: string[]) => Promise<Set<string>>;
   /**
-   * Configured sources and the learned hash database. Absent: only the Prowlarr from Worker
-   * secrets is searched and nothing is learned.
+   * Configured sources and the learned hash database. Absent: no source is searched and
+   * nothing is learned.
    */
   repo?: Repo;
 }
@@ -280,7 +280,6 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   const results = stage.results;
   const totalFound = results.length;
   if (totalFound === 0) return { ...empty(meta), sourceRuns };
-  const prowlarr = prowlarrConfig(env);
 
   // 3. parse + match (parsed releases are reused after hash resolution, keyed by title)
   const parsedByTitle = new Map<string, ParsedRelease>();
@@ -314,11 +313,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   try {
     resolved = await integrations.resolveInfoHashes(
       pre.map((c) => c.result),
-      {
-        limit: HASH_RESOLVE_LIMIT,
-        signal: withBudget(signal, HASH_BUDGET_MS),
-        prowlarr: prowlarr ?? undefined,
-      },
+      { limit: HASH_RESOLVE_LIMIT, signal: withBudget(signal, HASH_BUDGET_MS) },
     );
   } catch (err) {
     warn("hash resolution failed", err);

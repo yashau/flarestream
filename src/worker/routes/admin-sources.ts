@@ -1,12 +1,11 @@
 /**
  * Admin API: torrent sources (/api/sources). Secrets are encrypted at rest (ENCRYPTION_KEY),
- * write-only (only a hint is returned) and never logged. The Prowlarr from Worker secrets
- * and the built-in learned database are listed read-only.
+ * write-only (only a hint is returned) and never logged. The built-in learned
+ * database is listed read-only.
  */
 import { Hono } from "hono";
 import type { FilterProfile } from "@shared/filters.ts";
 import {
-  ENV_PROWLARR_SOURCE_ID,
   LEARNED_SOURCE_ID,
   SOURCE_CONFIG_SCHEMAS,
   SOURCE_KIND_INFO,
@@ -108,7 +107,7 @@ function testSample(kind: SourceKind): SourceTestSample {
   return SOURCE_TEST_SAMPLES[kind] ?? { meta: SOURCE_TEST_META, req: SOURCE_TEST_REQ };
 }
 
-const readOnly = (id: string) => id.startsWith("env:") || id.startsWith("builtin:");
+const readOnly = (id: string) => id.startsWith("builtin:");
 
 /** recognition hint: the host for URL secrets, else the last 4 characters */
 export function secretHint(kind: SourceKind, secret: string): string {
@@ -163,7 +162,7 @@ export function sourceRoutes(sc: ServerCtx) {
       sc.repo(c.env).listSources(),
       implicitTests(c.env),
     ]);
-    return c.json(sourceDtos(c.env, records, tests));
+    return c.json(sourceDtos(records, tests));
   });
 
   r.post("/", async (c) => {
@@ -306,7 +305,7 @@ export const LAST_TEST_TTL_S = 90 * 86_400;
 const implicitTestKey = (id: string) => `source-last-test:${id}`;
 
 async function implicitTests(env: AppEnv): Promise<Record<string, SourceLastTest | null>> {
-  const ids = [LEARNED_SOURCE_ID, ENV_PROWLARR_SOURCE_ID];
+  const ids = [LEARNED_SOURCE_ID];
   const tests = await Promise.all(
     ids.map((id) => env.CACHE.get<SourceLastTest>(implicitTestKey(id), "json").catch(() => null)),
   );

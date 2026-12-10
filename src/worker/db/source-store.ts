@@ -68,9 +68,15 @@ function parseLastTest(text: string | null): SourceLastTest | null {
   }
 }
 
-/** null for rows of a kind this build doesn't know (e.g. after a rollback) */
+/**
+ * null for rows of a kind this build doesn't know (a removed kind, or a rollback): such a
+ * source is skipped everywhere, with a log line (id and kind only, never config or secret).
+ */
 function toRecord(r: SourceRow): SourceRecord | null {
-  if (!isKind(r.kind)) return null;
+  if (!isKind(r.kind)) {
+    console.warn(`sources: skipping source ${r.id} of unknown kind "${r.kind}"`);
+    return null;
+  }
   return {
     id: r.id,
     kind: r.kind,

@@ -28,7 +28,7 @@ function cand(
       origin: "idx",
       magnet: null,
       downloadUrl: null,
-      origins: ["Prowlarr"],
+      origins: ["Jackett"],
       ...over,
     },
     parsed: engine.parseRelease(title),
@@ -91,7 +91,7 @@ describe("learned entries", () => {
       { mediaKey: "imdb:tt0111161", season: -1, episode: -1 },
       { mediaKey: "tmdb:278", season: -1, episode: -1 },
     ]);
-    expect(entries[0]).toMatchObject({ resolution: "1080p", origins: ["Prowlarr"] });
+    expect(entries[0]).toMatchObject({ resolution: "1080p", origins: ["Jackett"] });
   });
 });
 

@@ -8,7 +8,6 @@
 import { z } from "zod";
 
 export const SOURCE_KINDS = [
-  "prowlarr",
   "torznab",
   "stremio-addon",
   "debrid-library",
@@ -55,11 +54,6 @@ const categories = z
  * Every field carries a `.describe()` text: the admin UI builds its forms from them.
  */
 export const SOURCE_CONFIG_SCHEMAS = {
-  /** Prowlarr's own search API (url = Prowlarr base URL; secret = API key) */
-  prowlarr: z.object({
-    url: httpUrl.describe("Prowlarr URL, e.g. https://prowlarr.example.com"),
-    timeoutMs,
-  }),
   /** any Torznab endpoint (url = the endpoint, e.g. …/api/v2.0/indexers/all/results/torznab) */
   torznab: z.object({
     url: httpUrl.describe("Torznab endpoint URL (the feed URL your indexer app shows)"),
@@ -164,13 +158,6 @@ export interface SourceKindInfo {
 }
 
 export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
-  prowlarr: {
-    label: "Prowlarr",
-    description: "Searches every indexer in a Prowlarr instance.",
-    secret: "required",
-    secretLabel: "API key",
-    creatable: true,
-  },
   torznab: {
     label: "Torznab",
     description: "Searches any Torznab feed, such as a Jackett indexer or an indexer app's feed.",
@@ -316,7 +303,7 @@ export const sourcePatchSchema = z
 export type SourcePatch = z.infer<typeof sourcePatchSchema>;
 
 export interface Source {
-  /** uuid for stored sources; "env:prowlarr" / "builtin:learned" for implicit ones */
+  /** uuid for stored sources; "builtin:learned" for the implicit learned source */
   id: string;
   kind: SourceKind;
   name: string;
@@ -326,8 +313,8 @@ export interface Source {
   /** recognition hint for the secret (last 4 chars; host for URL secrets); never the secret */
   keyHint: string | null;
   hasSecret: boolean;
-  /** "db": editable; "env": Prowlarr from Worker secrets; "builtin": always on */
-  origin: "db" | "env" | "builtin";
+  /** "db": editable; "builtin": always on */
+  origin: "db" | "builtin";
   readOnly: boolean;
   createdAt: string | null;
   updatedAt: string | null;
@@ -351,6 +338,5 @@ export interface SourceTestResult {
   sample: string[];
 }
 
-/** ids of the implicit sources */
-export const ENV_PROWLARR_SOURCE_ID = "env:prowlarr";
+/** id of the implicit learned source */
 export const LEARNED_SOURCE_ID = "builtin:learned";

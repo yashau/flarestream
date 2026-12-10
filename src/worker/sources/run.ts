@@ -98,7 +98,7 @@ export async function runSources(opts: {
   return { results, runs: runs.map((r) => r.run) };
 }
 
-/** "learned 12, Prowlarr 30, torznab:Jackett failed" */
+/** "learned 12, zilean:Zilean 30, torznab:Jackett failed" */
 export function sourceSummary(runs: SourceRun[]): string {
   return runs.map((r) => (r.error ? `${r.label} failed` : `${r.label} ${r.count}`)).join(", ");
 }

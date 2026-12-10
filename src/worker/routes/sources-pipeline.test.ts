@@ -13,6 +13,7 @@ import {
   HASH_A,
   HASH_B,
   harness,
+  INDEXER_LABEL,
   seedAddon,
   sourceResult,
   T0,
@@ -46,8 +47,8 @@ describe("multi-source search", () => {
     expect([...h.repo.learned.hashes.keys()].sort()).toEqual([HASH_A, HASH_B]);
     expect(h.repo.learned.hashes.get(HASH_A)?.torboxCachedAt).toBe(new Date(T0).toISOString());
 
-    // the next search (another addon, Prowlarr down) still finds them, instantly
-    h.integ.search.mockRejectedValueOnce(new Error("Prowlarr down"));
+    // the next search (another addon, the indexer down) still finds them, instantly
+    h.integ.search.mockRejectedValueOnce(new Error("indexer down"));
     const other = await seedAddon(h.repo, {
       id: "a2",
       token: "tok_zyxwvutsrqponmlkjihgfedcba9876543210ZYXWV",
@@ -60,7 +61,7 @@ describe("multi-source search", () => {
       HASH_B,
     ]);
     const err = h.repo.events.find((e) => e.kind === "error" && e.addonId === "a2");
-    expect(err?.detail).toBe("Prowlarr search failed: Prowlarr down");
+    expect(err?.detail).toBe(`${INDEXER_LABEL} search failed: indexer down`);
   });
 
   it("searches enabled configured sources, merges their origins into the description", async () => {
@@ -71,7 +72,7 @@ describe("multi-source search", () => {
       streams: StremioStream[];
     };
     expect(h.integ.search).toHaveBeenCalledTimes(2);
-    expect(res.streams[0]?.description).toContain("📡 Prowlarr, Jackett");
+    expect(res.streams[0]?.description).toContain("📡 Indexer, Jackett");
   });
 
   it("honours the addon's source selection (learned always runs)", async () => {
@@ -92,7 +93,7 @@ describe("multi-source search", () => {
   });
 
   it("ranks preferred release groups first when an enabled source gives that hint", async () => {
-    const h = harness({ deps: { engine } });
+    const h = harness({ deps: { engine }, indexer: false });
     await seedJackett(h);
     const two = [
       sourceResult("Breaking.Bad.S01E02.2160p.WEB-DL.x264-BIG", HASH_A),
@@ -134,7 +135,9 @@ describe("multi-source search", () => {
     const res = (await (
       await h.call(`/api/addons/${addon.id}/preview?type=series&id=tt0903747:1:2`)
     ).json()) as PreviewResult;
-    expect(res.warnings?.[0]).toBe("sources: learned 0, Prowlarr 1, torznab:Jackett failed");
+    expect(res.warnings?.[0]).toBe(
+      `sources: learned 0, ${INDEXER_LABEL} 1, torznab:Jackett failed`,
+    );
     expect(res.warnings).toContain("torznab:Jackett search failed: timeout");
     expect(res.streams).toHaveLength(1);
   });

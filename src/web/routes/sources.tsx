@@ -69,7 +69,8 @@ function SourcesPage() {
                 </EmptyMedia>
                 <EmptyTitle>No sources added yet</EmptyTitle>
                 <EmptyDescription>
-                  Add Prowlarr, a Torznab endpoint or another addon so searches find torrents.
+                  Add a Torznab endpoint (Jackett, BitMagnet) or another addon so searches find
+                  torrents.
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>{addButton}</EmptyContent>

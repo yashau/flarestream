@@ -4,8 +4,9 @@ A private, multi-user Stremio / Nuvio addon that runs as a single Cloudflare Wor
 
 You (the owner) manage everything in an admin web UI behind Cloudflare Access. Each person you
 share with gets their own addon with its own filters and debrid account, installed from a
-personal link. Streams come from your Prowlarr indexers, titles from TMDB / TVDB / IMDb, and
-playback from TorBox or Real-Debrid.
+personal link. Streams come from the torrent sources you configure (Torznab feeds such as
+Jackett or BitMagnet, other addons, your debrid library and more), titles from TMDB / TVDB /
+IMDb, and playback from TorBox or Real-Debrid.
 
 - One Worker: admin UI (React SPA) + admin API (`/api/*`) + addons (`/u/<token>/…`).
 - Storage: D1 (accounts, addons, templates, usage events) and KV (caches). Both are created on
@@ -17,7 +18,7 @@ playback from TorBox or Real-Debrid.
 - [mise](https://mise.jdx.dev). It installs the pinned Node, pnpm, Vite+ (`vp`) and the
   Cloudflare CLI (`cf`). Don't use globally installed copies.
 - A Cloudflare account (the Workers free plan is enough to start).
-- A Prowlarr instance, a TMDB API key, and a TorBox or Real-Debrid account.
+- A TMDB API key and a TorBox or Real-Debrid account.
 - Optional: a TVDB API key (better anime / absolute episode numbering).
 
 ## Quick start (local)
@@ -41,11 +42,6 @@ TMDB_API_KEY=
 # Optional. Empty TVDB_PIN when your key has no subscriber PIN.
 TVDB_API_KEY=
 TVDB_PIN=
-PROWLARR_URL=https://prowlarr.example.com
-PROWLARR_API_KEY=
-# Only when Prowlarr sits behind Cloudflare Access (see below); empty otherwise.
-PROWLARR_ACCESS_CLIENT_ID=
-PROWLARR_ACCESS_CLIENT_SECRET=
 # Optional token for source imports that read GitHub; empty otherwise.
 GITHUB_TOKEN=
 ```
@@ -128,24 +124,6 @@ protects it. Share it like a password. If one leaks, open the addon's **Settings
 install link**: the old link stops working at once, and the person installs again from the new
 one.
 
-## Prowlarr
-
-The Worker needs to reach Prowlarr over the internet. Workers can't fetch bare IP addresses,
-and custom ports (Prowlarr's 9696) are not reliably reachable. Publish Prowlarr on a hostname
-over HTTPS on 443 with a **Cloudflare Tunnel**:
-
-1. Create a tunnel with a public hostname (e.g. `prowlarr.example.com`) pointing at
-   `http://localhost:9696`.
-2. Protect it with an Access self-hosted application whose policy has action **Service Auth**,
-   with a new **service token**.
-3. Set `PROWLARR_URL=https://prowlarr.example.com`, `PROWLARR_API_KEY` (Prowlarr → Settings →
-   General), and the service token's `PROWLARR_ACCESS_CLIENT_ID` and
-   `PROWLARR_ACCESS_CLIENT_SECRET`.
-
-The Worker sends the API key and the service-token headers with every Prowlarr request. It
-only downloads a `.torrent` when the result has no info hash, because each download counts
-against your indexers' limits.
-
 ## Sources
 
 Every search asks all enabled torrent sources at once, through one pool of at most five
@@ -157,10 +135,12 @@ only see a hint.
 - **Learned hashes** (built in, always on): releases this instance matched in earlier
   searches, cache checks and plays, stored in D1 by IMDb/TMDB/TVDB/Kitsu id. It answers
   first and fast. Rows not seen for 180 days are deleted by the daily cron.
-- **Prowlarr from Worker secrets**: the `PROWLARR_*` secrets above, listed read-only. You can
-  also add more Prowlarr instances as sources.
-- **Torznab**: any Torznab feed (for example a Jackett indexer). Id searches are used when the
-  feed's capabilities list them, with text searches as well.
+- **Torznab**: any Torznab feed, such as a self-hosted Jackett indexer (or Jackett's
+  all-indexers feed) or BitMagnet. Id searches are used when the feed's capabilities list
+  them, with text searches as well. The Worker must reach the feed over the internet: Workers
+  can't fetch bare IP addresses and custom ports are not reliably reachable, so publish it on
+  a hostname over HTTPS, for example with a Cloudflare Tunnel. A `.torrent` is only downloaded
+  when a result has no info hash, because each download counts against your indexers' limits.
 - **Stremio addon**: the torrent streams of another Stremio addon (its manifest URL is the
   secret). Streams without an info hash are ignored. **Public addons may rate-limit or block
   Cloudflare IP addresses**, so expect some to fail from a Worker.

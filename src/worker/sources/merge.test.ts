@@ -33,7 +33,7 @@ describe("mergeSourceResults", () => {
       [
         { source: "learned", results: [r({ infoHash: H, title: "Show S01E02", seeders: 3 })] },
         {
-          source: "Prowlarr",
+          source: "zilean:Zilean",
           results: [r({ infoHash: H.toUpperCase(), sizeBytes: 1000, seeders: 1 })],
         },
         {
@@ -49,7 +49,7 @@ describe("mergeSourceResults", () => {
       title: "Show.S01E02.1080p.WEB-DL.x264-GRP",
       sizeBytes: 1000,
       seeders: 3,
-      origins: ["learned", "Prowlarr", "torznab:Jackett"],
+      origins: ["learned", "zilean:Zilean", "torznab:Jackett"],
       magnet: `magnet:?xt=urn:btih:${H32}&dn=x`,
     });
   });

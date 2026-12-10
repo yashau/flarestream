@@ -2,8 +2,6 @@
  * Typed view of the Worker bindings (see cloudflare.config.ts) plus small helpers.
  * Secrets are optional here: an unset secret is `undefined` at runtime.
  */
-import type { ProwlarrConfig } from "../core/types.ts";
-
 export interface AppEnv {
   DB: D1Database;
   CACHE: KVNamespace;
@@ -14,10 +12,6 @@ export interface AppEnv {
   /** not yet in cloudflare.config.ts (lead adds it); optional */
   TVDB_API_KEY?: string;
   TVDB_PIN?: string;
-  PROWLARR_URL?: string;
-  PROWLARR_API_KEY?: string;
-  PROWLARR_ACCESS_CLIENT_ID?: string;
-  PROWLARR_ACCESS_CLIENT_SECRET?: string;
   /** optional token for source imports that read GitHub (higher rate limit); may be empty */
   GITHUB_TOKEN?: string;
 }
@@ -34,20 +28,6 @@ export interface HonoEnv {
 function nonEmpty(v: string | undefined): string | undefined {
   const t = v?.trim();
   return t ? t : undefined;
-}
-
-export function prowlarrConfig(env: AppEnv): ProwlarrConfig | null {
-  const url = nonEmpty(env.PROWLARR_URL);
-  const apiKey = nonEmpty(env.PROWLARR_API_KEY);
-  if (!url || !apiKey) return null;
-  const cfg: ProwlarrConfig = { url, apiKey };
-  const id = nonEmpty(env.PROWLARR_ACCESS_CLIENT_ID);
-  const secret = nonEmpty(env.PROWLARR_ACCESS_CLIENT_SECRET);
-  if (id && secret) {
-    cfg.accessClientId = id;
-    cfg.accessClientSecret = secret;
-  }
-  return cfg;
 }
 
 export function tmdbKey(env: AppEnv): string | undefined {
@@ -85,8 +65,6 @@ const SECRET_NAMES = [
   "TMDB_API_KEY",
   "TVDB_API_KEY",
   "TVDB_PIN",
-  "PROWLARR_API_KEY",
-  "PROWLARR_ACCESS_CLIENT_SECRET",
   "GITHUB_TOKEN",
 ] as const;
 

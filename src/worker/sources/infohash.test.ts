@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { ProwlarrConfig, SourceResult } from "../core/types.ts";
+import type { SourceResult } from "../core/types.ts";
 import { mockFetch, notFound } from "./fetch-mock.ts";
 import { infoHashFromMagnet, normalizeInfoHash, resolveInfoHashes } from "./infohash.ts";
 
@@ -32,13 +32,6 @@ const result = (over: Partial<SourceResult>): SourceResult => ({
   downloadUrl: null,
   ...over,
 });
-
-const prowlarr: ProwlarrConfig = {
-  url: "https://prowlarr.example.com/",
-  apiKey: "prowlarr-key-123",
-  accessClientId: "cid.access",
-  accessClientSecret: "csecret",
-};
 
 /** bencoded torrent with a known info dict */
 const INFO = "d6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces0:e";
@@ -97,16 +90,15 @@ describe("resolveInfoHashes", () => {
       result({ title: "magnet", magnet: `magnet:?xt=urn:btih:${HEX}` }),
       result({
         title: "redirect",
-        downloadUrl: "https://prowlarr.example.com/1/download?apikey=x",
+        downloadUrl: "https://jackett.example.com/1/download?apikey=x",
       }),
-      result({ title: "torrent", downloadUrl: "https://prowlarr.example.com/2/download?apikey=x" }),
-      result({ title: "junk", downloadUrl: "https://prowlarr.example.com/3/download?apikey=x" }),
+      result({ title: "torrent", downloadUrl: "https://jackett.example.com/2/download?apikey=x" }),
+      result({ title: "junk", downloadUrl: "https://jackett.example.com/3/download?apikey=x" }),
       result({ title: "nothing" }),
     ];
     const out = await resolveInfoHashes(input, {
       limit: 10,
       signal: new AbortController().signal,
-      prowlarr,
     });
     expect(out.map((r) => [r.title, r.infoHash])).toEqual([
       ["known", "a".repeat(40)],
@@ -115,16 +107,13 @@ describe("resolveInfoHashes", () => {
       ["torrent", expected],
     ]);
     for (const c of calls) expect(c.redirect).toBe("manual");
-    // Prowlarr credentials go to Prowlarr only, never to the tracker it redirects to
-    const toProwlarr = calls.filter((c) => c.url.hostname === "prowlarr.example.com");
+    // download URLs carry their own credentials: no auth headers are added anywhere
     const toTracker = calls.filter((c) => c.url.hostname === "tracker.example.org");
-    expect(toProwlarr.every((c) => c.headers.get("x-api-key") === "prowlarr-key-123")).toBe(true);
-    expect(toProwlarr.every((c) => c.headers.get("cf-access-client-id") === "cid.access")).toBe(
-      true,
-    );
     expect(toTracker).toHaveLength(1);
-    expect(toTracker[0]?.headers.get("x-api-key")).toBeNull();
-    expect(toTracker[0]?.headers.get("cf-access-client-secret")).toBeNull();
+    for (const c of calls) {
+      expect(c.headers.get("x-api-key")).toBeNull();
+      expect(c.headers.get("authorization")).toBeNull();
+    }
   });
 
   it("attempts at most `limit` downloads, at most 5 at a time, and tolerates failures", async () => {

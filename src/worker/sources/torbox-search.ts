@@ -1,6 +1,6 @@
 /**
  * TorBox search API (https://search-api.torbox.app, Authorization: Bearer <TorBox API key>;
- * paid TorBox plans). Endpoints as TorBox's own clients and Prowlarr definition use them:
+ * paid TorBox plans). Endpoints as TorBox's own clients use them:
  * - GET /torrents/imdb:<tt>?season=&episode=&metadata=&check_cache=&check_owned=
  * - GET /torrents/search/<query>?… (free-text, used when there is no IMDb id)
  * Response: {success, data: {torrents: [{hash, raw_title, name, title, size, magnet,
