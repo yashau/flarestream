@@ -272,14 +272,16 @@ describe("stream route", () => {
     expect(body.streams).toHaveLength(2);
   });
 
-  it("returns empty streams for unsupported ids and 404 for disabled addons", async () => {
+  it("returns empty streams for unsupported ids and a status row for disabled addons", async () => {
     const h = harness();
     const addon = await seedAddon(h.repo);
     const res = await h.call(`/u/${addon.token}/stream/series/kitsu:1.json`, {}, O);
     expect(await res.json()).toEqual({ streams: [] });
     await h.repo.updateAddon({ ...addon, enabled: false });
     const off = await h.call(`/u/${addon.token}/stream/series/tt0903747:1:2.json`, {}, O);
-    expect(off.status).toBe(404);
+    expect(off.status).toBe(200);
+    const body = (await off.json()) as { streams: StremioStream[] };
+    expect(body.streams.map((s) => s.url)).toEqual([`${O}/status/disabled-v1.mp4`]);
   });
 
   it("records an error event without secrets when the search fails", async () => {
@@ -289,7 +291,11 @@ describe("stream route", () => {
     );
     const addon = await seedAddon(h.repo);
     const res = await h.call(`/u/${addon.token}/stream/movie/tt1.json`, {}, O);
-    expect(await res.json()).toEqual({ streams: [], cacheMaxAge: 60 });
+    // only the "nothing found" status row
+    expect(await res.json()).toEqual({
+      streams: [expect.objectContaining({ url: `${O}/status/not-found-v1.mp4` })],
+      cacheMaxAge: 60,
+    });
     expect(res.headers.get("Cache-Control")).toBe("private, max-age=60");
     const err = h.repo.events.find((e) => e.kind === "error");
     expect(err?.detail).toContain(`${INDEXER_LABEL} search failed`);

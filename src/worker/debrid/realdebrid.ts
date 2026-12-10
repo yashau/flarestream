@@ -62,12 +62,12 @@ const CONVERTING = new Set(["magnet_conversion", "queued"]);
 const RD_ERRORS: Record<number, { text: string; code: ResolveErrorCode }> = {
   7: { text: "unknown resource", code: "provider" },
   8: { text: "bad or expired API token", code: "auth" },
-  9: { text: "permission denied (premium required?)", code: "account_limit" },
-  21: { text: "too many active downloads", code: "account_limit" },
+  9: { text: "permission denied (premium required?)", code: "subscription" },
+  21: { text: "too many active downloads", code: "no_slot" },
   22: { text: "IP address not allowed", code: "account_limit" },
   23: { text: "traffic exhausted", code: "account_limit" },
   24: { text: "file unavailable", code: "failed" },
-  25: { text: "service unavailable", code: "provider" },
+  25: { text: "service unavailable", code: "network" },
   34: { text: "too many requests", code: "rate_limited" },
   35: { text: "file blocked by Real-Debrid (infringing_file)", code: "blocked" },
   36: { text: "fair usage limit reached", code: "account_limit" },
@@ -90,7 +90,8 @@ interface RdInfo {
   links?: string[];
 }
 
-function detail(body: unknown): ErrorReading {
+/** Reads a Real-Debrid error body ({error, error_code}). */
+export function readRealDebridError(body: unknown): ErrorReading {
   if (!body || typeof body !== "object") {
     return { text: typeof body === "string" ? body : null, providerCode: null };
   }
@@ -102,6 +103,8 @@ function detail(body: unknown): ErrorReading {
     ...(known ? { code: known.code } : {}),
   };
 }
+
+const detail = readRealDebridError;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

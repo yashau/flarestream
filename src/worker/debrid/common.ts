@@ -53,6 +53,9 @@ export function describeUnexpected(err: unknown, apiKey: string): string {
   return text ? `${kind}: ${text}` : kind;
 }
 
+/** HTTP statuses that mean "the service is down" (incl. Cloudflare origin errors 52x). */
+const UNAVAILABLE_STATUSES: ReadonlySet<number> = new Set([502, 503, 504, 520, 521, 522, 523, 524]);
+
 /** Maps an HttpError (with the provider's parsed error body) to a clear DebridError. */
 export function toDebridError(
   provider: DebridProviderId,
@@ -84,6 +87,9 @@ export function toDebridError(
   }
   if (err.kind === "timeout" || err.kind === "network" || err.kind === "aborted") {
     return new DebridError(`${name} did not respond (${err.kind})`, "network");
+  }
+  if (!reading.code && err.status !== null && UNAVAILABLE_STATUSES.has(err.status)) {
+    return new DebridError(`${name} is unavailable (HTTP ${err.status})`, "network", pc);
   }
   const status = err.status ? ` (HTTP ${err.status})` : "";
   return new DebridError(`${name} error${status}${suffix}`, reading.code ?? "provider", pc);
