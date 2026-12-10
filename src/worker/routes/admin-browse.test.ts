@@ -102,7 +102,8 @@ describe("POST /api/addons/:id/browse-preview", () => {
     expect((await preview({ type: "movie", catalog: "fs.tmdb.popular" })).body.skipped).toBe(
       "key missing",
     );
-    // keyless and default-on, but nothing serves it yet
+    // keyless and default-on, but no provider claims it (stubbed: real catalogs all get one)
+    fake.tables = { catalogs: new Map(), meta: [], enrichers: [] };
     expect((await preview({ type: "series", catalog: "fs.anime.trending" })).body.skipped).toBe(
       "no provider",
     );
