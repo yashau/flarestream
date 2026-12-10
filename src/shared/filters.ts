@@ -47,6 +47,14 @@ export const AUDIO_TAGS = [
 export type AudioTag = (typeof AUDIO_TAGS)[number];
 
 /**
+ * Audio channel layouts, most channels first. A release's parsed channels ("6.1", "2.1", …)
+ * fall into the class of their main channel count: 7+ → 7.1, 5–6 → 5.1, 2–4 → 2.0, 1 → 1.0;
+ * "unknown" when the name doesn't say.
+ */
+export const CHANNEL_LAYOUTS = ["7.1", "5.1", "2.0", "1.0", "unknown"] as const;
+export type ChannelLayout = (typeof CHANNEL_LAYOUTS)[number];
+
+/**
  * How to treat HDR / Dolby Vision for the viewer's display.
  * - any: no restriction.
  * - no-dv-only: drop Dolby Vision releases WITHOUT an HDR10/HDR10+ fallback layer
@@ -73,6 +81,8 @@ export const SORT_KEYS = [
   "regex",
   /** estimated bitrate (size ÷ runtime), higher first */
   "bitrate",
+  /** audio channels (preferChannels order, else more channels first) */
+  "channels",
 ] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 
@@ -222,6 +232,23 @@ export const filterProfileSchema = z.object({
    * metadata. Releases whose bitrate can't be estimated (no runtime or size) are kept.
    */
   bitrateMbps: rangeSchema.optional(),
+  /** channel layouts to hide; e.g. ["2.0", "1.0"] keeps 5.1 and up (and unknown, unless listed) */
+  excludeChannels: z.array(z.enum(CHANNEL_LAYOUTS)).optional(),
+  /**
+   * Ordered preferences per value, best first. They change how the matching sort key ranks:
+   * listed values first in list order, then the rest in the key's usual order. Absent or
+   * empty = the key's usual order. Ranking only; nothing is hidden.
+   */
+  preferSources: z.array(z.enum(SOURCES)).optional(),
+  preferCodecs: z.array(z.enum(CODECS)).optional(),
+  preferVisual: z.array(z.enum(VISUAL_TAGS)).optional(),
+  preferAudio: z.array(z.enum(AUDIO_TAGS)).optional(),
+  preferChannels: z.array(z.enum(CHANNEL_LAYOUTS)).optional(),
+  /**
+   * At most this many results per audio language (a release counts under its most preferred
+   * language, else its first). 0 or absent = unlimited.
+   */
+  maxPerLanguage: z.number().int().min(0).max(100).optional(),
 });
 export type FilterProfile = z.infer<typeof filterProfileSchema>;
 

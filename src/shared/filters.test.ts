@@ -67,6 +67,32 @@ describe("size per resolution and bitrate", () => {
   });
 });
 
+describe("prefer lists, channels and the per-language limit", () => {
+  const parse = (patch: object) => filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, ...patch });
+
+  it("accepts ordered preferences and the channel filter", () => {
+    const p = {
+      ...DEFAULT_FILTERS,
+      preferSources: ["webdl", "bluray"],
+      preferCodecs: ["hevc"],
+      preferVisual: ["hdr10plus", "dv"],
+      preferAudio: ["ddp", "truehd"],
+      preferChannels: ["5.1", "7.1"],
+      excludeChannels: ["2.0", "1.0"],
+      maxPerLanguage: 3,
+      sort: ["cached", "channels"],
+    };
+    expect(filterProfileSchema.parse(p)).toEqual(p);
+  });
+
+  it("rejects unknown values and out-of-range limits", () => {
+    expect(parse({ preferSources: ["vhs"] }).success).toBe(false);
+    expect(parse({ excludeChannels: ["9.1"] }).success).toBe(false);
+    expect(parse({ maxPerLanguage: 101 }).success).toBe(false);
+    expect(parse({ maxPerLanguage: 1.5 }).success).toBe(false);
+  });
+});
+
 describe("release-name rules", () => {
   const parse = (patch: object) => filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, ...patch });
 

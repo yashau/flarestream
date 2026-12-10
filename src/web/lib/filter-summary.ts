@@ -1,5 +1,10 @@
-import { RESOLUTIONS, type FilterProfile } from "@shared/filters.ts";
-import { HDR_MODE_INFO, RESOLUTION_LABELS, TRASH_SOURCES } from "./filter-labels.ts";
+import { RESOLUTIONS, type FilterProfile, type Range } from "@shared/filters.ts";
+import {
+  CHANNEL_LABELS,
+  HDR_MODE_INFO,
+  RESOLUTION_LABELS,
+  TRASH_SOURCES,
+} from "./filter-labels.ts";
 import { languageChipLabel } from "./language-choices.ts";
 
 const KNOWN_RESOLUTIONS = RESOLUTIONS.filter((r) => r !== "unknown");
@@ -18,11 +23,15 @@ function resolutionSummary(resolutions: FilterProfile["resolutions"]): string {
   return contiguous ? `${labels[0]}–${labels[labels.length - 1]}` : labels.join(", ");
 }
 
-function sizeSummary(kind: string, range: FilterProfile["movieSizeGb"]): string | null {
+function rangeSummary(kind: string, range: Range, unit: string): string | null {
   if (range.min === null && range.max === null) return null;
-  if (range.min === null) return `${kind} ≤ ${range.max} GB`;
-  if (range.max === null) return `${kind} ≥ ${range.min} GB`;
-  return `${kind} ${range.min}–${range.max} GB`;
+  if (range.min === null) return `${kind} ≤ ${range.max} ${unit}`;
+  if (range.max === null) return `${kind} ≥ ${range.min} ${unit}`;
+  return `${kind} ${range.min}–${range.max} ${unit}`;
+}
+
+function sizeSummary(kind: string, range: Range): string | null {
+  return rangeSummary(kind, range, "GB");
 }
 
 /** Short, human facts about a profile, for template cards and pickers. */
@@ -42,6 +51,33 @@ export function summarizeFilters(f: FilterProfile): string[] {
   const episode = sizeSummary("Episodes", f.episodeSizeGb);
   if (episode) parts.push(episode);
 
+  const perRes = Object.keys(f.sizeByResolution ?? {}).length;
+  if (perRes > 0)
+    parts.push(perRes === 1 ? "1 size limit by resolution" : `${perRes} size limits by resolution`);
+  const bitrate = f.bitrateMbps ? rangeSummary("Bitrate", f.bitrateMbps, "Mb/s") : null;
+  if (bitrate) parts.push(bitrate);
+  const channels = f.excludeChannels ?? [];
+  if (channels.length > 0)
+    parts.push(`No ${channels.map((c) => CHANNEL_LABELS[c]).join(", ")} audio`);
+
+  const patterns =
+    (f.requireRegex?.length ?? 0) + (f.excludeRegex?.length ?? 0) + (f.preferRegex?.length ?? 0);
+  if (patterns > 0) parts.push(patterns === 1 ? "1 name pattern" : `${patterns} name patterns`);
+  const preferredGroups = f.preferGroups ?? [];
+  if (preferredGroups.length > 0) parts.push(`Prefers ${preferredGroups.join(", ")}`);
+  const hiddenGroups = f.excludeGroups ?? [];
+  if (hiddenGroups.length > 0) parts.push(`No ${hiddenGroups.join(", ")}`);
+  const preferences = [
+    f.preferSources,
+    f.preferCodecs,
+    f.preferVisual,
+    f.preferAudio,
+    f.preferChannels,
+  ].filter((l) => (l?.length ?? 0) > 0).length;
+  if (preferences > 0) {
+    parts.push(preferences === 1 ? "1 preference list" : `${preferences} preference lists`);
+  }
+
   const required = f.requiredLanguages ?? [];
   if (required.length > 0) parts.push(`Audio: ${required.map(languageChipLabel).join(", ")}`);
   const excluded = f.excludedLanguages ?? [];
@@ -50,5 +86,6 @@ export function summarizeFilters(f: FilterProfile): string[] {
   if (rules > 0) parts.push(rules === 1 ? "1 language rule" : `${rules} language rules`);
 
   parts.push(`Top ${f.maxResults}`);
+  if ((f.maxPerLanguage ?? 0) > 0) parts.push(`${f.maxPerLanguage} per language`);
   return parts;
 }

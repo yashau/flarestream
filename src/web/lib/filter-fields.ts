@@ -36,4 +36,11 @@ export const FILTER_FIELDS = {
   excludeGroups: "excludeGroups",
   sizeByResolution: "sizeByResolution",
   bitrateMbps: "bitrateMbps",
+  excludeChannels: "excludeChannels",
+  preferSources: "preferSources",
+  preferCodecs: "preferCodecs",
+  preferVisual: "preferVisual",
+  preferAudio: "preferAudio",
+  preferChannels: "preferChannels",
+  maxPerLanguage: "maxPerLanguage",
 } as const satisfies Record<keyof FilterProfile, keyof FilterProfile>;
