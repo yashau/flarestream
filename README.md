@@ -142,6 +142,33 @@ The Worker sends the API key and the service-token headers with every Prowlarr r
 only downloads a `.torrent` when the result has no info hash, because each download counts
 against your indexers' limits.
 
+## Sources
+
+Besides Prowlarr, you can add more torrent sources:
+
+- **Zilean**: your own Zilean instance (its URL, plus an API key if it has one).
+- **TorBox search**: TorBox's search API. It uses the addon's TorBox key, so it needs a paid
+  TorBox plan. Give the source its own TorBox key if some addons use Real-Debrid.
+- **DMM hash lists**: see below.
+
+### Debrid Media Manager hash lists
+
+The Worker imports Debrid Media Manager's shared hash lists into D1 and searches them by
+title. The lists come from a public GitHub repository
+([debridmediamanager/hashlists](https://github.com/debridmediamanager/hashlists)) that has no
+licence file. Decide for yourself whether you're comfortable using them.
+
+- **Needs the Workers paid plan.** The data takes roughly 0.5–1 GB of D1 storage and can grow
+  to about 5 GB. The free plan's D1 limit is 500 MB, and its CPU limit is too small for
+  imports.
+- **Import job.** It runs every 15 minutes, but only while a DMM source is enabled. Each run
+  does bounded work (about 3 s of CPU) and continues where the last one stopped.
+- **Initial catch-up.** The first full import takes about 2 days. After that, only new or
+  changed lists are read.
+- **`GITHUB_TOKEN` (optional secret).** The import asks GitHub's API for the latest lists. Set
+  a token (no scopes needed, public data only) to avoid GitHub's unauthenticated rate limit,
+  which Workers share with other users.
+
 ## Metadata
 
 - `TMDB_API_KEY`: a TMDB v3 API key or a v4 read access token.
