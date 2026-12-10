@@ -8,7 +8,7 @@
  * (debrid_accounts.provider) and in cache keys: never rename one.
  */
 
-export const DEBRID_PROVIDERS = ["torbox", "realdebrid"] as const;
+export const DEBRID_PROVIDERS = ["torbox", "realdebrid", "premiumize"] as const;
 export type DebridProviderId = (typeof DEBRID_PROVIDERS)[number];
 
 /** the service new-account forms start on */
@@ -68,6 +68,11 @@ export const REALDEBRID_MAX_ADDONS = 1;
 export const REALDEBRID_MAX_ADDONS_MESSAGE =
   "Real-Debrid allows one stream at a time, so a Real-Debrid account serves exactly one addon";
 
+/** Premiumize's terms make an account personal: each of its keys serves exactly one addon. */
+export const PREMIUMIZE_MAX_ADDONS = 1;
+export const PREMIUMIZE_MAX_ADDONS_MESSAGE =
+  "Premiumize accounts are personal, so a Premiumize account serves exactly one addon";
+
 export const DEBRID_PROVIDER_INFO: { readonly [K in DebridProviderId]: DebridProviderDescriptor } =
   {
     torbox: {
@@ -114,6 +119,34 @@ export const DEBRID_PROVIDER_INFO: { readonly [K in DebridProviderId]: DebridPro
         libraryListing: true,
         libraryCleanup: true,
         fileSelection: true,
+        clientIp: false,
+        accountInfo: true,
+      },
+    },
+    premiumize: {
+      id: "premiumize",
+      name: "Premiumize",
+      short: "PM",
+      summary:
+        "One person per key: Premiumize accounts are personal. Reports which results are cached.",
+      key: {
+        help: "Premiumize: Account → API key.",
+        url: "https://www.premiumize.me/account",
+      },
+      maxAddons: {
+        fixed: PREMIUMIZE_MAX_ADDONS,
+        reason: PREMIUMIZE_MAX_ADDONS_MESSAGE,
+        note: "Premiumize accounts are personal (no sharing of the account or its links), so each key serves one person.",
+      },
+      capabilities: {
+        cacheCheck: true,
+        cacheCheckBatch: 100,
+        addMagnet: true,
+        uncachedDownloads: true,
+        downloadSlots: false,
+        libraryListing: false,
+        libraryCleanup: false,
+        fileSelection: false,
         clientIp: false,
         accountInfo: true,
       },
