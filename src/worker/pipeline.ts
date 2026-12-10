@@ -30,6 +30,7 @@ import { cachedFirst, queuesUncached } from "./debrid/uncached.ts";
 import type { AppDeps } from "./deps.ts";
 import { sha256Hex } from "./lib/crypto.ts";
 import { errorMessage, metaConfig, prowlarrConfig, redact, type AppEnv } from "./lib/env.ts";
+import { REFILL_POOL_MAX, withLimits, withoutFailed, type StreamPool } from "./stream-pool.ts";
 
 /** time budget for the Prowlarr search */
 export const SEARCH_BUDGET_MS = 9_000;
@@ -47,7 +48,8 @@ export const EMPTY_REFRESH_AFTER_S = 60;
 export const STREAM_KV_TTL_S = 24 * 3600;
 /** how long an empty / partial result may be served from KV (KV minimum TTL is 60 s) */
 export const EMPTY_KV_TTL_S = 5 * 60;
-const CACHE_VERSION = 3;
+/** 4: entries hold the ranked pool (REFILL_POOL_MAX) with resolutions, limits applied on serve */
+const CACHE_VERSION = 4;
 
 export interface SearchInput {
   addon: AddonRecord;
@@ -66,7 +68,8 @@ export interface SearchInput {
   background?: (work: () => Promise<unknown>) => void;
   /**
    * Which of these info hashes recently failed to play (dead, blocked, ...); those streams are
-   * dropped from the answer. Called once per request, also for cached results.
+   * dropped before the addon's result limits, so the next-ranked streams take their place.
+   * Called once per request, also for cached results.
    */
   failedHashes?: (hashes: string[]) => Promise<Set<string>>;
 }
@@ -141,7 +144,7 @@ export async function cacheKey(input: SearchInput): Promise<string> {
   return `streams:${addon.id}:${fingerprint.slice(0, 16)}:${req.type}:${req.rawId}`;
 }
 
-type CachedOutput = Omit<SearchOutput, "fromCache" | "refreshing">;
+type CachedOutput = StreamPool;
 interface CacheEntry {
   /** when the result was computed, ms */
   at: number;
@@ -153,30 +156,24 @@ const degraded = (out: CachedOutput) => out.streams.length === 0 || out.warnings
 /** keys being refreshed in this isolate (one background refresh per key at a time) */
 const refreshing = new Set<string>();
 
-/** Drops streams whose hash is marked failed; a failing lookup leaves the list as is. */
-async function withoutFailed(out: SearchOutput, input: SearchInput): Promise<SearchOutput> {
-  if (!input.failedHashes || out.hashes.length === 0) return out;
-  let failed: Set<string>;
-  try {
-    failed = await input.failedHashes(out.hashes);
-  } catch {
-    return out;
-  }
-  if (failed.size === 0) return out;
-  const keep = out.hashes.map((h) => !failed.has(h));
+export async function searchStreams(input: SearchInput): Promise<SearchOutput> {
+  const pool = await withoutFailed(await searchPool(input), input.failedHashes);
+  const p = withLimits(pool, input.addon.filters);
   return {
-    ...out,
-    streams: out.streams.filter((_, i) => keep[i]),
-    previewRows: out.previewRows.filter((_, i) => keep[i]),
-    hashes: out.hashes.filter((_, i) => keep[i]),
+    meta: p.meta,
+    streams: p.streams,
+    totalFound: p.totalFound,
+    previewRows: p.previewRows,
+    hashes: p.hashes,
+    warnings: p.warnings,
+    fromCache: p.fromCache,
+    refreshing: p.refreshing,
   };
 }
 
-export async function searchStreams(input: SearchInput): Promise<SearchOutput> {
-  return withoutFailed(await searchStreamsUnfiltered(input), input);
-}
+type ServedPool = StreamPool & Pick<SearchOutput, "fromCache" | "refreshing">;
 
-async function searchStreamsUnfiltered(input: SearchInput): Promise<SearchOutput> {
+async function searchPool(input: SearchInput): Promise<ServedPool> {
   const { env, useCache = true, background } = input;
   const now = input.now ?? Date.now;
   const key = useCache ? await cacheKey(input) : null;
@@ -237,6 +234,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     totalFound: 0,
     previewRows: [],
     hashes: [],
+    resolutions: [],
     warnings,
   });
 
@@ -341,14 +339,21 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     warn("debrid availability check failed", err);
   }
 
-  // 7. final filter + format (uncached TorBox results, when allowed, rank after cached ones)
+  // 7. final filter + rank into the pool (the addon's limits are applied when serving);
+  // uncached TorBox results, when allowed, rank after cached ones
   const profile = queuesUncached(account.provider, addon.filters)
     ? cachedFirst(addon.filters)
     : addon.filters;
-  const final = engine.applyFilters(candidates, profile, req, meta);
+  const poolProfile: FilterProfile = {
+    ...profile,
+    maxResults: REFILL_POOL_MAX,
+    maxPerResolution: 0,
+  };
+  const final = engine.applyFilters(candidates, poolProfile, req, meta);
   const streams: StremioStream[] = [];
   const previewRows: PreviewStream[] = [];
   const hashes: string[] = [];
+  const resolutions: string[] = [];
   const m = titleId(req, meta);
   for (const c of final) {
     const url = playUrl(origin, addon.token, c.infoHash, c.result.title, {
@@ -362,6 +367,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     const stream = engine.formatStream(c, { addonName: addon.name, playUrl: url, meta, req });
     streams.push(stream);
     hashes.push(c.infoHash);
+    resolutions.push(c.parsed.resolution);
     previewRows.push({
       name: stream.name,
       description: stream.description,
@@ -370,5 +376,5 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
       sizeBytes: c.file?.sizeBytes ?? c.result.sizeBytes,
     });
   }
-  return { meta, streams, totalFound, previewRows, hashes, warnings };
+  return { meta, streams, totalFound, previewRows, hashes, resolutions, warnings };
 }
