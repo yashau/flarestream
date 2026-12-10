@@ -161,28 +161,32 @@ fieldset {
 /*
  * Scroll gutter: reserve the scrollbar's width on every vertical scroller, so content does not
  * shift sideways when a scrollbar appears or disappears (a page grows past the viewport, a
- * dialog's content becomes scrollable, a preview loads). The page scrolls on <html> (the
- * sidebar inset is not a scroll container). Dialogs that can scroll set `overflow-y-auto` at
- * their call sites; on the content slots without overflow this is a no-op. `.scroll-gutter` is
- * for in-page scroll regions. When a dialog opens, Base UI's scroll lock sees the stable gutter
- * on <html> and only sets `overflow: hidden` (no padding compensation), so nothing doubles up.
+ * dialog's body becomes scrollable, a preview loads). The page scrolls on <html> (the sidebar
+ * inset is not a scroll container). `.scroll-gutter` is for in-page scroll regions. When a
+ * dialog opens, Base UI's scroll lock sees the stable gutter on <html> and only sets
+ * `overflow: hidden` (no padding compensation), so nothing doubles up.
  * Only for fine pointers: touch devices draw overlay scrollbars that take no space anyway.
  * Not applied to select / dropdown popups: they are sized to their anchor and never change
  * scrollability while open, so a gutter would only leave an empty strip inside every menu.
+ *
+ * Dialog, alert-dialog and sheet content roots get no gutter and never scroll themselves: a
+ * gutter there (even on both edges) left empty strips at the sides and kept the footer's band
+ * off the dialog's edges. A dialog that can outgrow the viewport scrolls a DialogBody
+ * (components/dialog-body.tsx) between its header and footer instead. The body spans the
+ * dialog's full width; its thin scrollbar's gutter is always reserved and replaces that much of
+ * the body's 1rem right padding (--thin-scrollbar-width, measured by lib/scrollbar-width.ts), so
+ * the content keeps equal 1rem margins whether or not it scrolls, and nothing moves when it
+ * starts to. At least 0.25rem stays, so a focus ring never touches the scrollbar.
  */
 @media (pointer: fine) {
   html,
   .scroll-gutter {
     scrollbar-gutter: stable;
   }
-  /*
-   * Dialogs and sheets reserve the gutter on both sides, so the content keeps equal margins left
-   * and right (a one-sided gutter left the right margin twice the left one).
-   */
-  [data-slot="dialog-content"],
-  [data-slot="alert-dialog-content"],
-  [data-slot="sheet-content"] {
-    scrollbar-gutter: stable both-edges;
+  [data-slot="dialog-body"] {
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    padding-right: max(0.25rem, 1rem - var(--thin-scrollbar-width, 0px));
   }
 }
 
@@ -190,7 +194,7 @@ fieldset {
  * The dialog's close (X) button sits on the title's centre line: the title is one 16 px line
  * under the content's 16 px padding (centre 1.5rem), and the button is centred on that whatever
  * its height (28 px, or 44 px on touch screens). Its right edge is the content's right edge
- * (the 1rem padding; it is positioned inside the scroll gutter like the content).
+ * (the 1rem padding; the content root has no scrollbar gutter, so nothing narrows it).
  */
 [data-slot="dialog-content"] > [data-slot="dialog-close"] {
   top: 1.5rem;

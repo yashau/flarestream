@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CircleAlertIcon, ImageOffIcon, InfoIcon, SearchIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { DialogBody, SCROLLING_DIALOG_CONTENT } from "@/components/dialog-body";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,6 +21,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { errorMessage } from "@/lib/api-client";
 import { browsePreviewQuery } from "@/lib/browse-api";
 import { PREVIEW_SKIP_TEXT, TYPE_LABEL } from "@/lib/browse-settings";
+import { cn } from "@/lib/utils";
 import { BrowseSelect } from "./browse-select.tsx";
 
 interface BrowsePreviewDialogProps {
@@ -104,7 +106,7 @@ export function BrowsePreviewDialog({ addonId, defs, browse, onClose }: BrowsePr
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className={cn(SCROLLING_DIALOG_CONTENT, "sm:max-w-2xl")}>
         <DialogHeader>
           <DialogTitle>Preview: {def?.name}</DialogTitle>
           <DialogDescription>
@@ -112,7 +114,7 @@ export function BrowsePreviewDialog({ addonId, defs, browse, onClose }: BrowsePr
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-3">
+        <DialogBody className="flex flex-col gap-3">
           {defs.length > 1 && (
             <ToggleGroup
               variant="outline"
@@ -191,7 +193,7 @@ export function BrowsePreviewDialog({ addonId, defs, browse, onClose }: BrowsePr
               <Items result={result} />
             ) : null}
           </div>
-        </div>
+        </DialogBody>
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>

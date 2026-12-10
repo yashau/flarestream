@@ -2,6 +2,7 @@ import type { DebridAccount } from "@shared/api.ts";
 import { CircleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { DIALOG_FORM, DialogBody, SCROLLING_DIALOG_CONTENT } from "@/components/dialog-body";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,6 +16,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { editAccountFormSchema } from "@/lib/account-form-schema";
+import { cn } from "@/lib/utils";
 import { toUpdateAccountInput } from "@/lib/accounts";
 import { useUpdateAccount } from "@/lib/api";
 import { errorMessage } from "@/lib/api-client";
@@ -38,6 +40,7 @@ function EditAccountForm({ account, onDone }: { account: DebridAccount; onDone: 
 
   return (
     <form
+      className={DIALOG_FORM}
       noValidate
       autoComplete="off"
       onSubmit={(e) => {
@@ -45,88 +48,90 @@ function EditAccountForm({ account, onDone }: { account: DebridAccount; onDone: 
         void form.handleSubmit().catch(() => undefined);
       }}
     >
-      <FieldGroup>
-        <form.Field name="name">
-          {(field) => {
-            const errors = visibleErrors(field.state.meta);
-            return (
-              <Field data-invalid={errors.length > 0}>
-                <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
-                <Input
-                  id={`${id}-name`}
-                  autoComplete="off"
-                  value={field.state.value}
-                  onChange={(e) => field.handleChange(e.target.value)}
-                  onBlur={field.handleBlur}
-                  aria-invalid={errors.length > 0}
-                />
-                <FieldError errors={errors} />
-              </Field>
-            );
-          }}
-        </form.Field>
-        <form.Field name="apiKey">
-          {(field) => {
-            const errors = visibleErrors(field.state.meta);
-            return (
-              <Field data-invalid={errors.length > 0}>
-                <FieldLabel htmlFor={`${id}-key`}>Replace API key</FieldLabel>
-                <SecretInput
-                  id={`${id}-key`}
-                  placeholder={`Keep ••••${account.keyHint}`}
+      <DialogBody>
+        <FieldGroup>
+          <form.Field name="name">
+            {(field) => {
+              const errors = visibleErrors(field.state.meta);
+              return (
+                <Field data-invalid={errors.length > 0}>
+                  <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
+                  <Input
+                    id={`${id}-name`}
+                    autoComplete="off"
+                    value={field.state.value}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    onBlur={field.handleBlur}
+                    aria-invalid={errors.length > 0}
+                  />
+                  <FieldError errors={errors} />
+                </Field>
+              );
+            }}
+          </form.Field>
+          <form.Field name="apiKey">
+            {(field) => {
+              const errors = visibleErrors(field.state.meta);
+              return (
+                <Field data-invalid={errors.length > 0}>
+                  <FieldLabel htmlFor={`${id}-key`}>Replace API key</FieldLabel>
+                  <SecretInput
+                    id={`${id}-key`}
+                    placeholder={`Keep ••••${account.keyHint}`}
+                    value={field.state.value}
+                    onChange={field.handleChange}
+                    onBlur={field.handleBlur}
+                    invalid={errors.length > 0}
+                  />
+                  <FieldDescription>
+                    Leave empty to keep the current key. Addons on this account use the new key from
+                    now on; their install links don't change.
+                  </FieldDescription>
+                  <FieldError errors={errors} />
+                </Field>
+              );
+            }}
+          </form.Field>
+          {account.provider === "torbox" ? (
+            <form.Field name="maxAddons">
+              {(field) => (
+                <MaxAddonsField
+                  id={`${id}-max`}
                   value={field.state.value}
                   onChange={field.handleChange}
                   onBlur={field.handleBlur}
-                  invalid={errors.length > 0}
+                  errors={visibleErrors(field.state.meta)}
                 />
-                <FieldDescription>
-                  Leave empty to keep the current key. Addons on this account use the new key from
-                  now on; their install links don't change.
-                </FieldDescription>
-                <FieldError errors={errors} />
-              </Field>
-            );
-          }}
-        </form.Field>
-        {account.provider === "torbox" ? (
-          <form.Field name="maxAddons">
-            {(field) => (
-              <MaxAddonsField
-                id={`${id}-max`}
-                value={field.state.value}
-                onChange={field.handleChange}
-                onBlur={field.handleBlur}
-                errors={visibleErrors(field.state.meta)}
-              />
-            )}
-          </form.Field>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            Real-Debrid streams to one place at a time, so each key serves one person. Give others
-            their own Real-Debrid key, or share a TorBox account.
-          </p>
-        )}
-        {update.isError && (
-          <Alert variant="destructive">
-            <CircleAlertIcon aria-hidden />
-            <AlertTitle>Couldn't save</AlertTitle>
-            <AlertDescription>{errorMessage(update.error)}</AlertDescription>
-          </Alert>
-        )}
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onDone}>
-            Cancel
-          </Button>
-          <form.Subscribe selector={(s) => s.isSubmitting}>
-            {(isSubmitting) => (
-              <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting && <Spinner data-icon="inline-start" />}
-                Save
-              </Button>
-            )}
-          </form.Subscribe>
-        </DialogFooter>
-      </FieldGroup>
+              )}
+            </form.Field>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Real-Debrid streams to one place at a time, so each key serves one person. Give others
+              their own Real-Debrid key, or share a TorBox account.
+            </p>
+          )}
+          {update.isError && (
+            <Alert variant="destructive">
+              <CircleAlertIcon aria-hidden />
+              <AlertTitle>Couldn't save</AlertTitle>
+              <AlertDescription>{errorMessage(update.error)}</AlertDescription>
+            </Alert>
+          )}
+        </FieldGroup>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDone}>
+          Cancel
+        </Button>
+        <form.Subscribe selector={(s) => s.isSubmitting}>
+          {(isSubmitting) => (
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting && <Spinner data-icon="inline-start" />}
+              Save
+            </Button>
+          )}
+        </form.Subscribe>
+      </DialogFooter>
     </form>
   );
 }
@@ -144,7 +149,7 @@ export function EditAccountDialog({ account, onOpenChange }: EditAccountDialogPr
 
   return (
     <Dialog open={account !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className={cn(SCROLLING_DIALOG_CONTENT, "sm:max-w-lg")}>
         <DialogHeader>
           <DialogTitle>Edit {shown?.name}</DialogTitle>
           <DialogDescription>

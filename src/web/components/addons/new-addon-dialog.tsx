@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleCheckIcon } from "lucide-react";
 import { useState } from "react";
+import { DialogBody, SCROLLING_DIALOG_CONTENT } from "@/components/dialog-body";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { accountsQuery, templatesQuery } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { QueryError } from "../query-error.tsx";
 import { NewAddonForm } from "./new-addon-form.tsx";
 import { SharePanel } from "./share-panel.tsx";
@@ -35,23 +37,25 @@ function FormBody({
 
   if (accounts.isPending || templates.isPending) {
     return (
-      <div className="flex flex-col gap-4" aria-busy>
+      <DialogBody className="flex flex-col gap-4" aria-busy>
         <Skeleton className="h-8 w-full" />
         <Skeleton className="h-8 w-full" />
         <Skeleton className="h-8 w-full" />
         <Skeleton className="h-32 w-full" />
-      </div>
+      </DialogBody>
     );
   }
   if (accounts.isError || templates.isError) {
     return (
-      <QueryError
-        error={accounts.error ?? templates.error}
-        onRetry={() => {
-          void accounts.refetch();
-          void templates.refetch();
-        }}
-      />
+      <DialogBody>
+        <QueryError
+          error={accounts.error ?? templates.error}
+          onRetry={() => {
+            void accounts.refetch();
+            void templates.refetch();
+          }}
+        />
+      </DialogBody>
     );
   }
   // With no accounts the form starts on "their own key", which creates one.
@@ -78,7 +82,7 @@ export function NewAddonDialog({ open, onOpenChange }: NewAddonDialogProps) {
         if (!isOpen) setCreated(null);
       }}
     >
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className={cn(SCROLLING_DIALOG_CONTENT, "sm:max-w-lg")}>
         {created ? (
           <>
             <DialogHeader>
@@ -88,7 +92,9 @@ export function NewAddonDialog({ open, onOpenChange }: NewAddonDialogProps) {
               </DialogTitle>
               <DialogDescription>Send {created.recipient} the install link.</DialogDescription>
             </DialogHeader>
-            <SharePanel addon={created} />
+            <DialogBody>
+              <SharePanel addon={created} />
+            </DialogBody>
             <DialogFooter>
               <Button
                 variant="outline"
