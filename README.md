@@ -63,16 +63,16 @@ Open the URL `cf dev` prints. Local state (D1, KV) lives in `.cloudflare/state`.
 
 1. Log in: `mise exec -- cf auth login`.
 2. **Use a custom domain** (recommended). The Worker caches results with the Cache API, and
-   the Cache API does nothing on `*.workers.dev`. Add your hostname, on a zone in the same
-   account, to `cloudflare.config.ts`:
+   the Cache API does nothing on `*.workers.dev`. The hostname, on a zone in the same account,
+   is read from `FLARESTREAM_DOMAIN` so it stays out of the repository. Put it in a git-ignored
+   `mise.local.toml` (mise loads it for every `mise exec` / `mise run`):
 
-   ```ts
-   worker: {
-     name: "flarestream",
-     domains: ["stream.example.com"],
-     // …
-   }
+   ```toml
+   [env]
+   FLARESTREAM_DOMAIN = "stream.example.com"
    ```
+
+   Comma-separate several hostnames. Without it the Worker is only on its `*.workers.dev` address.
 
 3. Put the production secrets in a git-ignored file such as `.dev.vars.production`. Use the
    same keys as above, with the real Access values from the next section. Then deploy:

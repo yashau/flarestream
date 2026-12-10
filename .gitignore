@@ -14,3 +14,6 @@ dist
 .lead/
 .claude/
 HANDOFF.md
+
+# Local mise overrides (private values such as FLARESTREAM_DOMAIN)
+mise.local.toml

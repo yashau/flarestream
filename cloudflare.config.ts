@@ -11,9 +11,25 @@ export const D1_NAME = "flarestream";
  */
 export const LOCAL_D1_ID = "00000000-0000-4000-8000-0000f1a5e000";
 
+/**
+ * Custom hostname(s) for the deployed Worker, from the environment so a private domain never lands
+ * in this public repository. Set it in a git-ignored `mise.local.toml`:
+ *   [env]
+ *   FLARESTREAM_DOMAIN = "stream.example.com"
+ * Comma-separate several hostnames. Unset: the Worker is only on its *.workers.dev address.
+ */
+// The config runs in Node (cf CLI); the Worker never sees this.
+const configEnv = (globalThis as { process?: { env: Record<string, string | undefined> } }).process
+  ?.env;
+const DOMAINS = (configEnv?.FLARESTREAM_DOMAIN ?? "")
+  .split(",")
+  .map((d) => d.trim())
+  .filter((d) => d !== "");
+
 export default defineConfig(({ mode }) => ({
   worker: {
     name: "flarestream",
+    ...(DOMAINS.length > 0 ? { domains: DOMAINS } : {}),
     compatibilityDate: "2026-12-01",
     entrypoint,
     assets: {
