@@ -6,6 +6,7 @@
 import type { HashlistLookup, MediaMeta, MediaRequest, SourceResult } from "../../core/types.ts";
 import type { SqlDatabase } from "../../db/d1-repo.ts";
 import { titleKey } from "../../engine/text.ts";
+import { errorMessage } from "../../lib/env.ts";
 import type { SourceFactory } from "../registry.ts";
 import { DmmStore } from "./store.ts";
 
@@ -60,7 +61,17 @@ export async function searchHashlists(
 /** Builds ctx.hashlists from the D1 database (for whoever assembles the SourceContext). */
 export function createHashlistLookup(db: SqlDatabase): HashlistLookup {
   const store = new DmmStore(db);
-  return { search: (meta, req) => searchHashlists(store, meta, req) };
+  return {
+    async search(meta, req) {
+      try {
+        return await searchHashlists(store, meta, req);
+      } catch (err) {
+        // a failing D1 query must reach the Worker logs, not only a stream preview's warnings
+        console.error(`dmm: search for ${req.rawId} failed: ${errorMessage(err)}`);
+        throw err;
+      }
+    },
+  };
 }
 
 /** "dmm" kind: no settings, no secret; reads ctx.hashlists. */
