@@ -20,6 +20,8 @@ export const SOURCE_KINDS = [
   "yts",
   "eztv",
   "tpb",
+  "rutor",
+  "comando",
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
@@ -128,6 +130,18 @@ export const SOURCE_CONFIG_SCHEMAS = {
     url: httpUrl.optional().describe("Pirate Bay API URL or a mirror (default https://apibay.org)"),
     timeoutMs,
   }),
+  /** Rutor (Russian) HTML search by Russian and English title (url default RUTOR_DEFAULT_URL) */
+  rutor: z.object({
+    url: httpUrl.optional().describe("Rutor URL or a mirror (default https://rutor.info)"),
+    timeoutMs,
+  }),
+  /** Comando (Brazilian Portuguese) WordPress API search (url default COMANDO_DEFAULT_URL) */
+  comando: z.object({
+    url: httpUrl
+      .optional()
+      .describe("Comando URL; the domain changes often (default https://comando1.com)"),
+    timeoutMs,
+  }),
 } satisfies Record<SourceKind, z.ZodType>;
 
 export const NYAA_DEFAULT_URL = "https://nyaa.si";
@@ -141,6 +155,10 @@ export const YTS_DEFAULT_URL = "https://movies-api.accel.li";
 export const EZTV_DEFAULT_URL = "https://eztvx.to";
 /** the JSON API the Pirate Bay site itself calls */
 export const TPB_DEFAULT_URL = "https://apibay.org";
+/** rutor.is serves the same site */
+export const RUTOR_DEFAULT_URL = "https://rutor.info";
+/** comando.to redirects here (checked 2026-12-10); older domains are seized or challenged */
+export const COMANDO_DEFAULT_URL = "https://comando1.com";
 
 export type SourceConfigOf<K extends SourceKind> = z.infer<(typeof SOURCE_CONFIG_SCHEMAS)[K]>;
 export type SourceConfig = SourceConfigOf<SourceKind>;
@@ -244,6 +262,22 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     label: "The Pirate Bay",
     description:
       "Searches The Pirate Bay's video categories by IMDb id, then by title; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  rutor: {
+    label: "Rutor (Russian)",
+    description:
+      "Searches Rutor for films and TV, mostly with Russian audio, by Russian and English title; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  comando: {
+    label: "Comando (Brazilian Portuguese)",
+    description:
+      "Searches Comando for Brazilian Portuguese dubbed films and TV by title; no account. A public site that may block Cloudflare IP addresses; its domain changes often.",
     secret: "none",
     secretLabel: "",
     creatable: true,

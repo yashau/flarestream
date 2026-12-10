@@ -154,11 +154,17 @@ only see a hint.
   through EZTV's JSON API.
 - **The Pirate Bay**: films and TV from its video categories, through its JSON search API, by
   IMDb id first and then by title.
+- **Rutor**: Russian films and TV (mostly Russian audio, usually with English titles too),
+  searched by the Russian title (from TMDB's translations) and the English title.
+- **Comando**: Brazilian Portuguese dubbed films and TV through its WordPress API; only
+  magnets named for the requested title and year (or season) are kept. Its domain changes
+  often: point the source's URL at the current one.
 - **DMM hash lists**: see below.
 
-YTS, EZTV and The Pirate Bay are public sites that need no account. Each source's base URL
-can point at a mirror. **They may block datacenter IP addresses, including Cloudflare's**, so
-expect them to fail from a Worker at times.
+YTS, EZTV, The Pirate Bay, Rutor and Comando are public sites that need no account. Each
+source's base URL can point at a mirror. **They may block datacenter IP addresses, including
+Cloudflare's**, so expect them to fail from a Worker at times. A site that answers HTTP 429
+or 403 is left alone for a few minutes instead of being asked again.
 
 Results are merged by info hash (also read from magnet links), keeping the most seeders, a
 known size and the most informative title. Releases with the same title and exact size under
