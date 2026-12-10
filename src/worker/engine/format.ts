@@ -1,0 +1,152 @@
+/**
+ * Stremio stream formatting: compact left column (addon + resolution + cache glyph) and a
+ * multi-line description: release, quality, audio/languages, size/seeders/origin, pack note.
+ */
+import type { Candidate, FormatContext, StremioStream } from "../core/types.ts";
+import type { AudioTag, Codec, Resolution, Source, VisualTag } from "@shared/filters.ts";
+import { VISUAL_TAGS } from "@shared/filters.ts";
+import { BYTES_PER_GB } from "./rank.ts";
+import { basename } from "./text.ts";
+
+export const CACHE_GLYPH = { cached: "⚡", uncached: "⏳", unknown: "⏳" } as const;
+
+const RESOLUTION_LABEL: Record<Resolution, string> = {
+  "2160p": "4K",
+  "1440p": "1440p",
+  "1080p": "1080p",
+  "720p": "720p",
+  "576p": "576p",
+  "480p": "480p",
+  unknown: "SD?",
+};
+
+const SOURCE_LABEL: Record<Source, string> = {
+  remux: "BluRay REMUX",
+  bluray: "BluRay",
+  webdl: "WEB-DL",
+  webrip: "WEBRip",
+  hdtv: "HDTV",
+  dvd: "DVD",
+  screener: "SCR",
+  telesync: "TS",
+  cam: "CAM",
+  unknown: "",
+};
+
+const CODEC_LABEL: Record<Codec, string> = {
+  av1: "AV1",
+  hevc: "HEVC",
+  avc: "AVC",
+  vc1: "VC-1",
+  mpeg2: "MPEG-2",
+  xvid: "XviD",
+  unknown: "",
+};
+
+const VISUAL_LABEL: Record<VisualTag, string> = {
+  dv: "DV",
+  hdr10plus: "HDR10+",
+  hdr10: "HDR10",
+  hdr: "HDR",
+  hlg: "HLG",
+  "10bit": "10bit",
+  "3d": "3D",
+};
+
+const AUDIO_LABEL: Record<AudioTag, string> = {
+  atmos: "Atmos",
+  truehd: "TrueHD",
+  dtsx: "DTS:X",
+  dtshdma: "DTS-HD MA",
+  dts: "DTS",
+  ddp: "DD+",
+  dd: "DD",
+  aac: "AAC",
+  flac: "FLAC",
+  opus: "Opus",
+  mp3: "MP3",
+};
+
+export function formatBytes(bytes: number): string {
+  const gb = bytes / BYTES_PER_GB;
+  if (gb >= 1) return `${gb.toFixed(gb >= 10 ? 1 : 2)} GB`;
+  return `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
+}
+
+function span(nums: number[]): string {
+  const first = nums[0];
+  const last = nums[nums.length - 1];
+  if (first === undefined || last === undefined) return "";
+  const contiguous = nums.every((n, i) => n === first + i);
+  if (nums.length === 1) return String(first);
+  return contiguous ? `${first}–${last}` : nums.join(", ");
+}
+
+function packNote(c: Candidate): string | null {
+  const p = c.parsed;
+  if (p.isComplete && p.seasons.length === 0) return "📦 Complete series";
+  if (p.isPack && p.seasons.length > 1) {
+    return `📦 Seasons ${span(p.seasons)} pack${p.isComplete ? " (complete)" : ""}`;
+  }
+  if (p.isPack && p.seasons.length === 1) return `📦 Season ${span(p.seasons)} pack`;
+  if (p.episodes.length > 1) return `📦 Episodes ${span(p.episodes)}`;
+  return null;
+}
+
+function cacheGlyph(cached: boolean | null): string {
+  if (cached === true) return CACHE_GLYPH.cached;
+  return cached === false ? CACHE_GLYPH.uncached : CACHE_GLYPH.unknown;
+}
+
+/** Stable key so Stremio's autoplay-next stays on an equivalent release. */
+export function bingeGroup(c: Candidate): string {
+  const p = c.parsed;
+  const visual = VISUAL_TAGS.filter((t) => p.visual.includes(t)).join("+") || "sdr";
+  return `flarestream|${p.resolution}|${p.source}|${visual}|${p.codec}`;
+}
+
+export function formatStream(candidate: Candidate, ctx: FormatContext): StremioStream {
+  const p = candidate.parsed;
+  const file = candidate.file;
+
+  const quality = [
+    p.resolution === "unknown" ? "" : p.resolution,
+    SOURCE_LABEL[p.source],
+    CODEC_LABEL[p.codec],
+    VISUAL_TAGS.filter((t) => p.visual.includes(t))
+      .map((t) => VISUAL_LABEL[t])
+      .join(" "),
+  ].filter(Boolean);
+
+  const audio = [...p.audio.map((a) => AUDIO_LABEL[a]), p.channels ?? ""].filter(Boolean).join(" ");
+  const langs = p.languages.map((l) => l.toUpperCase()).join(" / ");
+  const audioLine = [audio ? `🔊 ${audio}` : "", langs ? `🌐 ${langs}` : ""].filter(Boolean);
+
+  const size = file?.sizeBytes ?? candidate.result.sizeBytes;
+  const stats = [
+    size !== null ? `💾 ${formatBytes(size)}` : "",
+    candidate.result.seeders !== null ? `👤 ${candidate.result.seeders}` : "",
+    candidate.result.origin ? `🔎 ${candidate.result.origin}` : "",
+  ].filter(Boolean);
+
+  const lines = [
+    file ? basename(file.name) : candidate.result.title,
+    quality.join(" • "),
+    audioLine.join(" • "),
+    stats.join(" • "),
+    packNote(candidate) ?? "",
+  ].filter(Boolean);
+
+  const behaviorHints: NonNullable<StremioStream["behaviorHints"]> = {
+    bingeGroup: bingeGroup(candidate),
+    filename: file ? basename(file.name) : candidate.result.title,
+  };
+  if (file) behaviorHints.videoSize = file.sizeBytes;
+
+  return {
+    name: `${ctx.addonName}\n${RESOLUTION_LABEL[p.resolution]} ${cacheGlyph(candidate.cached)}`,
+    description: lines.join("\n"),
+    url: ctx.playUrl,
+    behaviorHints,
+  };
+}

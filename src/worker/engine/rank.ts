@@ -1,0 +1,149 @@
+/**
+ * Ranking: one numeric score per sort key (higher = better), compared in `profile.sort` order. */
+import type { Candidate, MediaMeta } from "../core/types.ts";
+import type { AudioTag, FilterProfile, SortKey } from "@shared/filters.ts";
+import { RESOLUTIONS, SOURCES } from "@shared/filters.ts";
+
+/** Releases with no language tag are assumed to be in this language (scene default). */
+export const UNTAGGED_LANGUAGE = "en";
+/** Used only for *ranking* packs by size when TMDB episode counts are unknown. */
+export const DEFAULT_EPISODES_PER_SEASON = 10;
+
+/** Sizes in profiles are "GB" in the binary sense (GiB), matching what torrent clients show. */
+export const BYTES_PER_GB = 1024 ** 3;
+
+const AUDIO_SCORE: Record<AudioTag, number> = {
+  atmos: 9,
+  dtsx: 9,
+  truehd: 8,
+  dtshdma: 8,
+  flac: 6,
+  ddp: 5,
+  dts: 5,
+  dd: 4,
+  opus: 3,
+  aac: 2,
+  mp3: 1,
+};
+
+function cachedScore(c: Candidate): number {
+  return c.cached === true ? 2 : c.cached === null ? 1 : 0;
+}
+
+function visualScore(c: Candidate, profile: FilterProfile): number {
+  if (!profile.preferHdr || profile.hdrMode === "sdr-only") return 0;
+  const v = new Set(c.parsed.visual);
+  const hdrLayer = v.has("hdr10plus") ? 2 : v.has("hdr10") || v.has("hdr") || v.has("hlg") ? 1 : 0;
+  if (v.has("dv") && profile.hdrMode === "any") return 3 + hdrLayer / 10;
+  return hdrLayer;
+}
+
+function codecScore(c: Candidate): number {
+  const codec = c.parsed.codec;
+  if (codec === "av1" || codec === "hevc") return 2;
+  if (codec === "avc") return 1;
+  return codec === "unknown" ? 0.5 : 0;
+}
+
+function audioScore(c: Candidate): number {
+  const best = Math.max(0, ...c.parsed.audio.map((a) => AUDIO_SCORE[a]));
+  const ch = c.parsed.channels ? Number.parseFloat(c.parsed.channels) : 0;
+  return best * 10 + (Number.isFinite(ch) ? ch : 0);
+}
+
+/** Number of episodes a pack holds, from TMDB counts when known. */
+export function packEpisodeCount(c: Candidate, meta: MediaMeta): number | null {
+  const counts = meta.seasonEpisodeCounts;
+  if (!counts) return null;
+  const p = c.parsed;
+  const seasons =
+    p.seasons.length > 0
+      ? p.seasons
+      : p.isComplete
+        ? Object.keys(counts)
+            .map(Number)
+            .filter((s) => s > 0)
+        : [];
+  if (seasons.length === 0) return null;
+  let total = 0;
+  for (const s of seasons) {
+    const n = counts[s];
+    if (n === undefined) return null;
+    total += n;
+  }
+  return total > 0 ? total : null;
+}
+
+/**
+ * Size of what will actually play: the selected file, the movie, or one episode's share of a
+ * multi-episode / pack release. `estimate` allows a default episode count for packs (ranking only).
+ */
+export function playableSize(
+  c: Candidate,
+  meta: MediaMeta,
+  isMovie: boolean,
+  estimate: boolean,
+): number | null {
+  if (c.file) return c.file.sizeBytes;
+  const size = c.result.sizeBytes;
+  if (size === null) return null;
+  if (isMovie) return size;
+  const p = c.parsed;
+  if (!p.isPack) return size / Math.max(1, p.episodes.length);
+  const count = packEpisodeCount(c, meta);
+  if (count !== null) return size / count;
+  if (!estimate) return null;
+  return size / (Math.max(1, p.seasons.length) * DEFAULT_EPISODES_PER_SEASON);
+}
+
+export function languageScore(languages: string[], preferred: string[]): number {
+  if (preferred.length === 0) return 0;
+  const named = languages.filter((l) => l !== "multi");
+  const multi = languages.includes("multi");
+  const effective = named.length > 0 ? named : multi ? [] : [UNTAGGED_LANGUAGE];
+  const idx = preferred.findIndex((p) => effective.includes(p));
+  if (idx >= 0) return (preferred.length - idx) * 2;
+  return multi ? 1 : 0;
+}
+
+type Scorer = (c: Candidate) => number;
+
+export function scorers(
+  profile: FilterProfile,
+  meta: MediaMeta,
+  isMovie: boolean,
+): Record<SortKey, Scorer> {
+  return {
+    cached: cachedScore,
+    resolution: (c) => RESOLUTIONS.length - RESOLUTIONS.indexOf(c.parsed.resolution),
+    source: (c) => SOURCES.length - SOURCES.indexOf(c.parsed.source),
+    visual: (c) => visualScore(c, profile),
+    codec: codecScore,
+    audio: audioScore,
+    size: (c) => playableSize(c, meta, isMovie, true) ?? -1,
+    seeders: (c) => c.result.seeders ?? -1,
+    language: (c) => languageScore(c.parsed.languages, profile.preferredLanguages),
+  };
+}
+
+/** Stable sort by the profile's keys; `prefer` season packs breaks remaining ties. */
+export function rankCandidates(
+  candidates: Candidate[],
+  profile: FilterProfile,
+  meta: MediaMeta,
+  isMovie: boolean,
+): Candidate[] {
+  const all = scorers(profile, meta, isMovie);
+  const keys = profile.sort.map((k) => all[k]);
+  const preferPacks = !isMovie && profile.seasonPacks === "prefer";
+  const rows = candidates.map((c, i) => ({ c, i, s: keys.map((f) => f(c)) }));
+  rows.sort((a, b) => {
+    for (let k = 0; k < keys.length; k++) {
+      const d = (b.s[k] ?? 0) - (a.s[k] ?? 0);
+      if (d !== 0) return d;
+    }
+    if (preferPacks && a.c.parsed.isPack !== b.c.parsed.isPack) return a.c.parsed.isPack ? -1 : 1;
+    return a.i - b.i;
+  });
+  return rows.map((r) => r.c);
+}
