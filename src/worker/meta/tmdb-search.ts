@@ -1,0 +1,126 @@
+/**
+ * TMDB title search for names without ids (the debrid library catalog): parsed title (+ year)
+ * → TMDB id, display name, poster, and the IMDb id from external_ids.
+ * Endpoints (developer.themoviedb.org): GET /3/search/movie?query=&year=,
+ * GET /3/search/tv?query=&first_air_date_year=, GET /3/{movie|tv}/{id}/external_ids.
+ * 429s are retried with backoff by lib/http.ts like every other TMDB call.
+ */
+import type { MediaType } from "../core/types.ts";
+import { fetchJson, HttpError } from "../lib/http.ts";
+import { normalizeTitle } from "../sources/merge.ts";
+import { parseYear } from "./fragment.ts";
+import { detectTmdbAuthMode, TMDB_BASE } from "./tmdb.ts";
+
+export const TMDB_POSTER_BASE = "https://image.tmdb.org/t/p/w342";
+/** search results considered for a title match */
+const CONSIDER = 10;
+
+export interface TitleMatch {
+  tmdbId: number | null;
+  /** null when TMDB lists no IMDb id for the title */
+  imdbId: string | null;
+  name: string;
+  year: number | null;
+  poster: string | null;
+}
+
+interface SearchHit {
+  id?: number;
+  title?: string;
+  name?: string;
+  original_title?: string;
+  original_name?: string;
+  release_date?: string;
+  first_air_date?: string;
+  poster_path?: string | null;
+}
+
+export interface TmdbSearch {
+  find(type: MediaType, title: string, year: number | null): Promise<TitleMatch | null>;
+}
+
+/**
+ * The best hit: the first whose title or original title equals the searched title
+ * (normalised), else the first released in the searched year. Null: nothing convincing.
+ */
+export function pickHit(
+  hits: readonly SearchHit[],
+  title: string,
+  year: number | null,
+): SearchHit | null {
+  const want = normalizeTitle(title);
+  const list = hits.filter((h) => typeof h.id === "number").slice(0, CONSIDER);
+  const named = list.find((h) =>
+    [h.title, h.name, h.original_title, h.original_name].some(
+      (t) => t && normalizeTitle(t) === want,
+    ),
+  );
+  if (named) return named;
+  if (year === null) return null;
+  return list.find((h) => parseYear(h.release_date ?? h.first_air_date) === year) ?? null;
+}
+
+export function createTmdbSearch(
+  apiKey: string,
+  opts: { fetch?: typeof fetch; timeoutMs?: number } = {},
+): TmdbSearch {
+  const key = apiKey.trim();
+  const mode = detectTmdbAuthMode(key);
+
+  async function get<T>(path: string, params: Record<string, string>): Promise<T | null> {
+    const url = new URL(TMDB_BASE + path);
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    const headers: Record<string, string> = {};
+    if (mode === "v4-bearer") headers.authorization = `Bearer ${key}`;
+    else url.searchParams.set("api_key", key);
+    try {
+      return await fetchJson<T>(url.toString(), {
+        headers,
+        label: "TMDB",
+        secrets: [key],
+        timeoutMs: opts.timeoutMs ?? 6000,
+        retries: 1,
+        ...(opts.fetch ? { fetch: opts.fetch } : {}),
+      });
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 404) return null;
+      throw err;
+    }
+  }
+
+  async function search(type: MediaType, title: string, year: number | null) {
+    const params: Record<string, string> = {
+      query: title,
+      include_adult: "false",
+      language: "en-US",
+    };
+    if (year !== null) params[type === "movie" ? "year" : "first_air_date_year"] = String(year);
+    const body = await get<{ results?: SearchHit[] }>(
+      `/search/${type === "movie" ? "movie" : "tv"}`,
+      params,
+    );
+    return Array.isArray(body?.results) ? body.results : [];
+  }
+
+  return {
+    async find(type, title, year) {
+      if (!title.trim()) return null;
+      let hit = pickHit(await search(type, title, year), title, year);
+      // a wrong or missing year in the release name: once more without it
+      if (!hit && year !== null) hit = pickHit(await search(type, title, null), title, null);
+      if (!hit || typeof hit.id !== "number") return null;
+      const ids = await get<{ imdb_id?: string | null }>(
+        `/${type === "movie" ? "movie" : "tv"}/${hit.id}/external_ids`,
+        {},
+      );
+      const imdb = ids?.imdb_id?.trim();
+      return {
+        tmdbId: hit.id,
+        imdbId: imdb && /^tt\d{1,10}$/.test(imdb) ? imdb : null,
+        name: (hit.title ?? hit.name ?? title).trim() || title,
+        year: parseYear(hit.release_date ?? hit.first_air_date),
+        poster: hit.poster_path ? `${TMDB_POSTER_BASE}${hit.poster_path}` : null,
+      };
+    },
+  };
+}

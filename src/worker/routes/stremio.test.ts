@@ -31,15 +31,47 @@ describe("manifest", () => {
       name: "FlareStream",
       description: expect.stringContaining("Alice"),
       logo: `${O}/favicon.svg`,
-      resources: ["stream"],
+      resources: [
+        "stream",
+        "catalog",
+        { name: "meta", types: ["movie", "series"], idPrefixes: ["fslib:"] },
+      ],
       types: ["movie", "series", "anime"],
-      idPrefixes: ["tt", "tmdb:", "tvdb:", "kitsu:"],
-      catalogs: [],
+      idPrefixes: ["tt", "tmdb:", "tvdb:", "kitsu:", "fslib:"],
+      catalogs: ["movie", "series"].map((type) => ({
+        type,
+        id: "fslib-library",
+        name: "Debrid library",
+        extra: [{ name: "search" }, { name: "skip" }],
+      })),
       behaviorHints: { configurable: false, configurationRequired: false },
     });
     await h.call(`/u/${addon.token}/manifest.json`, {}, O);
     expect(h.repo.events.filter((e) => e.kind === "manifest")).toHaveLength(1);
     expect(h.repo.addons.get(addon.id)?.lastSeenAt).toBe(new Date(T0).toISOString());
+  });
+
+  it("is the same whatever the addon's settings (no reinstall after a settings change)", async () => {
+    const h = harness();
+    const plain = await seedAddon(h.repo);
+    const tuned = await seedAddon(h.repo, {
+      id: "1f8fad5b-d9cb-469f-a165-70867728950e",
+      token: "tok_zyxwvutsrqponmlkjihgfedcba9876543210ABCDE",
+      filters: {
+        ...DEFAULT_FILTERS,
+        libraryCatalog: false,
+        cachedOnly: false,
+        sources: ["src-indexer"],
+      },
+    });
+    const shape = async (token: string) => {
+      const m = (await (await h.call(`/u/${token}/manifest.json`, {}, O)).json()) as Record<
+        string,
+        unknown
+      >;
+      return [m.resources, m.types, m.catalogs, m.idPrefixes, m.behaviorHints];
+    };
+    expect(await shape(tuned.token)).toEqual(await shape(plain.token));
   });
 
   it("answers CORS preflight", async () => {

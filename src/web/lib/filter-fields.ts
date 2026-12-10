@@ -44,4 +44,5 @@ export const FILTER_FIELDS = {
   preferChannels: "preferChannels",
   maxPerLanguage: "maxPerLanguage",
   hideUnreleased: "hideUnreleased",
+  libraryCatalog: "libraryCatalog",
 } as const satisfies Record<keyof FilterProfile, keyof FilterProfile>;

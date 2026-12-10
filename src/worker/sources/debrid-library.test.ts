@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { DebridError } from "../debrid/common.ts";
 import { HttpError } from "../lib/http.ts";
-import { titleMatches } from "./debrid-library.ts";
+import { libraryCacheKey, loadLibrary, titleMatches } from "./debrid-library.ts";
 import { json, mockFetch } from "./fetch-mock.ts";
 import { SOURCE_FACTORIES } from "./registry.ts";
 import { SERIES_META, SERIES_REQ, spec, testSourceCtx } from "./test-ctx.ts";
@@ -153,6 +153,59 @@ describe("debrid library source", () => {
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HttpError);
     expect(err).not.toBeInstanceOf(DebridError);
+  });
+
+  it("keeps when each torrent was added, and shares the cached listing with loadLibrary", async () => {
+    const calls = mockFetch((req) =>
+      req.url.hostname === "api.torbox.app"
+        ? json({
+            success: true,
+            data: [
+              {
+                hash: H1,
+                name: "A",
+                size: 1,
+                created_at: "2026-11-30T10:00:00Z",
+                download_finished: true,
+                download_present: true,
+              },
+              {
+                hash: H2,
+                name: "B",
+                created_at: "junk",
+                download_finished: true,
+                download_present: true,
+              },
+            ],
+          })
+        : json([
+            {
+              hash: H3,
+              id: "ABC123",
+              filename: "C",
+              bytes: 2,
+              added: "2026-12-01T08:00:00.000Z",
+              status: "downloaded",
+            },
+          ]),
+    );
+    const { ctx } = testSourceCtx({ debrid: null });
+    const tb = await loadLibrary({ provider: "torbox", apiKey: KEY }, ctx.cache, {});
+    expect(tb.map((i) => [i.hash, i.added])).toEqual([
+      [H1, "2026-11-30T10:00:00.000Z"],
+      [H2, null],
+    ]);
+    const rd = await loadLibrary({ provider: "realdebrid", apiKey: KEY }, ctx.cache, {});
+    expect(rd).toEqual([
+      { hash: H3, name: "C", size: 2, added: "2026-12-01T08:00:00.000Z", id: "ABC123" },
+    ]);
+    // the stream source reads the same cache entry: no third request
+    await make(
+      { provider: "torbox", apiKey: KEY },
+      { ...ctx, debrid: { provider: "torbox", apiKey: KEY } },
+    ).search(SERIES_META, SERIES_REQ, AbortSignal.timeout(5000));
+    expect(calls).toHaveLength(2);
+    expect(await ctx.cache.get(await libraryCacheKey("torbox", KEY))).toEqual(tb);
   });
 
   it("returns nothing without a debrid account", async () => {
