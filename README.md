@@ -145,7 +145,7 @@ only see a hint.
   secret). Streams without an info hash are ignored. **Public addons may rate-limit or block
   Cloudflare IP addresses**, so expect some to fail from a Worker.
 - **Debrid library**: what is already in the playing addon's TorBox or Real-Debrid account,
-  matched by title.
+  matched by title. Any result whose hash is in the account is listed first, marked 📚.
 - **Zilean**: your own Zilean instance (its URL, plus an API key if it has one).
 - **TorBox search**: TorBox's search API. It uses the addon's TorBox key, so it needs a paid
   TorBox plan. Give the source its own TorBox key if some addons use Real-Debrid.
@@ -185,10 +185,15 @@ times.
 
 Results are merged by info hash (also read from magnet links), keeping the most seeders, a
 known size and the most informative title. Releases with the same title and exact size under
-different hashes are collapsed into one, keeping the cached or best-seeded copy. Stream
-descriptions list the sources that found each release (📡), and the admin preview shows a
-count per source. An addon or template can limit which sources it uses (`filters.sources`);
-learned hashes are always included.
+different hashes are collapsed into one, keeping the copy already in the debrid account,
+else the cached, else the best-seeded one. Stream descriptions list the sources that found
+each release (📡), and the admin preview shows a count per source. An addon or template
+can limit which sources it uses (`filters.sources`); learned hashes are always included.
+
+Whatever an addon's sort order, what its debrid account can play now comes first: torrents
+already in the TorBox / Real-Debrid account (📚, known from the Debrid library source's
+listing, so it needs that source), then cached ones (⚡), then the rest (⏳). The addon's sort
+orders each of those groups.
 
 ### Debrid Media Manager hash lists
 
