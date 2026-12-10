@@ -1,0 +1,216 @@
+# FlareStream
+
+A private, multi-user Stremio / Nuvio addon that runs as a single Cloudflare Worker.
+
+You (the owner) manage everything in an admin web UI behind Cloudflare Access. Each person you
+share with gets their own addon with its own filters and debrid account, installed from a
+personal link. Streams come from your Prowlarr indexers, titles from TMDB / TVDB / IMDb, and
+playback from TorBox or Real-Debrid.
+
+- One Worker: admin UI (React SPA) + admin API (`/api/*`) + addons (`/u/<token>/…`).
+- Storage: D1 (accounts, addons, templates, usage events) and KV (caches). Both are created on
+  the first deploy.
+- Debrid API keys are encrypted at rest (AES-GCM with `ENCRYPTION_KEY`).
+
+## Requirements
+
+- [mise](https://mise.jdx.dev). It installs the pinned Node, pnpm, Vite+ (`vp`) and the
+  Cloudflare CLI (`cf`). Don't use globally installed copies.
+- A Cloudflare account (the Workers free plan is enough to start).
+- A Prowlarr instance, a TMDB API key, and a TorBox or Real-Debrid account.
+- Optional: a TVDB API key (better anime / absolute episode numbering).
+
+## Quick start (local)
+
+```sh
+mise install
+mise run install          # pnpm install --frozen-lockfile
+```
+
+Create `.dev.vars` in the project root (git-ignored) with every secret that
+`cloudflare.config.ts` declares:
+
+```sh
+# Leave both empty locally: the admin UI is then open on localhost only.
+ACCESS_TEAM_DOMAIN=
+ACCESS_AUD=
+# base64 of 32 random bytes:
+#   mise exec -- node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+ENCRYPTION_KEY=
+TMDB_API_KEY=
+# Optional. Empty TVDB_PIN when your key has no subscriber PIN.
+TVDB_API_KEY=
+TVDB_PIN=
+PROWLARR_URL=https://prowlarr.example.com
+PROWLARR_API_KEY=
+# Only when Prowlarr sits behind Cloudflare Access (see below); empty otherwise.
+PROWLARR_ACCESS_CLIENT_ID=
+PROWLARR_ACCESS_CLIENT_SECRET=
+```
+
+Then create the local database and start the dev server:
+
+```sh
+mise run db-migrate-local
+mise run dev
+```
+
+Open the URL `cf dev` prints. Local state (D1, KV) lives in `.cloudflare/state`.
+
+## Deploy
+
+1. Log in: `mise exec -- cf auth login`.
+2. **Use a custom domain** (recommended). The Worker caches results with the Cache API, and
+   the Cache API does nothing on `*.workers.dev`. Add your hostname, on a zone in the same
+   account, to `cloudflare.config.ts`:
+
+   ```ts
+   worker: {
+     name: "flarestream",
+     domains: ["stream.example.com"],
+     // …
+   }
+   ```
+
+3. Put the production secrets in a git-ignored file such as `.dev.vars.production`. Use the
+   same keys as above, with the real Access values from the next section. Then deploy:
+
+   ```sh
+   mise exec -- pnpm exec cf deploy --secrets-file .dev.vars.production
+   ```
+
+   The first deploy creates the D1 database (`flarestream`) and the KV namespace. To change one
+   secret later, use `cf workers secrets update`, or redeploy with the file.
+
+4. Apply the migrations to the deployed database. Run this after the first deploy and whenever
+   `migrations/` changes:
+
+   ```sh
+   mise run db-migrate
+   ```
+
+   This looks up the database by name. Add `-- --id <uuid>` to skip the lookup.
+
+A daily cron (03:17 UTC) deletes usage events older than 180 days (`EVENT_RETENTION_DAYS` in
+`src/worker/scheduled.ts`).
+
+## Cloudflare Access
+
+The admin UI and `/api/*` must be private. The addon URLs (`/u/*`) must stay public, because
+Stremio and Nuvio can't sign in. In Cloudflare One (Zero Trust), go to **Access → Applications**
+and create two self-hosted applications:
+
+1. **FlareStream admin**
+   - Domain: your hostname (e.g. `stream.example.com`), no path.
+   - Policy: action **Allow**, include your own email(s).
+2. **FlareStream addons**
+   - Domain: the same hostname, path `u/*`.
+   - Policy: action **Bypass**, include **Everyone**.
+
+The more specific path wins, so `/u/*` skips Access and everything else needs a login.
+
+Then fill in two secrets:
+
+- `ACCESS_TEAM_DOMAIN`: your team domain, e.g. `myteam.cloudflareaccess.com` (shown under
+  Settings).
+- `ACCESS_AUD`: the **Application Audience (AUD) tag** of the admin application.
+
+The Worker checks the Access JWT itself on every `/api/*` request, so a misconfigured policy
+fails closed.
+
+**Why the token is the secret.** Each addon lives at `/u/<token>/`, where the token is 32
+random bytes (43 characters). Anyone who has the link can use that addon, and nothing else
+protects it. Share it like a password. If one leaks, open the addon's **Settings → Replace
+install link**: the old link stops working at once, and the person installs again from the new
+one.
+
+## Prowlarr
+
+The Worker needs to reach Prowlarr over the internet. Workers can't fetch bare IP addresses,
+and custom ports (Prowlarr's 9696) are not reliably reachable. Publish Prowlarr on a hostname
+over HTTPS on 443 with a **Cloudflare Tunnel**:
+
+1. Create a tunnel with a public hostname (e.g. `prowlarr.example.com`) pointing at
+   `http://localhost:9696`.
+2. Protect it with an Access self-hosted application whose policy has action **Service Auth**,
+   with a new **service token**.
+3. Set `PROWLARR_URL=https://prowlarr.example.com`, `PROWLARR_API_KEY` (Prowlarr → Settings →
+   General), and the service token's `PROWLARR_ACCESS_CLIENT_ID` and
+   `PROWLARR_ACCESS_CLIENT_SECRET`.
+
+The Worker sends the API key and the service-token headers with every Prowlarr request. It
+only downloads a `.torrent` when the result has no info hash, because each download counts
+against your indexers' limits.
+
+## Metadata
+
+- `TMDB_API_KEY`: a TMDB v3 API key or a v4 read access token.
+- `TVDB_API_KEY` (+ `TVDB_PIN` if your key has one): optional; improves series and anime
+  episode mapping.
+- IMDb needs no key. Cinemeta and IMDb suggestions are used as keyless fallbacks.
+
+## Debrid accounts
+
+Add accounts under **Accounts**, then pick one per addon.
+
+- **TorBox**: one account can be shared by several people. You set how many ("People who can
+  share this account"). TorBox's "concurrent slots" limit uncached downloads, not viewers, so
+  cached playback doesn't use them. Cache status is shown on each result.
+- **Real-Debrid**: one key per person. Real-Debrid streams to one place at a time, and its
+  cache can't be checked in advance, so results show cache status as unknown.
+
+Check each provider's terms before sharing an account between people. Account sharing may not
+be allowed. That decision, and its consequences, are yours.
+
+**Cached-only playback.** A click never starts a real download on the debrid service
+(`ALLOW_UNCACHED_PLAYBACK = false` in `src/worker/routes/play.ts`). If a release isn't
+cached, the player shows a short status video instead. The default filters also put cached
+results first and hide known-uncached ones.
+
+**Status videos.** When a stream can't play, the Worker redirects the player to a short video
+that says why:
+
+- `downloading`: still downloading.
+- `unavailable`: not cached, no playable file, or blocked.
+- `busy`: rate or account limit.
+- `error`: anything else.
+
+The videos are in `public/status/`; regenerate them with `mise run status-videos`.
+
+### Check that Real-Debrid accepts your Worker
+
+Real-Debrid refuses some datacenter IPs. Run an unauthenticated request from Cloudflare's
+network: in the [Workers playground](https://workers.cloudflare.com/playground), use
+
+```js
+export default { fetch: () => fetch("https://api.real-debrid.com/rest/1.0/time") };
+```
+
+A plain timestamp means Real-Debrid is reachable. An error page or HTTP 403 means it blocks
+Cloudflare. After adding an account, its **Test** button checks the key from your own Worker.
+
+## Make and share an addon
+
+1. **Templates**: start from a preset (Balanced, 4K, 1080p SDR, Mobile, …) or build your
+   own filter profile.
+2. **Addons → New addon**: who it's for, the addon name shown in their app, a template, and a
+   debrid account (an existing one, or a new key for them).
+3. Open the addon and send the person the **install link** (`/u/<token>`). It opens their
+   install page, which has:
+   - **Install in Stremio** and **Open in Stremio Web** buttons.
+   - A **Copy manifest URL** button.
+   - Steps for adding the addon in Nuvio by that URL.
+
+   The addon's share panel also has the manifest URL and the `stremio://` link.
+
+Each addon has its own overview (installs, plays), filters, a preview of the streams it would
+return, and settings (rename, disable, change account, replace the install link).
+
+## Development
+
+See `AGENTS.md`. In short:
+
+- `mise run check` is the gate (format, lint, typecheck, 1000-line limit per file). It also
+  runs on pre-commit.
+- `mise exec -- vp test run` runs the tests.
+- `mise run build` builds the Worker.
