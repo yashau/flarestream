@@ -5,9 +5,15 @@
  * - built meta: KV (shared by all datacenters), keyed by language, type and id. Enrichers run
  *   after it, so per-addon art/ratings settings never fork the cache.
  * Empty results are never cached (a failed or rate-limited remote service is asked again next time).
+ *
+ * Both hold what the code builds, so both keys carry the deployed Worker version: a deploy
+ * that changes a provider's output starts fresh pages and metas instead of serving the old
+ * ones for up to their TTL. Provider-level data caches (id lookups, ratings, art) are keyed by
+ * their own shape versions and survive deploys.
  */
 import { edgeJson, type EdgeCache } from "../lib/edge-cache.ts";
 import { catalogKey } from "@shared/browse.ts";
+import { UNVERSIONED } from "../lib/env.ts";
 import type { BrowseCtx, CatalogQuery, MetaDetail, MetaQuery, MetaPreview } from "./types.ts";
 
 /** default lifetime of a catalog page */
@@ -16,12 +22,15 @@ export const CATALOG_TTL_S = 3600;
 export const META_TTL_S = 3 * 86_400;
 export const META_KV_PREFIX = "browse:meta:v2:";
 /** Cache API namespace of catalog pages: bump its version when CachedPage changes (cache-shapes.test.ts) */
-export const BROWSE_CATALOG_EDGE_NS = "browse-catalog-v1";
+export const BROWSE_CATALOG_EDGE_NS = "browse-catalog-v2";
+
+const versionOf = (ctx: Pick<BrowseCtx, "deployVersion">) => ctx.deployVersion || UNVERSIONED;
 
 /** Every input that can change a catalog page (settings gating happens before this). */
 export function catalogCacheKey(q: CatalogQuery, ctx: BrowseCtx): string {
   const s = ctx.settings;
   return JSON.stringify([
+    versionOf(ctx),
     catalogKey(q.def.type, q.def.id),
     q.extra.genre,
     q.extra.search?.toLowerCase() ?? null,
@@ -56,8 +65,9 @@ export async function cachedCatalog(
   return page;
 }
 
-export const metaKvKey = (q: MetaQuery, language: string) =>
-  `${META_KV_PREFIX}${language}:${q.type}:${q.id}`;
+/** KV key of a built meta: per deployed version, language, type and id. */
+export const metaKvKey = (q: MetaQuery, language: string, deployVersion?: string) =>
+  `${META_KV_PREFIX}${deployVersion || UNVERSIONED}:${language}:${q.type}:${q.id}`;
 
 export interface CachedMeta {
   meta: MetaDetail;
