@@ -2,7 +2,7 @@
  * MDBList lists for list slots (needs MDBLIST_API_KEY; empty without it).
  *
  * GET https://api.mdblist.com/lists/{id | user/slug}/items?limit&offset&mediatype&sort&order
- * with `unified=true` (one array, list order) and `append_to_response=poster`. The free tier
+ * with `unified=true` (one array, list order) and `append_to_response=genres,poster`. The free tier
  * allows about 1000 requests a day, so the list is read in blocks of MDBLIST_PAGE_SIZE items,
  * each (list, type, sort, block) kept in the Cache API for MDBLIST_TTL_S and shared by every
  * addon of the instance. Pages are cut from the filtered blocks (paging.ts), so leaving adult
@@ -24,7 +24,7 @@ export const MDBLIST_PAGE_SIZE = 100;
 export const MDBLIST_TTL_S = 6 * 3600;
 export const MDBLIST_TIMEOUT_MS = 6000;
 /** Cache API namespace of list blocks (MdblistItem[]): bump when the stored shape changes */
-export const MDBLIST_EDGE_NS = "browse-mdblist-v1";
+export const MDBLIST_EDGE_NS = "browse-mdblist-v2";
 /** most blocks read for one page */
 export const MDBLIST_MAX_BLOCKS = 20;
 
@@ -38,6 +38,8 @@ export interface MdblistItem {
   release_year?: number | string | null;
   poster?: string | null;
   adult?: number | boolean | null;
+  /** with append_to_response=genres: lowercase genre names */
+  genres?: string[] | null;
 }
 
 const mediatype = (type: BrowseType) => (type === "movie" ? "movie" : "show");
@@ -92,7 +94,7 @@ export function mdblistItemsUrl(
   url.searchParams.set("offset", String(offset));
   url.searchParams.set("mediatype", mediatype(type));
   url.searchParams.set("unified", "true");
-  url.searchParams.set("append_to_response", "poster");
+  url.searchParams.set("append_to_response", "genres,poster");
   const s = sort && sort !== "default" ? parseSort(sort) : null;
   if (s) {
     url.searchParams.set("sort", s.field);
@@ -117,6 +119,8 @@ export async function mdblistPage(
   skip: number,
   sort: string | undefined,
   ctx: BrowseCtx,
+  /** further filter (e.g. a genre), applied before pages are cut */
+  filter: (item: MdblistItem) => boolean = () => true,
 ): Promise<MetaPreview[]> {
   const apiKey = ctx.keys.mdblist;
   if (!apiKey) return [];
@@ -145,7 +149,8 @@ export async function mdblistPage(
     blockSize: MDBLIST_PAGE_SIZE,
     maxBlocks: MDBLIST_MAX_BLOCKS,
     block,
-    keep: (i) => (adultOk || !(i.adult === 1 || i.adult === true)) && !!mdblistPreview(i, type),
+    keep: (i) =>
+      (adultOk || !(i.adult === 1 || i.adult === true)) && filter(i) && !!mdblistPreview(i, type),
   });
   return items.flatMap((i) => mdblistPreview(i, type) ?? []);
 }

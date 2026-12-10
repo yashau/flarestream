@@ -1,7 +1,8 @@
 /**
- * Artwork module: enrichers that pick logos, backgrounds and posters (fanart.tv when
- * FANART_API_KEY is set, TMDB images otherwise). Empty until it lands.
+ * Artwork module: the enricher that picks logos, backgrounds and posters (fanart.tv when
+ * FANART_API_KEY is set, TMDB images otherwise).
  */
-import { EMPTY_MODULE, type BrowseModule } from "../types.ts";
+import type { BrowseModule } from "../types.ts";
+import { artEnricher } from "./enricher.ts";
 
-export const artModule: BrowseModule = EMPTY_MODULE;
+export const artModule: BrowseModule = { catalogs: [], meta: [], enrichers: [artEnricher] };

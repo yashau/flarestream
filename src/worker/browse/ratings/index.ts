@@ -1,7 +1,8 @@
 /**
- * Ratings module: enrichers for imdbRating (keyless) and the ratings line (MDBLIST_API_KEY).
- * Empty until it lands.
+ * Ratings module: the enricher for imdbRating (keyless, Cinemeta) and the multi-source ratings
+ * line (MDBLIST_API_KEY).
  */
-import { EMPTY_MODULE, type BrowseModule } from "../types.ts";
+import type { BrowseModule } from "../types.ts";
+import { ratingsEnricher } from "./enricher.ts";
 
-export const ratingsModule: BrowseModule = EMPTY_MODULE;
+export const ratingsModule: BrowseModule = { catalogs: [], meta: [], enrichers: [ratingsEnricher] };
