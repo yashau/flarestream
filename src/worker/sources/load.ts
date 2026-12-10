@@ -8,6 +8,7 @@ import {
   defaultSourceTimeoutMs,
   LEARNED_SOURCE_ID,
   LIBRARY_SOURCE_ID,
+  SOURCE_KINDS,
   type Source,
   type SourceKind,
   type SourceLastTest,
@@ -63,6 +64,8 @@ const LIBRARY_SPEC: SourceSpec = {
 
 /** kinds that only run built in; a stored row of one (migration 0010) is never loaded */
 const BUILTIN_KINDS: ReadonlySet<SourceKind> = new Set(["learned", "debrid-library"]);
+/** kinds this build can run; a record of any other (a removed kind) is skipped */
+const KNOWN_KINDS: ReadonlySet<string> = new Set(SOURCE_KINDS);
 
 /** the configured timeout, else the kind's default (the search budget still caps it) */
 export function sourceTimeoutMs(spec: Pick<SourceSpec, "kind" | "config">): number {
@@ -105,6 +108,7 @@ export async function loadSources(opts: {
 
   for (const rec of opts.records ?? []) {
     if (!rec.enabled || !pick(rec.id) || BUILTIN_KINDS.has(rec.kind)) continue;
+    if (!KNOWN_KINDS.has(rec.kind)) continue;
     let secret: string | null = null;
     if (rec.secretEnc) {
       try {

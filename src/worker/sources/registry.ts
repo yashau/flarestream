@@ -18,7 +18,6 @@
 import { SOURCE_CONFIG_SCHEMAS, type SourceConfigOf, type SourceKind } from "@shared/sources.ts";
 import type { SourceContext, SourceProvider, SourceSpec } from "../core/types.ts";
 import { createAnimeToshoSource } from "./animetosho.ts";
-import { createComandoSource } from "./comando.ts";
 import { createDebridLibrarySource } from "./debrid-library.ts";
 import { createDmmSource } from "./dmm/source.ts";
 import { createEztvSource } from "./eztv.ts";
@@ -56,7 +55,6 @@ export function defineSource<K extends SourceKind>(kind: K, factory: SourceFacto
 // one entry per kind, one line each, sorted by kind
 export const SOURCE_FACTORIES: Record<SourceKind, AnyFactory> = {
   animetosho: defineSource("animetosho", createAnimeToshoSource),
-  comando: defineSource("comando", createComandoSource),
   "debrid-library": defineSource("debrid-library", createDebridLibrarySource),
   dmm: defineSource("dmm", createDmmSource),
   eztv: defineSource("eztv", createEztvSource),

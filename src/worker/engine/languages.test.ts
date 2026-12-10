@@ -6,7 +6,7 @@ import { parseRelease } from "./title.ts";
 type Row = [string, string[], string[], boolean?];
 
 /**
- * Release names as the sources return them (Knaben, Comando, Rutor, AnimeTosho/nekoBT
+ * Release names as the sources return them (Knaben, Rutor, AnimeTosho/nekoBT
  * fansub names, RuTracker via Knaben, scene and P2P names).
  */
 const ROWS: Row[] = [
@@ -32,7 +32,7 @@ const ROWS: Row[] = [
     ["en", "ru"],
     ["en", "ru"],
   ],
-  // Comando (Brazilian): "Dual Áudio" + the PT-BR tag the source adds
+  // Brazilian names: "Dual Audio" with a PT-BR tag, "Dublado", "Legendado"
   ["Matrix (1999) Bluray 1080p Dual Audio PT-BR", ["pt", "multi"], []],
   ["The.Last.of.Us.S02E01.1080p.WEB-DL.DUAL.5.1 PT-BR", ["pt", "multi"], []],
   ["The Shawshank Redemption 1994.DVDRip.Dublado.BR.AVI", ["pt"], []],

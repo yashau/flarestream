@@ -6,7 +6,6 @@
  */
 import {
   ANIMETOSHO_DEFAULT_URL,
-  COMANDO_DEFAULT_URL,
   EZTV_DEFAULT_URL,
   KNABEN_DEFAULT_URL,
   NEKOBT_DEFAULT_URL,
@@ -18,7 +17,6 @@ import {
   YTS_DEFAULT_URL,
 } from "@shared/sources.ts";
 import { mapAnimeToshoRows, type AnimeToshoRow } from "../sources/animetosho.ts";
-import { checkComandoAnswer, parseComandoPosts } from "../sources/comando.ts";
 import { PUBLIC_SOURCE_USER_AGENT } from "../sources/cooldown.ts";
 import { mapEztvTorrent, type EztvTorrent } from "../sources/eztv.ts";
 import {
@@ -36,7 +34,6 @@ import { mapYtsMovies, type YtsMovie } from "../sources/yts.ts";
 import { BadData, expectMany, type Probe } from "./probe.ts";
 
 const FILM = { imdb: "tt0111161", title: "The Shawshank Redemption", ru: "Побег из Шоушенка" };
-const FILM_PT = "Um Sonho de Liberdade";
 const SHOW = { imdbDigits: "11280740" };
 /** AniList 154587 / AniDB 17617 */
 const ANIME = { anilist: 154587, anidb: 17617, title: "Sousou no Frieren" };
@@ -127,27 +124,6 @@ export function torrentProbes(): Probe[] {
           { headers: { ...UA, accept: "text/html" } },
         );
         return expectMany(parseRutorPage(html), "results");
-      },
-    }),
-    torrentProbe({
-      name: "comando",
-      label: "Comando",
-      usedFor: "Brazilian Portuguese films and TV by title",
-      base: COMANDO_DEFAULT_URL,
-      async run(ctx) {
-        const url = new URL(`${COMANDO_DEFAULT_URL}/wp-json/wp/v2/posts`);
-        url.searchParams.set("search", FILM_PT);
-        url.searchParams.set("orderby", "relevance");
-        url.searchParams.set("per_page", "10");
-        url.searchParams.set("_fields", "id,title,content");
-        const body = await ctx.json<unknown>(url.toString(), { headers: UA });
-        let posts;
-        try {
-          posts = checkComandoAnswer(body, "Comando", hostOf(COMANDO_DEFAULT_URL));
-        } catch {
-          throw new BadData("not WordPress posts");
-        }
-        return expectMany(parseComandoPosts(posts), "magnets");
       },
     }),
     torrentProbe({
