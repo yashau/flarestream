@@ -26,7 +26,7 @@ export function TemplateCard({ template, onDelete }: TemplateCardProps) {
         <CardTitle>{template.name}</CardTitle>
         {template.description && <CardDescription>{template.description}</CardDescription>}
         {template.builtin && (
-          <CardAction>
+          <CardAction className="flex">
             <Badge variant="outline">Built-in</Badge>
           </CardAction>
         )}

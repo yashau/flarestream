@@ -40,7 +40,7 @@ export function IntegrationCard({
       <CardHeader>
         <CardTitle>{info.name}</CardTitle>
         <CardDescription>{info.purpose}</CardDescription>
-        <CardAction>
+        <CardAction className="flex">
           <StatusBadge info={info} status={status} />
         </CardAction>
       </CardHeader>
