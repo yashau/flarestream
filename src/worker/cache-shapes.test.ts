@@ -521,10 +521,12 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
           release_year: 2008,
           poster: "p",
           adult: 0,
+          genres: ["drama"],
         },
       ] satisfies Full<MdblistItem>[],
     ],
-    { "browse-mdblist-v1": "02a1d358a8181480" },
+    // v2: items carry genres (append_to_response=genres) for the IMDb Top genre filter
+    { "browse-mdblist-v1": "02a1d358a8181480", "browse-mdblist-v2": "2908ef3192ca2549" },
   ],
   [
     TMDB_LISTS_EDGE_NS,
