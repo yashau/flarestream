@@ -15,7 +15,9 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   DEFAULT_SAMPLES,
   DROP_REASON_LABEL,
+  PREVIEW_ORIGINALS,
   previewSamples,
+  type PreviewOriginal,
   type PreviewOutcome,
   type PreviewType,
   type SampleCache,
@@ -44,14 +46,15 @@ export function FormatPreview({
 }) {
   const id = useId();
   const [type, setType] = useState<PreviewType>("movie");
+  const [original, setOriginal] = useState<PreviewOriginal>("en");
   const [samples, setSamples] = useState(() => ({
     movie: withIds("movie"),
     series: withIds("series"),
   }));
   const list = samples[type];
   const outcomes = useMemo(
-    () => previewSamples(list, profile, type, addonName),
-    [list, profile, type, addonName],
+    () => previewSamples(list, profile, type, addonName, original),
+    [list, profile, type, addonName, original],
   );
   const shownCount = outcomes.filter((o) => o.kind === "shown").length;
 
@@ -81,6 +84,30 @@ export function FormatPreview({
         <p className="text-sm text-muted-foreground" aria-live="polite">
           {shownCount} of {list.length} shown
         </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor={`${id}-original`} className="text-sm text-muted-foreground">
+          Title's original language
+        </label>
+        <Select
+          items={PREVIEW_ORIGINALS}
+          value={original}
+          onValueChange={(next) => {
+            const item = PREVIEW_ORIGINALS.find((o) => o.value === next);
+            if (item) setOriginal(item.value);
+          }}
+        >
+          <SelectTrigger id={`${id}-original`} className="w-full sm:w-56">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {PREVIEW_ORIGINALS.map((o) => (
+              <SelectItem key={o.value} value={o.value}>
+                {o.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <ul className="flex flex-col gap-3">
         {list.map((sample, index) => {
@@ -213,9 +240,10 @@ function Outcome({ outcome }: { outcome: PreviewOutcome }) {
         </Badge>
         <span className="font-semibold whitespace-pre-line">{outcome.name}</span>
       </div>
-      <p className="min-w-0 flex-1 whitespace-pre-line [overflow-wrap:anywhere]">
-        {outcome.description}
-      </p>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <p className="whitespace-pre-line [overflow-wrap:anywhere]">{outcome.description}</p>
+        {outcome.ruleNote && <p className="text-muted-foreground">{outcome.ruleNote}</p>}
+      </div>
     </div>
   );
 }

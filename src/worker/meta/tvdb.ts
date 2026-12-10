@@ -7,13 +7,14 @@
  *   in no set order, so pick the one carrying `series`.
  * - GET /series/{id}/extended?meta=translations&short=true → name (original language),
  *   year, aliases[{language,name}], translations.nameTranslations[{language,name,isAlias}],
- *   remoteIds[{id,sourceName}].
+ *   remoteIds[{id,sourceName}], originalLanguage (ISO 639-2, "jpn").
  * - GET /series/{id}/episodes/official?page=N → data.episodes[{seasonNumber, number,
  *   absoluteNumber}], links.next (null on the last page).
  */
 import type { MediaRequest } from "../core/types.ts";
 import { fetchJson, HttpError } from "../lib/http.ts";
 import { createKvCache, sha256Hex } from "../lib/kv-cache.ts";
+import { iso6391 } from "../engine/languages.ts";
 import { parseYear, uniqueTitles, type MetaFragment } from "./fragment.ts";
 
 export const TVDB_BASE = "https://api4.thetvdb.com/v4";
@@ -43,6 +44,8 @@ interface TvdbExtended {
   aliases?: { language?: string; name?: string }[];
   translations?: { nameTranslations?: { language?: string; name?: string; isAlias?: boolean }[] };
   remoteIds?: { id?: string; sourceName?: string }[];
+  /** ISO 639-2 code of the original language ("jpn") */
+  originalLanguage?: string;
 }
 
 interface TvdbEpisode {
@@ -198,6 +201,8 @@ export function extendedToFragment(d: TvdbExtended, eps: TvdbEpisode[]): MetaFra
     aliases: uniqueTitles([...(d.name ? [d.name] : []), ...englishAliases], title),
     year: parseYear(d.year ?? d.firstAired),
   };
+  const original = iso6391(d.originalLanguage);
+  if (original) fragment.originalLanguage = original;
   const { counts, absolute } = episodeMaps(eps);
   if (Object.keys(counts).length > 0) fragment.seasonEpisodeCounts = counts;
   if (Object.keys(absolute).length > 0) fragment.absoluteByEpisode = absolute;

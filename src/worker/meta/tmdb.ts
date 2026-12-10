@@ -1,5 +1,6 @@
 /**
- * TMDB (api.themoviedb.org/3) client: ids → title, aliases, year, season episode counts.
+ * TMDB (api.themoviedb.org/3) client: ids → title, aliases, year, season episode counts,
+ * original language and whether it is animation.
  * Verified against developer.themoviedb.org: GET /3/find/{external_id}?external_source=
  * imdb_id|tvdb_id returns movie_results / tv_results; movie alternative titles come as
  * `titles[]`, TV alternative titles as `results[]` (both {iso_3166_1, title, type}).
@@ -49,7 +50,13 @@ interface DetailsResponse {
   external_ids?: { imdb_id?: string | null; tvdb_id?: number | null };
   alternative_titles?: { titles?: AltTitle[]; results?: AltTitle[] };
   translations?: { translations?: Translation[] };
+  /** ISO 639-1 ("ja"); TMDB uses "xx" for no language */
+  original_language?: string;
+  genres?: { id?: number; name?: string }[];
 }
+
+/** TMDB's Animation genre id (the same for movies and TV). */
+export const TMDB_ANIMATION_GENRE = 16;
 
 export interface TmdbClient {
   lookup(req: MediaRequest): Promise<MetaFragment | null>;
@@ -147,6 +154,9 @@ export function detailsToFragment(type: MediaType, d: DetailsResponse): MetaFrag
   };
   const local = localTitlesOf(d.translations?.translations, title);
   if (Object.keys(local).length > 0) fragment.localTitles = local;
+  const lang = d.original_language?.trim().toLowerCase();
+  if (lang && /^[a-z]{2}$/.test(lang) && lang !== "xx") fragment.originalLanguage = lang;
+  if (d.genres?.some((g) => g.id === TMDB_ANIMATION_GENRE)) fragment.animation = true;
   if (type === "series" && d.seasons?.length) {
     const counts: Record<number, number> = {};
     for (const s of d.seasons) {

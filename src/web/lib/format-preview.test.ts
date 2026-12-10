@@ -70,6 +70,66 @@ describe("previewSamples", () => {
     expect(out.filter((o) => o.kind === "limited")).toHaveLength(1);
   });
 
+  it("applies the language lists, with the chosen original language", () => {
+    const names = [
+      "Movie.2023.1080p.WEB-DL.x264-A",
+      "Movie.2023.1080p.WEB-DL.x264.RUS-B",
+      "Movie.2023.1080p.WEB-DL.x264.RUS.ENG-C",
+    ];
+    const run = (over: Partial<FilterProfile>, original: "en" | "unknown") =>
+      previewSamples(
+        names.map((n) => sample(n)),
+        profile(over),
+        "movie",
+        "FS",
+        original,
+      ).map((o) => (o.kind === "dropped" ? o.reason : o.kind));
+    expect(run({ requiredLanguages: ["en"] }, "en")).toEqual([
+      "shown",
+      "missing-language",
+      "shown",
+    ]);
+    expect(run({ excludedLanguages: ["unknown"] }, "unknown")).toEqual([
+      "excluded-language",
+      "shown",
+      "shown",
+    ]);
+    const first = previewSamples([sample(names[0] ?? "")], profile(), "movie", "FS", "en")[0];
+    expect(first?.kind === "shown" && first.description).toContain("🌐 EN");
+  });
+
+  it("explains what an original-language rule made of each shown release", () => {
+    const out = previewSamples(
+      [
+        sample("[Group] Show - 05 (1080p)"),
+        sample("Show.S02E05.2160p.WEB-DL.English.Dub-B"),
+        sample("Show.S02E05.1080p.WEB-DL.JPN-C"),
+      ],
+      profile({
+        sort: ["cached", "resolution"],
+        originalLanguageRules: [
+          { whenOriginal: "ja", preferAudio: "original", preferSubtitles: "en" },
+        ],
+      }),
+      "series",
+      "FS",
+      "ja-anime",
+    );
+    expect(out.map((o) => (o.kind === "shown" ? [o.position, o.ruleNote] : o.kind))).toEqual([
+      [1, "Language rule: preferred audio and subtitles (ranked first)"],
+      [3, "Language rule: not the preferred audio"],
+      [2, "Language rule: preferred audio, subtitles not mentioned"],
+    ]);
+    const english = previewSamples(
+      [sample("Movie.2023.1080p.WEB")],
+      profile(),
+      "movie",
+      "FS",
+      "en",
+    );
+    expect(english[0]?.kind === "shown" && english[0].ruleNote).toBeUndefined();
+  });
+
   it("applies the episode size range and season-pack rule for series", () => {
     const out = previewSamples(
       [

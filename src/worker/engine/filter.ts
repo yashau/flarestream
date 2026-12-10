@@ -11,6 +11,11 @@ import type {
 import type { FilterProfile, HdrMode, VisualTag } from "@shared/filters.ts";
 import { matchesRequest } from "./match.ts";
 import { BYTES_PER_GB, playableSize, rankCandidates } from "./rank.ts";
+import {
+  languageDropReason,
+  releaseLanguages,
+  type LanguageDropReason,
+} from "./release-languages.ts";
 import { dvLayer } from "./tags.ts";
 
 /** Re-check title/season coverage here so the server can't show a wrong release by accident. */
@@ -59,7 +64,8 @@ export type DropReason =
   | "size"
   | "seeders"
   | "excluded-keyword"
-  | "missing-keyword";
+  | "missing-keyword"
+  | LanguageDropReason;
 
 /**
  * The first FilterProfile rule that drops this candidate (null = kept). Does not include the
@@ -103,7 +109,7 @@ export function ruleDropReason(
   ) {
     return "missing-keyword";
   }
-  return null;
+  return languageDropReason(releaseLanguages(c, meta), profile, meta);
 }
 
 function passes(c: Candidate, profile: FilterProfile, req: MediaRequest, meta: MediaMeta): boolean {

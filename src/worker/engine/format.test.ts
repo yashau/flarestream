@@ -31,6 +31,25 @@ describe("formatStream", () => {
     });
   });
 
+  it("shows the detected audio languages and subtitles", () => {
+    const line = (name: string, meta = movieMeta) =>
+      formatStream(candidate(name), { ...ctx, meta }).description.split("\n")[2];
+    const english = { ...movieMeta, originalLanguage: "en" };
+    expect(line("Inception (2010) BDRip 1080p | D, Sub Rus, Eng RUS ENG")).toBe(
+      "🌐 EN / RU • 💬 EN / RU",
+    );
+    expect(line("Inception (2010) Bluray 1080p AAC Dual Audio PT-BR", english)).toBe(
+      "🔊 AAC • 🌐 PT / EN / MULTI",
+    );
+    // untagged: the title's original language, when known
+    expect(line("Inception.2010.1080p.WEB.AAC.x264", english)).toBe("🔊 AAC • 🌐 EN");
+    expect(line("Inception.2010.1080p.WEB.AAC.x264")).toBe("🔊 AAC");
+    const anime = { ...showMeta, title: "Sousou no Frieren", originalLanguage: "ja", anidbId: 1 };
+    expect(line("[SubsPlease] Sousou no Frieren - 05 (1080p) [AAC]", anime)).toBe(
+      "🔊 AAC • 🌐 JA • 💬 EN",
+    );
+  });
+
   it("marks uncached and unknown availability", () => {
     expect(formatStream(candidate("Inception.2010.1080p.WEB", { cached: false }), ctx).name).toBe(
       "FlareStream ⏳\n1080p",

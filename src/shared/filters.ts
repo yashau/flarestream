@@ -72,6 +72,39 @@ export type SortKey = (typeof SORT_KEYS)[number];
 export const SEASON_PACK_MODES = ["include", "prefer", "exclude"] as const;
 export type SeasonPackMode = (typeof SEASON_PACK_MODES)[number];
 
+/**
+ * Special values in the language lists, besides ISO 639-1 codes:
+ * - original: the title's original language (from metadata; ignored while unknown)
+ * - multi: multi-language / dual-audio releases
+ * - unknown: releases whose audio language can't be told (excluded list only)
+ */
+export const SPECIAL_LANGUAGES = ["original", "multi", "unknown"] as const;
+export type SpecialLanguage = (typeof SPECIAL_LANGUAGES)[number];
+
+const languageCode = z.string().regex(/^[a-z]{2}$/);
+/** A requiredLanguages entry: an ISO 639-1 code, "original" or "multi". */
+export const requiredLanguageSchema = z.union([languageCode, z.enum(["original", "multi"])]);
+/** An excludedLanguages entry: an ISO 639-1 code or any special value. */
+export const excludedLanguageSchema = z.union([languageCode, z.enum(SPECIAL_LANGUAGES)]);
+
+/**
+ * "If the title's original language is X, prefer audio Y with subtitles Z." A template holds an
+ * ordered list; the first rule whose `whenOriginal` matches applies. Ranking only, never hides.
+ */
+export const originalLanguageRuleSchema = z.object({
+  /** "any", an ISO 639-1 code, or "not:<code>" (any known original language but that one) */
+  whenOriginal: z.string().regex(/^(?:any|[a-z]{2}|not:[a-z]{2})$/),
+  /** "original" (the title's own language) or an ISO 639-1 code */
+  preferAudio: z.string().regex(/^(?:original|[a-z]{2})$/),
+  /** ISO 639-1 code, or null for no subtitle preference */
+  preferSubtitles: z
+    .string()
+    .regex(/^[a-z]{2}$/)
+    .nullable(),
+});
+export type OriginalLanguageRule = z.infer<typeof originalLanguageRuleSchema>;
+export const MAX_ORIGINAL_LANGUAGE_RULES = 10;
+
 export const filterProfileSchema = z.object({
   /** Allowed resolutions. Order is irrelevant; ranking uses RESOLUTIONS order. */
   resolutions: z.array(z.enum(RESOLUTIONS)).min(1),
@@ -90,6 +123,26 @@ export const filterProfileSchema = z.object({
   cachedOnly: z.boolean(),
   /** ISO 639-1 codes; releases with these languages rank higher. Empty = no preference. */
   preferredLanguages: z.array(z.string().length(2)),
+  /**
+   * Keep only releases with at least one of these AUDIO languages. Absent/empty = no rule.
+   * Releases with no detectable audio language are kept (exclude "unknown" to drop them);
+   * a multi/dual-audio release that names its languages counts as having each of them plus
+   * the original language, and one that names none counts as a match.
+   */
+  requiredLanguages: z.array(requiredLanguageSchema).max(50).optional(),
+  /**
+   * Drop releases whose audio languages are ALL in this list (a dual-audio English + Russian
+   * release survives excluding Russian), or ANY of them with strictLanguageExclusion.
+   * "multi" drops every multi/dual-audio release, "unknown" every release of unknown audio.
+   */
+  excludedLanguages: z.array(excludedLanguageSchema).max(50).optional(),
+  /** excludedLanguages drops a release when any (not every) audio language is excluded */
+  strictLanguageExclusion: z.boolean().optional(),
+  /** ordered original-language rules (ranking only); absent/empty = no rule */
+  originalLanguageRules: z
+    .array(originalLanguageRuleSchema)
+    .max(MAX_ORIGINAL_LANGUAGE_RULES)
+    .optional(),
   /** Case-insensitive substrings; a release must contain at least one (if non-empty). */
   requireKeywords: z.array(z.string().min(1)),
   /** Case-insensitive substrings; a release containing any is dropped. */

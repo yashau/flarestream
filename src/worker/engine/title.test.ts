@@ -140,10 +140,11 @@ const movies: Case[] = [
     "Le.Film.2019.MULTi.VFF.1080p.BluRay.x264-GROUPE",
     { title: "Le Film", languages: ["fr", "multi"], group: "GROUPE" },
   ],
-  ["Le.Film.2019.VOSTFR.1080p.WEB.x264", { languages: ["fr"] }],
+  ["Le.Film.2019.VOSTFR.1080p.WEB.x264", { languages: [], subtitles: ["fr"] }],
   ["Le.Film.2019.TRUEFRENCH.720p.HDRip", { title: "Le Film", languages: ["fr"], source: "webrip" }],
   ["Il.Film.2019.iTALiAN.1080p.WEB-DL", { languages: ["it"] }],
   ["Il Film (2019) 1080p H264 ITA ENG AC3", { languages: ["en", "it"], audio: ["dd"] }],
+  ["Il.Film.2019.1080p.WEB-DL.ITA-ENG", { languages: ["en", "it"], group: null }],
   [
     "Hindi.Movie.2022.1080p.WEB-DL.Hindi.Tamil.Telugu.DD5.1",
     { title: "Hindi Movie", languages: ["hi", "ta", "te"] },
@@ -223,7 +224,10 @@ const episodes: Case[] = [
     { title: "La Casa de Papel", languages: ["es"], source: "webdl" },
   ],
   ["Serie.Cap.101.HDTV.Castellano", { title: "Serie", seasons: [1], episodes: [1] }],
-  ["Dark.S01E01.GERMAN.DL.1080p.WEB.x264", { title: "Dark", languages: ["de"], group: null }],
+  [
+    "Dark.S01E01.GERMAN.DL.1080p.WEB.x264",
+    { title: "Dark", languages: ["de", "multi"], group: null },
+  ],
 ];
 
 const packs: Case[] = [

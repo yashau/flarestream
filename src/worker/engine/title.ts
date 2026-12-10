@@ -9,7 +9,7 @@
  */
 import type { ParsedRelease } from "../core/types.ts";
 import { parseSeries } from "./episodes.ts";
-import { detectLanguages } from "./languages.ts";
+import { detectLanguageInfo } from "./languages.ts";
 import {
   detectAudio,
   detectChannels,
@@ -174,8 +174,13 @@ function pickYear(norm: string, start: number, limit: number): YearPick {
 function extractGroup(raw: string, titleEnd: number): { group: string | null; index: number } {
   if (titleEnd < 0) return { group: null, index: -1 };
   const m = GROUP_RE.exec(raw);
-  if (!m || m.index < titleEnd || NOT_A_GROUP.test(m[1] ?? "")) return { group: null, index: -1 };
-  return { group: m[1] ?? null, index: m.index };
+  const name = m?.[1] ?? "";
+  // "…WEB-DL.ITA-ENG": a trailing language tag is not a release group
+  const isLanguage = detectLanguageInfo(name).audio.length > 0;
+  if (!m || m.index < titleEnd || NOT_A_GROUP.test(name) || isLanguage) {
+    return { group: null, index: -1 };
+  }
+  return { group: name, index: m.index };
 }
 
 export function parseRelease(name: string): ParsedRelease {
@@ -218,6 +223,7 @@ export function parseRelease(name: string): ParsedRelease {
 
   const title = cleanTitle(norm.slice(start, titleEnd >= 0 ? titleEnd : norm.length));
   const group = tailGroup ?? leadGroup;
+  const lang = detectLanguageInfo(region, name);
   const hasSeriesInfo =
     series.seasons.length > 0 ||
     series.episodes.length > 0 ||
@@ -233,7 +239,9 @@ export function parseRelease(name: string): ParsedRelease {
     visual: detectVisual(region),
     audio: detectAudio(region),
     channels: detectChannels(rawRegion),
-    languages: detectLanguages(region),
+    languages: lang.audio,
+    subtitles: lang.subtitles,
+    ...(lang.dubbed ? { dubbed: true } : {}),
     seasons: series.seasons,
     episodes: series.episodes,
     isPack: series.isPack,
