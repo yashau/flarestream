@@ -104,6 +104,8 @@ export const FILTER_FIELD_USE: Record<keyof FilterProfile, "search" | "serve" | 
   maxPerLanguage: "search",
   hideUnreleased: "search",
   libraryCatalog: "catalog",
+  // catalogs and meta pages (browse/dispatch.ts)
+  browse: "catalog",
 };
 
 /** the filters a search depends on, in their stored order (unknown keys count, to be safe) */

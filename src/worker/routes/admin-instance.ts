@@ -6,6 +6,9 @@ import type { InstanceInfo, IntegrationStatus } from "@shared/api.ts";
 import type { MediaRequest } from "../core/types.ts";
 import {
   errorMessage,
+  fanartKey,
+  malClientId,
+  mdblistKey,
   metaConfig,
   redact,
   tmdbKey,
@@ -49,7 +52,23 @@ export function instanceInfo(env: AppEnv, user: string): InstanceInfo {
       tmdb: status(Boolean(tmdbKey(env))),
       imdb: status(true, IMDB_DETAIL),
       tvdb: status(Boolean(tvdbKey(env))),
+      ...optionalKeys(env),
     },
+  };
+}
+
+/** The optional browse keys: configured flags only (never probed, so no network calls). */
+export function optionalKeys(env: AppEnv) {
+  return {
+    mal: status(
+      Boolean(malClientId(env)),
+      malClientId(env) ? "configured" : "not configured (keyless fallback)",
+    ),
+    fanart: status(
+      Boolean(fanartKey(env)),
+      fanartKey(env) ? "configured" : "not configured (TMDB artwork)",
+    ),
+    mdblist: status(Boolean(mdblistKey(env))),
   };
 }
 
@@ -105,7 +124,10 @@ export function instanceRoutes(sc: ServerCtx) {
         return `resolved "${meta.title}"`;
       }),
     ]);
-    const res: InstanceInfo = { ...info, integrations: { tmdb, imdb, tvdb } };
+    const res: InstanceInfo = {
+      ...info,
+      integrations: { ...info.integrations, tmdb, imdb, tvdb },
+    };
     return c.json(res);
   });
 

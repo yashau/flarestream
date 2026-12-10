@@ -12,14 +12,14 @@ import { searchStreams } from "../pipeline.ts";
 import { apiError, defer, originOf, type C, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
 import { MANIFEST_DEDUPE_S, recordEvent, recordEventOnce, touchLastSeen } from "./events.ts";
-import { LIBRARY_CATALOG_ID, LIBRARY_CATALOG_NAME } from "../library/catalog.ts";
-import { FSLIB_PREFIX } from "../library/groups.ts";
-import { catalogResponse, fslibStreams, metaResponse } from "./library.ts";
+import { browseCatalog, browseMeta } from "../browse/dispatch.ts";
+import { buildManifest } from "../browse/manifest.ts";
+import { fslibStreams } from "./library.ts";
 import { playHandler } from "./play.ts";
 import { noticeStream, searchNotice, type StreamNotice } from "./status.ts";
 import { addonUrls } from "./urls.ts";
 
-export const ADDON_VERSION = "0.1.0";
+export { ADDON_VERSION } from "../browse/manifest.ts";
 /**
  * Client caching of a non-empty stream list: max-age by the title's freshness
  * (freshness.ts clientMaxAgeS, part of its visibility bound), no stale-while-revalidate (an
@@ -40,37 +40,6 @@ export function corsHeaders(headers: Headers): void {
 
 function notFound(c: C) {
   return apiError(c, 404, "not found");
-}
-
-const LIBRARY_EXTRA = [{ name: "search" }, { name: "skip" }];
-
-/**
- * The manifest never depends on settings (owner rule: no reinstall after a settings change):
- * the library catalog and the meta resource for its fslib: items are always declared; the
- * addon's switch only empties the catalog.
- */
-function manifestFor(addon: AddonRecord, origin: string) {
-  return {
-    id: `dev.flarestream.${addon.id.replace(/-/g, "").slice(0, 12)}`,
-    version: ADDON_VERSION,
-    name: addon.name,
-    description: `Private FlareStream addon for ${addon.recipient}: debrid-cached streams for movies and series, and a catalog of the debrid library.`,
-    logo: `${origin}/favicon.svg`,
-    resources: [
-      "stream",
-      "catalog",
-      { name: "meta", types: ["movie", "series"], idPrefixes: [FSLIB_PREFIX] },
-    ],
-    types: ["movie", "series", "anime"],
-    idPrefixes: ["tt", "tmdb:", "tvdb:", "kitsu:", FSLIB_PREFIX],
-    catalogs: (["movie", "series"] as const).map((type) => ({
-      type,
-      id: LIBRARY_CATALOG_ID,
-      name: LIBRARY_CATALOG_NAME,
-      extra: LIBRARY_EXTRA,
-    })),
-    behaviorHints: { configurable: false, configurationRequired: false },
-  };
 }
 
 export function stremioRoutes(sc: ServerCtx) {
@@ -139,7 +108,8 @@ export function stremioRoutes(sc: ServerCtx) {
       MANIFEST_DEDUPE_S,
     );
     c.header("Cache-Control", "no-cache");
-    return c.json(manifestFor(addon, originOf(c)));
+    // the same for every addon whatever its settings (src/worker/browse/manifest.ts)
+    return c.json(buildManifest(addon, originOf(c), sc.now()));
   });
 
   /** a status-row-only answer: short-lived, so the list recovers once the cause is fixed */
@@ -223,14 +193,14 @@ export function stremioRoutes(sc: ServerCtx) {
 
   const catalog = async (c: C) => {
     const found = await load(c);
-    return found ? catalogResponse(c, sc, found) : notFound(c);
+    return found ? browseCatalog(c, sc, found) : notFound(c);
   };
   r.get("/:token/catalog/:type/:id", catalog);
   r.get("/:token/catalog/:type/:id/:extra", catalog);
 
   r.get("/:token/meta/:type/:id", async (c) => {
     const found = await load(c);
-    return (found && (await metaResponse(c, sc, found))) || notFound(c);
+    return (found && (await browseMeta(c, sc, found))) || notFound(c);
   });
 
   const play = playHandler(sc, load);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import type { MediaRequest, StremioStream } from "../core/types.ts";
 import { parseMediaRequest } from "../meta/request.ts";
+import { ADDON_ID_PREFIXES, manifestCatalogs } from "../browse/manifest.ts";
 import { ADDON_VERSION } from "./stremio.ts";
 import {
   API_KEY,
@@ -34,16 +35,11 @@ describe("manifest", () => {
       resources: [
         "stream",
         "catalog",
-        { name: "meta", types: ["movie", "series"], idPrefixes: ["fslib:"] },
+        { name: "meta", types: ["movie", "series"], idPrefixes: [...ADDON_ID_PREFIXES] },
       ],
       types: ["movie", "series", "anime"],
-      idPrefixes: ["tt", "tmdb:", "tvdb:", "kitsu:", "fslib:"],
-      catalogs: ["movie", "series"].map((type) => ({
-        type,
-        id: "fslib-library",
-        name: "Debrid library",
-        extra: [{ name: "search" }, { name: "skip" }],
-      })),
+      idPrefixes: [...ADDON_ID_PREFIXES],
+      catalogs: manifestCatalogs(T0),
       behaviorHints: { configurable: false, configurationRequired: false },
     });
     await h.call(`/u/${addon.token}/manifest.json`, {}, O);
@@ -62,6 +58,14 @@ describe("manifest", () => {
         libraryCatalog: false,
         cachedOnly: false,
         sources: ["src-indexer"],
+        browse: {
+          language: "ja-JP",
+          region: "JP",
+          meta: false,
+          includeAdult: true,
+          catalogs: { "movie/fs.tmdb.trending": false, "series/fs.tmdb.genre": false },
+          slots: [{ slot: 1, type: "movie", source: "tmdb-list", ref: "8136" }],
+        },
       },
     });
     const shape = async (token: string) => {
@@ -69,7 +73,7 @@ describe("manifest", () => {
         string,
         unknown
       >;
-      return [m.resources, m.types, m.catalogs, m.idPrefixes, m.behaviorHints];
+      return [m.version, m.logo, m.resources, m.types, m.catalogs, m.idPrefixes, m.behaviorHints];
     };
     expect(await shape(tuned.token)).toEqual(await shape(plain.token));
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { metaConfig, type AppEnv } from "./env.ts";
+import { browseKeys, metaConfig, redact, type AppEnv } from "./env.ts";
 
 const base = { DB: {} as D1Database, CACHE: {} as KVNamespace } satisfies AppEnv;
 
@@ -19,5 +19,31 @@ describe("metaConfig", () => {
       tmdbKey: "",
       cache: base.CACHE,
     });
+  });
+});
+
+describe("browse secrets", () => {
+  it("reads the optional browse keys, treating empty strings as unset", () => {
+    expect(
+      browseKeys({
+        ...base,
+        TMDB_API_KEY: "t",
+        MAL_CLIENT_ID: " mal ",
+        FANART_API_KEY: "",
+        MDBLIST_API_KEY: "mdb",
+      }),
+    ).toEqual({ tmdb: "t", mal: "mal", mdblist: "mdb" });
+    expect(browseKeys(base)).toEqual({});
+  });
+
+  it("redacts the new secrets from messages", () => {
+    const env = {
+      ...base,
+      MAL_CLIENT_ID: "mal-client-0001",
+      FANART_API_KEY: "fanart-key-0002",
+      MDBLIST_API_KEY: "mdblist-key-0003",
+    };
+    const out = redact("a mal-client-0001 b fanart-key-0002 c mdblist-key-0003", env);
+    expect(out).toBe("a *** b *** c ***");
   });
 });

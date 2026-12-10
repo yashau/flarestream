@@ -87,7 +87,7 @@ describe("library catalog route", () => {
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
     const body = (await res.json()) as { metas: { id: string; name: string; poster?: string }[] };
     expect(body.metas.map((m) => [m.id, m.name, m.poster ?? null])).toEqual([
-      ["fslib:obscure-film.1971", "Obscure Film", null],
+      ["fslib:obscure-film.1971", "Obscure Film", `${O}/library-poster.png`],
       ["tt0133093", "The Matrix", "https://image.tmdb.org/t/p/w342/m.jpg"],
     ]);
     expect(calls.filter((c) => c.url.pathname.endsWith("/torrents/mylist"))).toHaveLength(1);
@@ -182,11 +182,9 @@ describe("library catalog route", () => {
     expect(s.streams).toHaveLength(1);
     expect(s.streams[0]?.url).toContain(`/play/${H2}/`);
     const meta = await h.call(`${base}/meta/movie/fslib:obscure-film.1971.json`, {}, O);
-    expect(
-      ((await meta.json()) as { meta: { behaviorHints: unknown } }).meta.behaviorHints,
-    ).toEqual({
-      defaultVideoId: "fslib:obscure-film.1971",
-    });
+    const metaBody = (await meta.json()) as { meta: { behaviorHints: unknown; poster?: string } };
+    expect(metaBody.meta.behaviorHints).toEqual({ defaultVideoId: "fslib:obscure-film.1971" });
+    expect(metaBody.meta.poster).toBe(`${O}/library-poster.png`);
     const gone = await h.call(`${base}/meta/movie/fslib:not-here.2000.json`, {}, O);
     expect(gone.status).toBe(404);
     const none = await h.call(`${base}/stream/movie/fslib:not-here.2000.json`, {}, O);

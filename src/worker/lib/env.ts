@@ -14,6 +14,12 @@ export interface AppEnv {
   TVDB_PIN?: string;
   /** optional token for source imports that read GitHub (higher rate limit); may be empty */
   GITHUB_TOKEN?: string;
+  /** optional MyAnimeList API client id (official MAL anime catalogs; keyless fallback otherwise) */
+  MAL_CLIENT_ID?: string;
+  /** optional fanart.tv personal key (logos/backgrounds; TMDB images otherwise) */
+  FANART_API_KEY?: string;
+  /** optional MDBList key (list slots, ratings line) */
+  MDBLIST_API_KEY?: string;
 }
 
 /** Hono environment used by every router in the app. */
@@ -42,6 +48,39 @@ export function tvdbPin(env: AppEnv): string | undefined {
   return nonEmpty(env.TVDB_PIN);
 }
 
+export function malClientId(env: AppEnv): string | undefined {
+  return nonEmpty(env.MAL_CLIENT_ID);
+}
+
+export function fanartKey(env: AppEnv): string | undefined {
+  return nonEmpty(env.FANART_API_KEY);
+}
+
+export function mdblistKey(env: AppEnv): string | undefined {
+  return nonEmpty(env.MDBLIST_API_KEY);
+}
+
+/** The keys browse providers use; a missing key is absent (never an empty string). */
+export interface BrowseKeys {
+  tmdb?: string;
+  mal?: string;
+  fanart?: string;
+  mdblist?: string;
+}
+
+export function browseKeys(env: AppEnv): BrowseKeys {
+  const out: BrowseKeys = {};
+  const tmdb = tmdbKey(env);
+  const mal = malClientId(env);
+  const fanart = fanartKey(env);
+  const mdblist = mdblistKey(env);
+  if (tmdb) out.tmdb = tmdb;
+  if (mal) out.mal = mal;
+  if (fanart) out.fanart = fanart;
+  if (mdblist) out.mdblist = mdblist;
+  return out;
+}
+
 export interface MetaConfig {
   tmdbKey: string;
   /** undefined when the secret is unset or empty */
@@ -66,6 +105,9 @@ const SECRET_NAMES = [
   "TVDB_API_KEY",
   "TVDB_PIN",
   "GITHUB_TOKEN",
+  "MAL_CLIENT_ID",
+  "FANART_API_KEY",
+  "MDBLIST_API_KEY",
 ] as const;
 
 /**

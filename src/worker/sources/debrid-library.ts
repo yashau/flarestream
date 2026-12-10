@@ -6,7 +6,7 @@
  */
 import type { DebridProviderId } from "@shared/api.ts";
 import type { MediaMeta, ResolveErrorCode, SourceCache, SourceResult } from "../core/types.ts";
-import { toDebridError } from "../debrid/common.ts";
+import { isVideoName, toDebridError } from "../debrid/common.ts";
 import { RD_BASE, readRealDebridError } from "../debrid/realdebrid.ts";
 import { readTorboxError } from "../debrid/torbox-api.ts";
 import { TORBOX_BASE } from "../debrid/torbox.ts";
@@ -33,6 +33,19 @@ export interface LibraryItem {
   added?: string | null;
   /** Real-Debrid torrent id (for torrents/info); absent on TorBox and older cached listings */
   id?: string;
+  /** video files in the torrent (TorBox lists files); absent = unknown */
+  videos?: number;
+  /** the largest video file's name, when files are listed */
+  largestVideo?: string | null;
+  /** some video file is named like an episode (S01E02, 1x02, E02) */
+  episodic?: boolean;
+}
+
+interface TorboxFile {
+  name?: unknown;
+  short_name?: unknown;
+  size?: unknown;
+  mimetype?: unknown;
 }
 
 interface TorboxItem {
@@ -40,6 +53,7 @@ interface TorboxItem {
   name?: unknown;
   size?: unknown;
   created_at?: unknown;
+  files?: unknown;
   download_finished?: unknown;
   download_present?: unknown;
 }
@@ -64,6 +78,33 @@ function item(hash: unknown, name: unknown, size: unknown, added: unknown): Libr
   const h = normalizeInfoHash(typeof hash === "string" ? hash : null);
   if (!h || typeof name !== "string" || !name.trim()) return null;
   return { hash: h, name: name.trim(), size: num(size), added: date(added) };
+}
+
+const EPISODE_NAME = /\bS\d{1,2}\s?E\d{1,4}\b|\b\d{1,2}x\d{2,3}\b|\bE(?:p(?:isode)?)?\s?\d{2,4}\b/i;
+
+/** what a TorBox file list says about a torrent; {} when it has none */
+export function videoFacts(
+  files: unknown,
+): Pick<LibraryItem, "videos" | "largestVideo" | "episodic"> {
+  if (!Array.isArray(files)) return {};
+  const videos = (files as TorboxFile[])
+    .map((f) => ({
+      name:
+        typeof f.short_name === "string" ? f.short_name : typeof f.name === "string" ? f.name : "",
+      size: typeof f.size === "number" ? f.size : 0,
+      video: typeof f.mimetype === "string" && f.mimetype.startsWith("video/"),
+    }))
+    // disc images (.iso) are not playable in Stremio/Nuvio, and are often not video at all
+    .filter((f) => f.name && (f.video || (isVideoName(f.name) && !/\.iso$/i.test(f.name))));
+  const largest = videos.reduce<(typeof videos)[number] | null>(
+    (best, f) => (!best || f.size > best.size ? f : best),
+    null,
+  );
+  return {
+    videos: videos.length,
+    largestVideo: largest ? (largest.name.split("/").pop() ?? largest.name) : null,
+    episodic: videos.some((f) => EPISODE_NAME.test(f.name)),
+  };
 }
 
 const LIBRARY_ACCOUNT_CODES: ReadonlySet<ResolveErrorCode> = new Set(["auth", "subscription"]);
@@ -111,7 +152,10 @@ async function readLibrary(
     const list = Array.isArray(body?.data) ? (body.data as TorboxItem[]) : [];
     return list
       .filter((t) => t.download_finished === true && t.download_present === true)
-      .map((t) => item(t.hash, t.name, t.size, t.created_at))
+      .map((t) => {
+        const i = item(t.hash, t.name, t.size, t.created_at);
+        return i && { ...i, ...videoFacts(t.files) };
+      })
       .filter((i): i is LibraryItem => i !== null);
   }
   const list = await fetchJson<unknown>(`${RD_BASE}/torrents?limit=${RD_LIBRARY_PAGE}`, {
@@ -176,16 +220,19 @@ export const createDebridLibrarySource: SourceFactory<"debrid-library"> = (
     // every hash the account holds, for the debrid tier (an indexer result whose library
     // name didn't pass the title pre-match still ranks as in the library)
     for (const i of items) ctx.libraryHashes?.add(i.hash);
-    return items
-      .filter((i) => titleMatches(i.name, meta))
-      .map((i): SourceResult => ({
-        infoHash: i.hash,
-        title: i.name,
-        sizeBytes: i.size,
-        seeders: null,
-        origin: LIBRARY_ORIGIN,
-        magnet: null,
-        downloadUrl: null,
-      }));
+    return (
+      items
+        // a torrent with no video file (an ISO, a game) is never a stream
+        .filter((i) => i.videos !== 0 && titleMatches(i.name, meta))
+        .map((i): SourceResult => ({
+          infoHash: i.hash,
+          title: i.name,
+          sizeBytes: i.size,
+          seeders: null,
+          origin: LIBRARY_ORIGIN,
+          magnet: null,
+          downloadUrl: null,
+        }))
+    );
   },
 });

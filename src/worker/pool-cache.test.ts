@@ -186,6 +186,7 @@ describe("pool cache key", () => {
       .map(([field, use]) => `${field}:${use}`)
       .sort();
     expect(excluded).toEqual([
+      "browse:catalog",
       "libraryCatalog:catalog",
       "maxPerResolution:serve",
       "maxResults:serve",

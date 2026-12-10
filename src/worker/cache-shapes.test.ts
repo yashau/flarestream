@@ -17,6 +17,13 @@ import {
   type BuiltMarker,
   type KitsuMapping,
 } from "./anime/ids.ts";
+import {
+  BROWSE_CATALOG_EDGE_NS,
+  META_KV_PREFIX,
+  type CachedMeta as BrowseCachedMeta,
+  type CachedPage as BrowseCachedPage,
+} from "./browse/cache.ts";
+import type { MetaDetail, MetaPreview } from "./browse/types.ts";
 import type {
   Availability,
   Candidate,
@@ -245,6 +252,64 @@ const FILE: Full<DebridFile> = { id: "1", name: "a.mkv", sizeBytes: 1 };
  * key prefix, inside the `src:` envelope: [prefix, the values stored under it, fingerprints].
  * A new cache under `src:` gets a line here.
  */
+const PREVIEW: Full<MetaPreview> = {
+  id: "tt0903747",
+  type: "series",
+  name: "Breaking Bad",
+  poster: "p",
+  posterShape: "poster",
+  background: "b",
+  landscapePoster: "l",
+  logo: "o",
+  description: "d",
+  releaseInfo: "2008",
+  imdbRating: "9.5",
+  genres: ["Drama"],
+};
+const PERSON = { name: "n", character: "c", photo: "p", tmdbId: 1 };
+const BROWSE_META: Full<MetaDetail> = {
+  ...PREVIEW,
+  released: "2008-01-20",
+  runtime: "47 min",
+  country: "US",
+  language: "en",
+  website: "w",
+  awards: "a",
+  status: "Ended",
+  director: ["d"],
+  writer: ["w"],
+  cast: ["c"],
+  ageRating: "TV-MA",
+  links: [{ name: "n", category: "Genres", url: "u" }],
+  trailers: [{ source: "s", type: "Trailer", name: "n" }],
+  trailerStreams: [{ ytId: "y", title: "t" }],
+  videos: [
+    {
+      id: "tt0903747:1:2",
+      title: "t",
+      season: 1,
+      episode: 2,
+      released: "2008-01-27",
+      overview: "o",
+      thumbnail: "t",
+      available: true,
+      runtime: "47 min",
+      rating: "8",
+      seasonPoster: "s",
+    },
+  ],
+  behaviorHints: { defaultVideoId: "tt0903747:1:1", hasScheduledVideos: true },
+  app_extras: {
+    cast: [PERSON],
+    directors: [PERSON],
+    writers: [PERSON],
+    certification: "TV-MA",
+    certificationLocal: "16",
+    seasonPosters: ["s"],
+    ratings: { imdb: "9.5" },
+  },
+};
+
 const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
   [
     ANIMETOSHO_CACHE_PREFIX,
@@ -343,10 +408,20 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
     LIBRARY_CACHE_PREFIX,
     [
       [
-        { hash: "a".repeat(40), name: "n", size: 1, added: "2026-12-01T00:00:00.000Z", id: "1" },
+        {
+          hash: "a".repeat(40),
+          name: "n",
+          size: 1,
+          added: "2026-12-01T00:00:00.000Z",
+          id: "1",
+          videos: 2,
+          largestVideo: "a.mkv",
+          episodic: true,
+        },
       ] satisfies Full<LibraryItem>[],
     ],
-    { "library:": "a88da444992287db" },
+    // entries live LIBRARY_CACHE_S (2 min) and read the optional counts with defaults
+    { "library:": "d258a7256276a0c9" },
   ],
   [
     MAPPING_CACHE_PREFIX,
@@ -358,6 +433,17 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
     { "libmap:v1:": "76ec24a907b2b300" },
   ],
   [RD_FILES_CACHE_PREFIX, [[FILE]], { "rdfiles:v1:": "d509b69e25dff56b" }],
+  // browse: built metas in KV, catalog pages in the Cache API (an hour, but past a deploy)
+  [
+    META_KV_PREFIX,
+    [{ meta: BROWSE_META, ttlSeconds: 1 } satisfies Full<BrowseCachedMeta>],
+    { "browse:meta:v1:": "debe7ec17dd62578" },
+  ],
+  [
+    BROWSE_CATALOG_EDGE_NS,
+    [{ metas: [PREVIEW], ttlSeconds: 1 } satisfies Full<BrowseCachedPage>],
+    { "browse-catalog-v1": "7fed3841c02633a9" },
+  ],
   [
     ANIME_IDS_PREFIX,
     [

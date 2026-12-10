@@ -7,6 +7,7 @@
  * empties it.
  */
 import { createAnimeIdResolver } from "../anime/ids.ts";
+import { rawCatalogExtra } from "../browse/extra.ts";
 import type { DebridFile, EngineApi, MediaType, ParsedRelease } from "../core/types.ts";
 import { accountKeyHash } from "../debrid/common.ts";
 import type { AddonRecord, Repo } from "../db/repo.ts";
@@ -43,6 +44,10 @@ import { createConnectionPool, pooledCache, SOURCE_CACHE_PREFIX } from "../sourc
 import { originOf, type C, type ServerCtx } from "./context.ts";
 import { openAccount, type OpenAccount } from "./debrid-account.ts";
 import { recordEvent } from "./events.ts";
+
+/** neutral poster for library items without one (public/library-poster.png) */
+export const PLACEHOLDER_POSTER_PATH = "/library-poster.png";
+const placeholderPoster = (c: C) => `${originOf(c)}${PLACEHOLDER_POSTER_PATH}`;
 
 /** short client cache for a failed or empty answer */
 const RETRY_CACHE_S = 60;
@@ -138,12 +143,13 @@ export async function catalogResponse(
     await accountKeyHash(lib.account.provider, lib.account.apiKey),
     type,
   );
-  const page = await catalogPage(lib.items, type, parseExtra(stripJson(c.req.param("extra"))), {
+  const page = await catalogPage(lib.items, type, parseExtra(rawCatalogExtra(c.req.url)), {
     parse: memoParse(sc.deps.engine),
     store,
     match: (g) => matchGroup(g, { tmdb, ids, fetch: budget.fetch }),
     budget,
     now: sc.now(),
+    placeholderPoster: placeholderPoster(c),
   });
   c.header("Cache-Control", `private, max-age=${LIBRARY_CACHE_S}`);
   return c.json({ metas: page.metas, cacheMaxAge: LIBRARY_CACHE_S });
@@ -208,7 +214,7 @@ export async function metaResponse(
   if (!item) return null;
   c.header("Cache-Control", `private, max-age=${LIBRARY_CACHE_S}`);
   return c.json({
-    meta: libraryMeta(item.group, item.mapping, item.videos),
+    meta: libraryMeta(item.group, item.mapping, item.videos, placeholderPoster(c)),
     cacheMaxAge: LIBRARY_CACHE_S,
   });
 }
