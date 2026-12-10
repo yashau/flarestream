@@ -3,7 +3,7 @@
  * - ids: the anime id index (src/worker/anime, read-only here: a missing index is built in the
  *   background) and Kitsu's mappings for the Kitsu id of a mal:/anilist: entry;
  * - details: AniList (one GraphQL call: titles, synopsis, art, trailer, characters, airing),
- *   else Kitsu's own entry;
+ *   else Kitsu's own entry with its genres, and characters from MyAnimeList (Jikan);
  * - episodes: see videos.ts (Kitsu episode pages, at most KITSU_EPISODE_PAGES).
  * Every remote answer is kept in KV (stale-on-error). Movies point their stream at the IMDb id
  * when the index knows it, else at the Kitsu id.
@@ -22,6 +22,7 @@ import {
   type KitsuAnime,
   type KitsuEpisode,
 } from "./kitsu.ts";
+import { jikanCast, type AnimeCredit } from "./mal.ts";
 import { staleCached } from "./store.ts";
 import { buildVideos } from "./videos.ts";
 
@@ -99,6 +100,8 @@ interface Parts {
   media: AnilistMedia | null;
   kitsu: KitsuAnime | null;
   episodes: KitsuEpisode[];
+  /** characters from Jikan, when AniList (which has them) did not answer */
+  cast: AnimeCredit[];
   now: number;
 }
 
@@ -127,7 +130,7 @@ function links(p: Parts): MetaDetail["links"] {
   return out;
 }
 
-function people(m: AnilistMedia | null) {
+function people(m: AnilistMedia | null): AnimeCredit[] {
   const edges = m?.characters?.edges ?? [];
   const credits = edges.flatMap((e) => {
     const character = e.node?.name?.full?.trim();
@@ -163,7 +166,9 @@ export function assemble(p: Parts): MetaDetail {
     : undefined;
   const minutes = m?.duration ?? ka?.episodeLength ?? null;
   const yt = m?.trailer?.site === "youtube" ? m.trailer.id : (ka?.youtubeVideoId ?? null);
-  const cast = people(m);
+  const fromAnilist = people(m);
+  const cast = fromAnilist.length ? fromAnilist : p.cast;
+  const genres = (m?.genres?.length ? m.genres : (k?.genres ?? [])).filter((g) => g !== "Hentai");
   const status = statusText(m, k);
   const meta: MetaDetail = {
     id: q.id,
@@ -175,7 +180,7 @@ export function assemble(p: Parts): MetaDetail {
     ...(description ? { description } : {}),
     ...(releaseInfo ? { releaseInfo } : {}),
     ...(start ? { released: new Date(`${start.slice(0, 10)}T00:00:00Z`).toISOString() } : {}),
-    ...(m?.genres?.length ? { genres: m.genres.filter((g) => g !== "Hentai") } : {}),
+    ...(genres.length ? { genres } : {}),
     ...(minutes ? { runtime: `${minutes} min` } : {}),
     ...(status ? { status } : {}),
     ...(m?.countryOfOrigin ? { country: m.countryOfOrigin } : {}),
@@ -232,7 +237,32 @@ function details(ctx: BrowseCtx, anilistId: number | null, malId: number | null)
   const key = JSON.stringify(["al", anilistId ?? `m${malId}`]);
   return staleCached(ctx, key, { freshS: 12 * HOUR, keepS: KEEP_S }, () =>
     anilistMedia(ctx, anilistId ? { anilistId } : { malId }),
+  ).catch((err: unknown) => {
+    // logged: without AniList, metas lose AniList-only fields (banner, trailer, airing time)
+    console.warn(`anime meta: AniList: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  });
+}
+
+/** Kitsu's own entry, with genres (when AniList has no answer). */
+function kitsuDetails(ctx: BrowseCtx, kitsuId: number | null): Promise<KitsuAnime | null> {
+  if (!kitsuId) return Promise.resolve(null);
+  const key = JSON.stringify(["ka", kitsuId]);
+  return staleCached(ctx, key, { freshS: DAY, keepS: KEEP_S }, () =>
+    kitsuAnime(ctx, kitsuId),
   ).catch(() => null);
+}
+
+/** MyAnimeList's characters through Jikan (when AniList has no answer); [] when unknown. */
+function castOf(ctx: BrowseCtx, malId: number | null): Promise<AnimeCredit[]> {
+  if (!malId) return Promise.resolve([]);
+  const key = JSON.stringify(["jc", malId]);
+  return staleCached(
+    ctx,
+    key,
+    { freshS: KEEP_S, keepS: KEEP_S, keep: (c: AnimeCredit[]) => c.length > 0 },
+    () => jikanCast(ctx, malId),
+  ).catch(() => []);
 }
 
 /** Kitsu's episode details (refreshed after 12 h, kept while Kitsu fails). */
@@ -258,15 +288,11 @@ async function gather(q: MetaQuery, ctx: BrowseCtx, site: Site, id: number): Pro
       ? idsP.then((ids) => details(ctx, ids?.anilistId ?? null, ids?.malId ?? null))
       : details(ctx, site === "anilist" ? id : null, site === "mal" ? id : null);
   const [ids, media, kitsuId] = await Promise.all([idsP, mediaP, kitsuIdP]);
-  const kitsu =
-    !media && kitsuId
-      ? await staleCached(
-          ctx,
-          JSON.stringify(["ka", kitsuId]),
-          { freshS: DAY, keepS: KEEP_S },
-          () => kitsuAnime(ctx, kitsuId),
-        ).catch(() => null)
-      : null;
+  const malId = (site === "mal" ? id : null) ?? ids?.malId ?? media?.idMal ?? null;
+  // without AniList: Kitsu's entry (with genres) and MyAnimeList's characters, side by side
+  const [kitsu, cast] = media
+    ? [null, []]
+    : await Promise.all([kitsuDetails(ctx, kitsuId), castOf(ctx, malId)]);
   if (!media && !kitsu) return null;
   const isSeries =
     series &&
@@ -277,11 +303,12 @@ async function gather(q: MetaQuery, ctx: BrowseCtx, site: Site, id: number): Pro
     id,
     ids,
     kitsuId,
-    malId: (site === "mal" ? id : null) ?? ids?.malId ?? media?.idMal ?? null,
+    malId,
     anilistId: (site === "anilist" ? id : null) ?? ids?.anilistId ?? media?.id ?? null,
     media,
     kitsu,
     episodes: isSeries ? await episodesP : [],
+    cast,
     now: ctx.now,
   };
 }

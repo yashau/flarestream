@@ -1,7 +1,8 @@
 /**
  * The "Anime: …" rows and anime search. Each row asks its services in order and keeps the
  * first non-empty answer:
- *   trending  AniList trending → Kitsu trending
+ *   trending  AniList trending → MyAnimeList this season → Kitsu this season (never an
+ *             all-time list)
  *   airing    MyAnimeList airing ranking (official API with MAL_CLIENT_ID, else Jikan)
  *             → AniList releasing → Kitsu current
  *   season    MyAnimeList this season → AniList this season → Kitsu this season
@@ -86,7 +87,13 @@ function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
   }
   switch (id) {
     case "fs.anime.trending":
-      return [anilist({ sort: "TRENDING_DESC" }), kitsu({ kind: "trending" })];
+      // only AniList measures trending; without it, this season's most followed titles (Kitsu's
+      // own /trending/anime is a near-static all-time list, so it is never used)
+      return [
+        anilist({ sort: "TRENDING_DESC" }),
+        mal({ kind: "season", ...season }),
+        kitsu({ kind: "season", ...season }),
+      ];
     case "fs.anime.airing":
       return [
         mal({ kind: "airing" }),
