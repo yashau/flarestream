@@ -35,6 +35,8 @@ export const SOURCE_TEST_META: MediaMeta = {
   title: "The Shawshank Redemption",
   aliases: [],
   year: 1994,
+  /** what TMDB translations give, so /test runs Rutor's and Comando's localized searches */
+  localTitles: { "ru-RU": "Побег из Шоушенка", "pt-BR": "Um Sonho de Liberdade" },
 };
 const SOURCE_TEST_REQ: MediaRequest = {
   type: "movie",
