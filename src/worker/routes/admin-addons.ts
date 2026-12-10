@@ -10,10 +10,16 @@ import {
   type PreviewResult,
 } from "@shared/api.ts";
 import { DEFAULT_FILTERS, type FilterProfile } from "@shared/filters.ts";
-import { EMPTY_SUMMARY, type AddonRecord, type Repo } from "../db/repo.ts";
-import { newId, newToken } from "../lib/crypto.ts";
+import { EMPTY_SUMMARY, type AccountRecord, type AddonRecord, type Repo } from "../db/repo.ts";
+import { EncryptionKeyError, newId, newToken } from "../lib/crypto.ts";
 import type { HonoEnv } from "../lib/env.ts";
 import { searchStreams } from "../pipeline.ts";
+import {
+  capacityRefusal,
+  defaultAccountName,
+  initialMaxAddons,
+  sealNewAccount,
+} from "./account-capacity.ts";
 import { apiError, isoNow, originOf, parseBody, type C, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
 import { addonDto } from "./dto.ts";
@@ -69,7 +75,7 @@ export function addonRoutes(sc: ServerCtx) {
     if (!body.ok) return body.res;
     const input = body.data;
     const repo = sc.repo(c.env);
-    if (!(await repo.getAccount(input.debridAccountId))) {
+    if (input.debridAccountId !== undefined && !(await repo.getAccount(input.debridAccountId))) {
       return apiError(c, 400, "unknown debrid account");
     }
     let filters: FilterProfile = DEFAULT_FILTERS;
@@ -87,14 +93,39 @@ export function addonRoutes(sc: ServerCtx) {
       recipient: input.recipient,
       note: input.note,
       enabled: true,
-      debridAccountId: input.debridAccountId,
+      debridAccountId: input.debridAccountId ?? "",
       templateId: input.templateId,
       filters,
       createdAt: now,
       updatedAt: now,
       lastSeenAt: null,
     };
-    await repo.insertAddon(rec);
+    if (input.newAccount) {
+      const { provider, apiKey, name } = input.newAccount;
+      let account: AccountRecord;
+      try {
+        account = await sealNewAccount(
+          {
+            name: name ?? defaultAccountName(input.recipient, provider),
+            provider,
+            apiKey,
+            maxAddons: initialMaxAddons(provider),
+          },
+          c.env.ENCRYPTION_KEY,
+          now,
+        );
+      } catch (err) {
+        if (err instanceof EncryptionKeyError) return apiError(c, 500, err.message);
+        throw err;
+      }
+      rec.debridAccountId = account.id;
+      // one transaction: a failed addon insert leaves no orphan account
+      await repo.insertAccountWithAddon(account, rec);
+    } else if (!(await repo.insertAddon(rec))) {
+      // the capacity check runs inside the insert statement; explain why it refused
+      const refusal = await capacityRefusal(repo, rec.debridAccountId);
+      return apiError(c, refusal.status, refusal.message);
+    }
     return c.json(addonDto(rec, originOf(c), EMPTY_SUMMARY), 201);
   });
 
@@ -127,7 +158,12 @@ export function addonRoutes(sc: ServerCtx) {
     if (patch.debridAccountId !== undefined) next.debridAccountId = patch.debridAccountId;
     if (patch.templateId !== undefined) next.templateId = patch.templateId;
     if (patch.filters !== undefined) next.filters = patch.filters;
-    await repo.updateAddon(next);
+    // moving to another account is only applied while it has room (checked in the update)
+    if (!(await repo.updateAddon(next))) {
+      if (!(await repo.getAddon(cur.id))) return apiError(c, 404, "addon not found");
+      const refusal = await capacityRefusal(repo, next.debridAccountId);
+      return apiError(c, refusal.status, refusal.message);
+    }
     return c.json(await one(c, repo, next));
   });
 

@@ -35,17 +35,35 @@ function adapter(db: NodeDb): SqlDatabase {
     all: async <T>() => ({ results: db.prepare(sql).all(...params) as T[] }),
     run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...params).changes) } }),
   });
-  return { prepare: (sql) => stmt(sql, []) };
+  return {
+    prepare: (sql) => stmt(sql, []),
+    // D1 batch semantics: one transaction, rolled back when any statement throws
+    batch: async (stmts) => {
+      db.exec("BEGIN");
+      try {
+        const out = [];
+        for (const s of stmts) out.push(await s.run());
+        db.exec("COMMIT");
+        return out;
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  };
 }
 
-function freshDb(): NodeDb {
+const MIGRATIONS_DIR = "migrations"; // vp test runs from the repo root
+const migrationFiles = () =>
+  readdirSync(MIGRATIONS_DIR)
+    .filter((n) => n.endsWith(".sql"))
+    .sort();
+
+function freshDb(upTo = "~"): NodeDb {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
-  const dir = "migrations"; // vp test runs from the repo root
-  for (const f of readdirSync(dir)
-    .filter((n) => n.endsWith(".sql"))
-    .sort()) {
-    db.exec(readFileSync(`${dir}/${f}`, "utf8"));
+  for (const f of migrationFiles().filter((n) => n < upTo)) {
+    db.exec(readFileSync(`${MIGRATIONS_DIR}/${f}`, "utf8"));
   }
   return db;
 }
@@ -81,6 +99,7 @@ beforeEach(async () => {
     apiKeyEnc: "enc",
     keyHint: "abcd",
     createdAt: T0,
+    maxAddons: 2,
   });
 });
 
@@ -95,6 +114,7 @@ describe("D1Repo", () => {
         apiKeyEnc: "enc",
         keyHint: "abcd",
         createdAt: T0,
+        maxAddons: 2,
         addonCount: 1,
       },
     ]);
@@ -185,5 +205,85 @@ describe("D1Repo", () => {
     ]);
     await repo.deleteAddon("ad1");
     expect((await repo.summaryStats(since)).has("ad1")).toBe(false);
+  });
+});
+
+describe("D1Repo account capacity", () => {
+  const acc2 = {
+    id: "acc2",
+    name: "Bob · Real-Debrid",
+    provider: "realdebrid" as const,
+    apiKeyEnc: "enc2",
+    keyHint: "wxyz",
+    createdAt: T0,
+    maxAddons: 1,
+  };
+
+  it("inserts addons only while the account has room", async () => {
+    expect(await repo.insertAddon(addon())).toBe(true);
+    expect(await repo.insertAddon(addon({ id: "ad2", token: "tok2" }))).toBe(true);
+    expect(await repo.insertAddon(addon({ id: "ad3", token: "tok3" }))).toBe(false);
+    expect(await repo.getAddon("ad3")).toBeNull();
+    const orphan = addon({ id: "ad4", token: "tok4", debridAccountId: "nope" });
+    expect(await repo.insertAddon(orphan)).toBe(false);
+    expect(await repo.countAddonsUsingAccount("acc1")).toBe(2);
+  });
+
+  it("changes the limit only when it stays at or above current usage", async () => {
+    await repo.insertAddon(addon());
+    await repo.insertAddon(addon({ id: "ad2", token: "tok2" }));
+    const cur = await repo.getAccount("acc1");
+    if (!cur) throw new Error("missing acc1");
+    expect(await repo.updateAccount({ ...cur, maxAddons: 1, name: "Renamed" })).toBe(false);
+    expect(await repo.getAccount("acc1")).toMatchObject({ maxAddons: 2, name: "TorBox" });
+    expect(await repo.updateAccount({ ...cur, maxAddons: 3, keyHint: "9999" })).toBe(true);
+    expect(await repo.getAccount("acc1")).toMatchObject({ maxAddons: 3, keyHint: "9999" });
+    expect(await repo.insertAddon(addon({ id: "ad3", token: "tok3" }))).toBe(true);
+    expect(await repo.updateAccount({ ...cur, id: "nope" })).toBe(false);
+  });
+
+  it("moves an addon only to an account with room, but edits in place on a full one", async () => {
+    await repo.insertAccount(acc2);
+    await repo.insertAddon(addon());
+    const bob = addon({ id: "bob", token: "tokb", debridAccountId: "acc2" });
+    await repo.insertAddon(bob);
+    expect(await repo.updateAddon(addon({ debridAccountId: "acc2" }))).toBe(false);
+    expect((await repo.getAddon("ad1"))?.debridAccountId).toBe("acc1");
+    expect(await repo.updateAddon({ ...bob, note: "x" })).toBe(true);
+    expect(await repo.updateAddon({ ...bob, debridAccountId: "acc1" })).toBe(true);
+    expect(await repo.countAddonsUsingAccount("acc2")).toBe(0);
+  });
+
+  it("writes a new account and its addon together, or neither", async () => {
+    await repo.insertAccountWithAddon(acc2, addon({ id: "bob", token: "tokb" }));
+    expect((await repo.getAddon("bob"))?.debridAccountId).toBe("acc2");
+    expect(await repo.countAddonsUsingAccount("acc2")).toBe(1);
+
+    // token collides with "bob": the addon insert fails, so the account insert is rolled back
+    const acc3 = { ...acc2, id: "acc3" };
+    await expect(
+      repo.insertAccountWithAddon(acc3, addon({ id: "carol", token: "tokb" })),
+    ).rejects.toThrow(/UNIQUE/);
+    expect(await repo.getAccount("acc3")).toBeNull();
+    expect(await repo.getAddon("carol")).toBeNull();
+  });
+
+  it("migration starts existing accounts at their current usage", async () => {
+    const db = freshDb("0003");
+    db.exec(`INSERT INTO debrid_accounts (id, name, provider, api_key_enc, key_hint, created_at)
+      VALUES ('shared', 'S', 'torbox', 'e', 'h', '${T0}'), ('solo', 'O', 'torbox', 'e', 'h', '${T0}')`);
+    for (const id of ["a", "b", "c"]) {
+      db.exec(`INSERT INTO addons
+        (id, token, name, recipient, debrid_account_id, filters, created_at, updated_at)
+        VALUES ('${id}', 't${id}', 'F', 'R', 'shared', '{}', '${T0}', '${T0}')`);
+    }
+    for (const f of migrationFiles().filter((n) => n >= "0003")) {
+      db.exec(readFileSync(`${MIGRATIONS_DIR}/${f}`, "utf8"));
+    }
+    const migrated = new D1Repo(adapter(db));
+    expect((await migrated.getAccount("shared"))?.maxAddons).toBe(3);
+    expect((await migrated.getAccount("solo"))?.maxAddons).toBe(1);
+    const extra = addon({ id: "d", token: "td", debridAccountId: "shared" });
+    expect(await migrated.insertAddon(extra)).toBe(false);
   });
 });
