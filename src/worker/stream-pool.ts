@@ -11,7 +11,7 @@
  */
 import type { PreviewStream } from "@shared/api.ts";
 import type { FilterProfile } from "@shared/filters.ts";
-import type { MediaMeta, StremioStream } from "./core/types.ts";
+import type { MediaMeta, ResolveErrorCode, StremioStream } from "./core/types.ts";
 
 /**
  * Ranked streams kept before the addon's limits. Never above the D1 failed-hash chunk (99) so
@@ -34,22 +34,44 @@ export interface StreamPool {
    * first, and at most one of them is served. Absent: every stream is its own group.
    */
   groups?: number[];
+  /**
+   * debrid tier of each stream (same order; engine/rank.ts debridTier: 3 library … 0 not
+   * cached). Absent in pools cached before it existed: the rank order stands in for it.
+   */
+  tiers?: number[];
   /** non-fatal problems, already redacted */
   warnings: string[];
+  /** source results that matched the requested title / episode (before the addon's filters) */
+  matched?: number;
+  /**
+   * The debrid account failed during the search: rejected key or expired plan (also seen
+   * when reading the library), or the availability check failed (provider down, rate limit).
+   */
+  debridIssue?: ResolveErrorCode;
   /** per-source counts and errors (redacted), when the search ran sources */
   sourceRuns?: { id: string; label: string; count: number; ms: number; error: string | null }[];
 }
 
-/** Keeps the entries whose index passes `keep` in every aligned array. */
-function pick<T extends StreamPool>(pool: T, keep: (i: number) => boolean): T {
+/** The entries at `order` (pool indexes, in that order) in every aligned array. */
+function pickOrdered<T extends StreamPool>(pool: T, order: number[]): T {
+  const at = <V>(list: V[]) => order.flatMap((i) => (i < list.length ? [list[i] as V] : []));
   return {
     ...pool,
-    streams: pool.streams.filter((_, i) => keep(i)),
-    previewRows: pool.previewRows.filter((_, i) => keep(i)),
-    hashes: pool.hashes.filter((_, i) => keep(i)),
-    resolutions: pool.resolutions.filter((_, i) => keep(i)),
-    ...(pool.groups ? { groups: pool.groups.filter((_, i) => keep(i)) } : {}),
+    streams: at(pool.streams),
+    previewRows: at(pool.previewRows),
+    hashes: at(pool.hashes),
+    resolutions: at(pool.resolutions),
+    ...(pool.groups ? { groups: at(pool.groups) } : {}),
+    ...(pool.tiers ? { tiers: at(pool.tiers) } : {}),
   };
+}
+
+/** Keeps the entries whose index passes `keep` in every aligned array. */
+function pick<T extends StreamPool>(pool: T, keep: (i: number) => boolean): T {
+  return pickOrdered(
+    pool,
+    pool.hashes.flatMap((_, i) => (keep(i) ? [i] : [])),
+  );
 }
 
 /** Drops streams whose hash is marked failed; a failing lookup leaves the pool as is. */
@@ -71,11 +93,39 @@ export async function withoutFailed<T extends StreamPool>(
 /**
  * The addon's maxResults / maxPerResolution over a ranked pool (rank order is kept); only the
  * first entry of each group counts, its twins are dropped.
+ *
+ * `pinned`: the info hash of the pack the person last played for this show (pack-pin.ts).
+ * When the pool holds it (so it passed the filters and covers the episode) it is always
+ * served: in its ranked place when the limits keep it, else added after the last served
+ * stream of its debrid tier (one over maxResults if need be). A pinned torrent whose
+ * same-release twin is already served is not added (twins never show together).
  */
 export function withLimits<T extends StreamPool>(
   pool: T,
   limits: Pick<FilterProfile, "maxResults" | "maxPerResolution">,
+  pinned?: string | null,
 ): T {
+  const kept = limitedIndexes(pool, limits);
+  const at = pinned ? pool.hashes.indexOf(pinned.toLowerCase()) : -1;
+  if (at < 0 || kept.includes(at)) {
+    return kept.length === pool.hashes.length ? pool : pick(pool, (i) => kept.includes(i));
+  }
+  const group = pool.groups?.[at];
+  if (group !== undefined && kept.some((i) => pool.groups?.[i] === group)) {
+    return pick(pool, (i) => kept.includes(i));
+  }
+  // rank order within a tier, tiers best first: the end of its tier is before the first
+  // served stream of a lower tier (without tiers, its rank position)
+  const tier = (i: number) => pool.tiers?.[i] ?? -i;
+  const before = kept.findIndex((i) => tier(i) < tier(at));
+  const order = before < 0 ? [...kept, at] : [...kept.slice(0, before), at, ...kept.slice(before)];
+  return pickOrdered(pool, order);
+}
+
+function limitedIndexes(
+  pool: StreamPool,
+  limits: Pick<FilterProfile, "maxResults" | "maxPerResolution">,
+): number[] {
   const perRes = new Map<string, number>();
   const keep = new Set<number>();
   const groupsSeen = new Set<number>();
@@ -91,5 +141,5 @@ export function withLimits<T extends StreamPool>(
     perRes.set(res, n + 1);
     keep.add(i);
   }
-  return keep.size === pool.hashes.length ? pool : pick(pool, (i) => keep.has(i));
+  return [...keep];
 }

@@ -19,6 +19,7 @@ import {
   type TemplateRecord,
 } from "./repo.ts";
 import { D1LearnedStore, type LearnedEntry, type LearnedQuery } from "./learned-store.ts";
+import { D1PackPinStore } from "./pack-pin-store.ts";
 import { D1SourceStore, type SourceRecord } from "./source-store.ts";
 
 /** The subset of D1Database we use (lets tests run the same SQL on another SQLite). */
@@ -150,10 +151,22 @@ export class D1Repo implements Repo {
   readonly #db: SqlDatabase;
   readonly #sources: D1SourceStore;
   readonly #learned: D1LearnedStore;
+  readonly #pins: D1PackPinStore;
   constructor(db: SqlDatabase) {
     this.#db = db;
     this.#sources = new D1SourceStore(db);
     this.#learned = new D1LearnedStore(db);
+    this.#pins = new D1PackPinStore(db);
+  }
+
+  setPackPin(addonId: string, titleId: string, hash: string | null, at: string) {
+    return this.#pins.setPackPin(addonId, titleId, hash, at);
+  }
+  packPin(addonId: string, titleId: string, since: string) {
+    return this.#pins.packPin(addonId, titleId, since);
+  }
+  deletePackPinsBefore(before: string) {
+    return this.#pins.deletePackPinsBefore(before);
   }
 
   learnHashes(entries: LearnedEntry[], now: string, freshAfter: string) {
@@ -377,6 +390,7 @@ export class D1Repo implements Repo {
   async deleteAddon(id: string) {
     // events cascade via FK, but delete explicitly so it also holds where FKs are off
     await this.#db.prepare("DELETE FROM events WHERE addon_id = ?1").bind(id).run();
+    await this.#pins.deleteAddonPins(id);
     const res = await this.#db.prepare("DELETE FROM addons WHERE id = ?1").bind(id).run();
     return res.meta.changes > 0;
   }

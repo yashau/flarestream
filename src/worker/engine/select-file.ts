@@ -11,14 +11,41 @@ import { isVideoFile, pathSegments, stripExtension } from "./text.ts";
 const EXTRA_DIR =
   /^(?:samples?|extras?|featurettes?|trailers?|bonus(?: features)?|behind the scenes|deleted scenes|interviews?|making of|bloopers|shorts|other)$/i;
 const SAMPLE_WORD = /(?<![A-Za-z0-9])sample(?![A-Za-z0-9])/i;
-/** "01 - Pilot.mkv", "02.mkv": a leading bare number is the episode when the season is known. */
-const LEADING_NUMBER = /^(\d{1,3})(?=$|[ ._-])/;
+/**
+ * Anime pack extras that are never an episode: creditless openings/endings (NCOP, NCED, also
+ * numbered "NCED05"), menus, previews, promotional videos (PV) and commercials (CM). Checked on
+ * file and folder names only; a torrent named "… + NCOP" is still a pack.
+ */
+const ANIME_EXTRA =
+  /(?<![A-Za-z0-9])(?:nc ?op|nc ?ed|nc|creditless|menus?|previews?|pv|cm|scans|fonts)(?:[ ._-]?\d{1,3})?(?![A-Za-z0-9])/i;
+/**
+ * Specials (OVA, OAD, "SP05", "Special 05", a "Specials" folder): Stremio asks for them as
+ * season 0, so they only ever answer a season-0 request. The number after the marker, else
+ * the file's episode number, is the special's number.
+ */
+const SPECIAL = /(?<![A-Za-z0-9])(?:ova|oad|sp|specials?)(?:[ ._-]?(\d{1,3}))?(?![A-Za-z0-9])/i;
+/** folders whose whole name says extras / specials (a torrent folder "Show + NCOP" is not one) */
+const ANIME_EXTRA_DIR =
+  /^(?:nc|nc ?op|nc ?ed|nc ?op ?(?:&|and|\+) ?nc ?ed|creditless|menus?|previews?|pvs?|cms?|scans|fonts)$/i;
+const SPECIAL_DIR = /^(?:ovas?|oads?|sps?|specials?)$/i;
+/** the season Stremio uses for specials */
+const SPECIALS_SEASON = 0;
+/** "01 - Pilot.mkv", "02.mkv", "05v2.mkv": a leading bare number is the episode when the season is known. */
+const LEADING_NUMBER = /^(\d{1,3})(?:v\d)?(?=$|[ ._-])/;
 
 interface FileInfo {
   file: DebridFile;
   dirs: string[];
   base: string;
   parsed: ParsedRelease;
+  /** a special (OVA / SP / Specials folder): its number, or null when it states none */
+  special: { number: number | null } | null;
+}
+
+function specialOf(base: string, dirs: string[]): FileInfo["special"] {
+  const m = SPECIAL.exec(stripExtension(base));
+  if (m) return { number: m[1] ? Number(m[1]) : null };
+  return dirs.some((dir) => SPECIAL_DIR.test(dir.trim())) ? { number: null } : null;
 }
 
 function describe(file: DebridFile): FileInfo | null {
@@ -26,9 +53,12 @@ function describe(file: DebridFile): FileInfo | null {
   const base = segments.pop();
   if (!base || !isVideoFile(base)) return null;
   const parsed = parseRelease(base);
-  if (parsed.isExtra || SAMPLE_WORD.test(stripExtension(base))) return null;
-  if (segments.some((dir) => EXTRA_DIR.test(dir.trim()))) return null;
-  return { file, dirs: segments, base, parsed };
+  const stem = stripExtension(base);
+  if (parsed.isExtra || SAMPLE_WORD.test(stem) || ANIME_EXTRA.test(stem)) return null;
+  if (segments.some((dir) => EXTRA_DIR.test(dir.trim()) || ANIME_EXTRA_DIR.test(dir.trim()))) {
+    return null;
+  }
+  return { file, dirs: segments, base, parsed, special: specialOf(base, segments) };
 }
 
 function largest(files: FileInfo[]): DebridFile | null {
@@ -63,6 +93,12 @@ type Coverage = { seasons: number[]; episodes: number[]; absolute: boolean } | n
 /** What season/episodes a file holds; null when the file says nothing usable. */
 function coverage(info: FileInfo, torrent: ParsedRelease | null): Coverage {
   const p = info.parsed;
+  if (info.special) {
+    const n = info.special.number;
+    const episodes = n !== null ? [n] : p.episodes;
+    if (episodes.length === 0) return null;
+    return { seasons: [SPECIALS_SEASON], episodes, absolute: false };
+  }
   if (p.seasons.length > 0 && p.episodes.length > 0) {
     return { seasons: p.seasons, episodes: p.episodes, absolute: false };
   }

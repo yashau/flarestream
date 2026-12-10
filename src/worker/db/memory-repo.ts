@@ -19,6 +19,7 @@ import type {
   TemplateRecord,
 } from "./repo.ts";
 import { MemoryLearnedStore, type LearnedEntry, type LearnedQuery } from "./learned-store.ts";
+import { MemoryPackPinStore } from "./pack-pin-store.ts";
 import { MemorySourceStore, type SourceRecord } from "./source-store.ts";
 
 export class MemoryRepo implements Repo {
@@ -29,6 +30,17 @@ export class MemoryRepo implements Repo {
   #seq = 0;
   readonly sourceStore = new MemorySourceStore();
   readonly learned = new MemoryLearnedStore();
+  readonly pins = new MemoryPackPinStore();
+
+  setPackPin(addonId: string, titleId: string, hash: string | null, at: string) {
+    return this.pins.setPackPin(addonId, titleId, hash, at);
+  }
+  packPin(addonId: string, titleId: string, since: string) {
+    return this.pins.packPin(addonId, titleId, since);
+  }
+  deletePackPinsBefore(before: string) {
+    return this.pins.deletePackPinsBefore(before);
+  }
 
   learnHashes(entries: LearnedEntry[], now: string, freshAfter: string) {
     return this.learned.learnHashes(entries, now, freshAfter);
@@ -159,6 +171,7 @@ export class MemoryRepo implements Repo {
   }
   async deleteAddon(id: string) {
     this.events = this.events.filter((e) => e.addonId !== id);
+    this.pins.deleteAddonPins(id);
     return this.addons.delete(id);
   }
   async touchAddon(id: string, at: string) {

@@ -3,7 +3,14 @@
  * multi-line description: release, quality, audio + audio/subtitle languages, size/seeders/
  * origin, pack note.
  */
-import type { Candidate, FormatContext, MediaMeta, StremioStream } from "../core/types.ts";
+import type {
+  Candidate,
+  FormatContext,
+  MediaMeta,
+  MediaType,
+  ParsedRelease,
+  StremioStream,
+} from "../core/types.ts";
 import type { AudioTag, Codec, Resolution, Source, VisualTag } from "@shared/filters.ts";
 import { VISUAL_TAGS } from "@shared/filters.ts";
 import { BYTES_PER_GB } from "./rank.ts";
@@ -154,11 +161,41 @@ export function notWebReady(c: Candidate, policy: NotWebReadyPolicy): boolean {
   return p.audio.some((a) => !WEB_AUDIO.has(a));
 }
 
-/** Stable key so Stremio's autoplay-next stays on an equivalent release (never the hash). */
-export function bingeGroup(c: Candidate): string {
+/**
+ * A release holding more than one episode: season pack, multi-season pack, complete series or
+ * a multi-episode release (the "📦" note). Its next episode is usually in the same torrent.
+ */
+export function isPackRelease(p: ParsedRelease): boolean {
+  return p.isPack || p.isComplete || p.episodes.length > 1;
+}
+
+/**
+ * Short stable digest of an info hash (FNV-1a, 32 bits, 8 hex chars): tells one torrent from
+ * the others in a stream list without printing the hash itself.
+ */
+export function hashDigest(infoHash: string): string {
+  let h = 0x811c9dc5;
+  for (const ch of infoHash.toLowerCase()) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+/**
+ * Stremio and Nuvio pick the next episode's stream by an exact bingeGroup match:
+ * - a series pack: that very torrent ("flarestream|pack|<digest of the hash>"), so the next
+ *   episode plays from the pack the person chose;
+ * - any other release: the quality key plus the release group when the name has one, so the
+ *   next episode stays with the same release team, else with an equivalent quality.
+ */
+export function bingeGroup(c: Candidate, type: MediaType = "series"): string {
   const p = c.parsed;
+  if (type === "series" && isPackRelease(p)) return `flarestream|pack|${hashDigest(c.infoHash)}`;
   const visual = VISUAL_TAGS.filter((t) => p.visual.includes(t)).join("+") || "sdr";
-  return `flarestream|${p.resolution}|${p.source}|${visual}|${p.codec}`;
+  const key = `flarestream|${p.resolution}|${p.source}|${visual}|${p.codec}`;
+  const group = (p.group ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return group ? `${key}|${group}` : key;
 }
 
 /**
@@ -214,7 +251,7 @@ export function formatStream(candidate: Candidate, ctx: FormatContext): StremioS
 
   const filename = file ? basename(file.name) : candidate.result.title;
   const behaviorHints: NonNullable<StremioStream["behaviorHints"]> = {
-    bingeGroup: bingeGroup(candidate),
+    bingeGroup: bingeGroup(candidate, ctx.req.type),
     filename,
   };
   if (file) behaviorHints.videoSize = file.sizeBytes;

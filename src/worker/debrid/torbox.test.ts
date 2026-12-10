@@ -8,6 +8,7 @@ import {
   type RecordedRequest,
 } from "../sources/fetch-mock.ts";
 import { clearBudgetMemory } from "./budget.ts";
+import { DebridError } from "./common.ts";
 import { createTorboxProvider, TORBOX_LINK_TTL_SECONDS } from "./torbox.ts";
 
 beforeEach(() => {
@@ -166,6 +167,25 @@ describe("TorBox availability", () => {
       .catch((e: unknown) => e)) as Error;
     expect(err.message).toBe("TorBox rejected the API key (HTTP 403): BAD_TOKEN - Invalid token.");
     expect(err.message).not.toContain(KEY);
+  });
+
+  it("throws on a plan that doesn't allow it (expired subscription)", async () => {
+    mockFetch(() => tbError("PLAN_RESTRICTED_FEATURE", 403, "Upgrade your plan."));
+    const err = (await createTorboxProvider(KEY, { selectFile })
+      .checkAvailability([H1])
+      .catch((e: unknown) => e)) as DebridError;
+    expect(err).toBeInstanceOf(DebridError);
+    expect(err.code).toBe("subscription");
+  });
+
+  it("throws when every chunk failed (TorBox down), so the caller can say so", async () => {
+    mockFetch(() => json({ detail: "Service Unavailable" }, 503));
+    const err = (await createTorboxProvider(KEY, { selectFile, timeoutMs: 50 })
+      .checkAvailability([H1, H2])
+      .catch((e: unknown) => e)) as DebridError;
+    expect(err).toBeInstanceOf(DebridError);
+    expect(err.code).toBe("network");
+    expect(err.message).toBe("TorBox is unavailable (HTTP 503)");
   });
 });
 
@@ -563,7 +583,7 @@ describe("TorBox resolve: adding", () => {
       status: "error",
       message:
         "All TorBox download slots are busy (1 on this plan); try a cached release or wait for a download to finish",
-      code: "account_limit",
+      code: "no_slot",
     });
     expect(creates(calls)).toHaveLength(1);
 
@@ -582,7 +602,7 @@ describe("TorBox resolve: adding", () => {
       await createTorboxProvider(KEY, { selectFile }).resolve(target({ allowUncached: true })),
     ).toMatchObject({
       status: "error",
-      code: "account_limit",
+      code: "no_slot",
       message: expect.stringContaining("slots are busy"),
     });
   });

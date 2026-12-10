@@ -16,6 +16,7 @@ import type {
   DebridProvider,
   EngineApi,
   PlayTarget,
+  ResolveErrorCode,
   ResolveResult,
 } from "../core/types.ts";
 import { fetchJson } from "../lib/http.ts";
@@ -61,6 +62,8 @@ const CHECK_CONCURRENCY = 3;
 const FAILED_STATES = /^(failed|error|missingfiles)/i;
 const PLAN_NAMES: Record<number, string> = { 0: "free", 1: "essential", 2: "pro", 3: "standard" };
 const RACE_CODES = new Set(["DUPLICATE_ITEM", "DIFF_ISSUE"]);
+/** errors about the account itself: no point treating them as "unknown availability" */
+const ACCOUNT_CODES: ReadonlySet<ResolveErrorCode> = new Set(["auth", "subscription"]);
 
 const detail = readTorboxError;
 
@@ -149,8 +152,14 @@ export function createTorboxProvider(
     return env.data as T;
   }
 
-  /** One checkcached POST; null when the chunk failed (→ unknown, not "uncached"). */
-  async function checkChunk(hashes: string[]): Promise<Map<string, DebridFile[]> | null> {
+  /**
+   * One checkcached POST; null when the chunk failed (→ unknown, not "uncached"). Account
+   * problems (rejected key, expired plan) throw; other failures go to `failures` if given.
+   */
+  async function checkChunk(
+    hashes: string[],
+    failures?: unknown[],
+  ): Promise<Map<string, DebridFile[]> | null> {
     try {
       const data = await call<unknown>("/torrents/checkcached", {
         method: "POST",
@@ -160,17 +169,20 @@ export function createTorboxProvider(
       });
       return parseCheckcached(data);
     } catch (err) {
-      if (err instanceof DebridError && err.code === "auth") throw err;
+      if (err instanceof DebridError && ACCOUNT_CODES.has(err.code)) throw err;
+      failures?.push(err);
       return null;
     }
   }
 
+  /** Throws the first chunk's error when every chunk failed (TorBox down / rate limited). */
   async function availability(hashes: string[]): Promise<Map<string, Availability>> {
     const out = new Map<string, Availability>();
     const batches = chunk(hashes, TORBOX_CHECK_BATCH);
+    const failures: unknown[] = [];
     for (let i = 0; i < batches.length; i += CHECK_CONCURRENCY) {
       const group = batches.slice(i, i + CHECK_CONCURRENCY);
-      const results = await Promise.all(group.map(checkChunk));
+      const results = await Promise.all(group.map((b) => checkChunk(b, failures)));
       group.forEach((batch, j) => {
         const found = results[j];
         for (const h of batch) {
@@ -182,6 +194,7 @@ export function createTorboxProvider(
         }
       });
     }
+    if (batches.length > 0 && failures.length === batches.length) throw failures[0];
     return out;
   }
 
@@ -331,7 +344,7 @@ export function createTorboxProvider(
     const n = limit === null ? "" : ` (${limit} on this plan)`;
     return failure(
       `All TorBox download slots are busy${n}; try a cached release or wait for a download to finish`,
-      "account_limit",
+      "no_slot",
     );
   }
 
