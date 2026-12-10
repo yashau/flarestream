@@ -13,6 +13,8 @@ export interface MetaFragment {
   seasonEpisodeCounts?: Record<number, number>;
   /** "season:episode" → absolute episode number (TVDB aired order) */
   absoluteByEpisode?: Record<string, number>;
+  /** "ru-RU" → localized title (TMDB translations) */
+  localTitles?: Record<string, string>;
 }
 
 /** Cached, request-independent meta (absolute numbers are resolved per request). */
@@ -85,6 +87,10 @@ export function mergeFragments(fragments: MetaFragment[]): ResolvedMeta | null {
     )?.seasonEpisodeCounts;
     if (counts) meta.seasonEpisodeCounts = counts;
   }
+  const local = all.find(
+    (f) => f.localTitles && Object.keys(f.localTitles).length > 0,
+  )?.localTitles;
+  if (local) meta.localTitles = local;
   const abs = all.find(
     (f) => f.absoluteByEpisode && Object.keys(f.absoluteByEpisode).length > 0,
   )?.absoluteByEpisode;

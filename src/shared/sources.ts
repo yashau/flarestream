@@ -20,6 +20,8 @@ export const SOURCE_KINDS = [
   "eztv",
   "knaben",
   "torrents-csv",
+  "rutor",
+  "comando",
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
@@ -116,6 +118,18 @@ export const SOURCE_CONFIG_SCHEMAS = {
       .describe("Torrents-CSV URL or a mirror (default https://torrents-csv.com)"),
     timeoutMs,
   }),
+  /** Rutor (Russian) HTML search by Russian and English title (url default RUTOR_DEFAULT_URL) */
+  rutor: z.object({
+    url: httpUrl.optional().describe("Rutor URL or a mirror (default https://rutor.info)"),
+    timeoutMs,
+  }),
+  /** Comando (Brazilian Portuguese) WordPress API search (url default COMANDO_DEFAULT_URL) */
+  comando: z.object({
+    url: httpUrl
+      .optional()
+      .describe("Comando URL; the domain changes often (default https://comando1.com)"),
+    timeoutMs,
+  }),
 } satisfies Record<SourceKind, z.ZodType>;
 
 /** releases.moe, the former host, redirects here */
@@ -128,6 +142,10 @@ export const EZTV_DEFAULT_URL = "https://eztvx.to";
 export const KNABEN_DEFAULT_URL = "https://api.knaben.org/v1";
 /** the site; its search API is {url}/service/search */
 export const TORRENTS_CSV_DEFAULT_URL = "https://torrents-csv.com";
+/** rutor.is serves the same site */
+export const RUTOR_DEFAULT_URL = "https://rutor.info";
+/** comando.to redirects here (checked 2026-12-10); older domains are seized or challenged */
+export const COMANDO_DEFAULT_URL = "https://comando1.com";
 
 export type SourceConfigOf<K extends SourceKind> = z.infer<(typeof SOURCE_CONFIG_SCHEMAS)[K]>;
 export type SourceConfig = SourceConfigOf<SourceKind>;
@@ -228,10 +246,26 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     secretLabel: "",
     creatable: true,
   },
+  rutor: {
+    label: "Rutor (Russian)",
+    description:
+      "Searches Rutor for films and TV, mostly with Russian audio, by Russian and English title; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
   "torrents-csv": {
     label: "Torrents-CSV",
     description:
       "Searches Torrents-CSV, an open database of seeded public torrents, by title; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  comando: {
+    label: "Comando (Brazilian Portuguese)",
+    description:
+      "Searches Comando for Brazilian Portuguese dubbed films and TV by title; no account. A public site that may block Cloudflare IP addresses; its domain changes often.",
     secret: "none",
     secretLabel: "",
     creatable: true,

@@ -159,13 +159,18 @@ only see a hint.
   every two seconds, so answers are cached for hours.
 - **Torrents-CSV**: films and TV by title (with the year, or the episode and its season),
   through the JSON search of Torrents-CSV, an open database of seeded public torrents.
-  Knaben and Torrents-CSV are not retried: when either answers HTTP 429 or 403, it is paused
-  for its Retry-After (one to fifteen minutes) and reported as failing until then.
+- **Rutor**: Russian films and TV (mostly Russian audio, usually with English titles too),
+  searched by the Russian title (from TMDB's translations) and the English title.
+- **Comando**: Brazilian Portuguese dubbed films and TV through its WordPress API; only
+  magnets named for the requested title and year (or season) are kept. Its domain changes
+  often: point the source's URL at the current one.
+- Knaben, Torrents-CSV, Rutor and Comando are not retried: when one answers HTTP 429 or 403,
+  it is paused for its Retry-After (one to fifteen minutes) and reported as failing until then.
 - **DMM hash lists**: see below.
 
-YTS, EZTV, Knaben and Torrents-CSV are public sites that need no account. Each source's base
-URL can point at a mirror. **They may block datacenter IP addresses, including Cloudflare's**,
-so expect them to fail from a Worker at times.
+YTS, EZTV, Knaben, Torrents-CSV, Rutor and Comando are public sites that need no account.
+Each source's base URL can point at a mirror. **They may block datacenter IP addresses,
+including Cloudflare's**, so expect them to fail from a Worker at times.
 
 Results are merged by info hash (also read from magnet links), keeping the most seeders, a
 known size and the most informative title. Releases with the same title and exact size under

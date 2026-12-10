@@ -17,11 +17,13 @@
  */
 import { SOURCE_CONFIG_SCHEMAS, type SourceConfigOf, type SourceKind } from "@shared/sources.ts";
 import type { SourceContext, SourceProvider, SourceSpec } from "../core/types.ts";
+import { createComandoSource } from "./comando.ts";
 import { createDebridLibrarySource } from "./debrid-library.ts";
 import { createDmmSource } from "./dmm/source.ts";
 import { createEztvSource } from "./eztv.ts";
 import { createKnabenSource } from "./knaben.ts";
 import { createLearnedSource } from "./learned.ts";
+import { createRutorSource } from "./rutor.ts";
 import { createSeadexSource } from "./seadex.ts";
 import { createStremioAddonSource } from "./stremio-addon.ts";
 import { createTorboxSearchSource } from "./torbox-search.ts";
@@ -50,11 +52,13 @@ export function defineSource<K extends SourceKind>(kind: K, factory: SourceFacto
 
 // one entry per kind, one line each, sorted by kind
 export const SOURCE_FACTORIES: Record<SourceKind, AnyFactory> = {
+  comando: defineSource("comando", createComandoSource),
   "debrid-library": defineSource("debrid-library", createDebridLibrarySource),
   dmm: defineSource("dmm", createDmmSource),
   eztv: defineSource("eztv", createEztvSource),
   knaben: defineSource("knaben", createKnabenSource),
   learned: defineSource("learned", createLearnedSource),
+  rutor: defineSource("rutor", createRutorSource),
   seadex: defineSource("seadex", createSeadexSource),
   "stremio-addon": defineSource("stremio-addon", createStremioAddonSource),
   "torbox-search": defineSource("torbox-search", createTorboxSearchSource),
