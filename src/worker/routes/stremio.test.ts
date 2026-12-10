@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import type { StremioStream } from "../core/types.ts";
 import { ADDON_VERSION } from "./stremio.ts";
 import {
@@ -135,6 +136,41 @@ describe("stream route", () => {
     const body = (await res.json()) as { streams: StremioStream[] };
     expect(body.streams.map((s) => s.url.includes(HASH_A))).toEqual([true]);
     expect(h.integ.search).toHaveBeenCalledTimes(1);
+  });
+
+  it("refills the list from the ranked pool when a hidden hash frees a slot", async () => {
+    const h = harness();
+    const addon = await seedAddon(h.repo, { filters: { ...DEFAULT_FILTERS, maxResults: 1 } });
+    const path = `/u/${addon.token}/stream/series/tt0903747:1:2.json`;
+    const hashesIn = async () => {
+      const body = (await (await h.call(path, {}, O)).json()) as { streams: StremioStream[] };
+      return body.streams.map((s) => /\/play\/([0-9a-f]{40})\//.exec(s.url)?.[1]);
+    };
+    expect(await hashesIn()).toEqual([HASH_A]);
+    await h.repo.recordFailedHash({
+      hash: HASH_A,
+      reason: "failed",
+      until: new Date(T0 + 7 * 86_400_000).toISOString(),
+      at: new Date(T0).toISOString(),
+    });
+    // served from the KV cache: the next-ranked stream takes the freed slot
+    expect(await hashesIn()).toEqual([HASH_B]);
+    expect(h.integ.search).toHaveBeenCalledTimes(1);
+    expect(h.repo.failedLookups).toBe(2);
+  });
+
+  it("refills a freshly computed list too", async () => {
+    const h = harness();
+    const addon = await seedAddon(h.repo, { filters: { ...DEFAULT_FILTERS, maxResults: 1 } });
+    await h.repo.recordFailedHash({
+      hash: HASH_A,
+      reason: "blocked",
+      until: new Date(T0 + 90 * 86_400_000).toISOString(),
+      at: new Date(T0).toISOString(),
+    });
+    const res = await h.call(`/u/${addon.token}/stream/series/tt0903747:1:2.json`, {}, O);
+    const body = (await res.json()) as { streams: StremioStream[] };
+    expect(body.streams.map((s) => s.url.includes(HASH_B))).toEqual([true]);
   });
 
   it("serves the list unfiltered when the failed-hash lookup fails", async () => {
