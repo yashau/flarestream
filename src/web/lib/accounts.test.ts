@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  accountChoice,
   canAssign,
   defaultAccountName,
   firstAvailableAccount,
@@ -134,5 +135,31 @@ describe("toUpdateAccountInput", () => {
   it("never sends a limit for Real-Debrid", () => {
     const r = { name: "RD", provider: "realdebrid" as const, maxAddons: 1 };
     expect(toUpdateAccountInput(r, { name: "RD", apiKey: "", maxAddons: 4 })).toEqual({});
+  });
+});
+
+describe("accountChoice", () => {
+  it("names the provider once, even when the account name already ends with it", () => {
+    expect(accountChoice({ ...rd("b", 0), name: "Bob · Real-Debrid" })).toMatchObject({
+      title: "Bob · Real-Debrid",
+      provider: null,
+      usage: "Free · 1 person per key",
+      disabled: false,
+    });
+    expect(accountChoice({ ...torbox("f", 2, 5), name: "Family" })).toMatchObject({
+      title: "Family",
+      provider: "TorBox",
+      usage: "2 / 5 people",
+    });
+  });
+
+  it("disables full accounts unless the addon already uses them", () => {
+    const full = { ...torbox("f", 3, 3), name: "Family" };
+    expect(accountChoice(full)).toMatchObject({ disabled: true, usage: "Full · 3 / 3 people" });
+    expect(accountChoice(full, "f")).toMatchObject({ disabled: false, usage: "3 / 3 people" });
+    expect(accountChoice({ ...rd("b", 1), name: "Bob" })).toMatchObject({
+      disabled: true,
+      usage: "In use · 1 person per key",
+    });
   });
 });

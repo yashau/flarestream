@@ -2,19 +2,18 @@ import { DEFAULT_FILTERS, SEASON_PACK_MODES } from "@shared/filters.ts";
 import { useId } from "react";
 import {
   Field,
-  FieldContent,
   FieldDescription,
   FieldError,
   FieldLabel,
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
-import { Switch } from "@/components/ui/switch";
 import { SEASON_PACK_INFO } from "@/lib/filter-labels";
 import { visibleErrors, withFieldGroup } from "@/lib/form";
 import { NumberInput } from "../number-input.tsx";
 import { ChoiceCards } from "./choice-cards.tsx";
 import { FilterSection } from "./filter-section.tsx";
+import { SwitchRow } from "../switch-row.tsx";
 
 const SIZE_FIELDS = [
   {
@@ -91,22 +90,13 @@ export const SizeSection = withFieldGroup({
 
         <group.Field name="cachedOnly">
           {(field) => (
-            <Field orientation="horizontal">
-              <FieldContent>
-                <FieldLabel htmlFor={`${id}-cached`}>Cached only</FieldLabel>
-                <FieldDescription>
-                  On: only results the debrid service already has, so everything starts instantly.
-                  Off on a TorBox account: uncached results are listed after cached ones, and
-                  playing one queues a download on TorBox that plays when it's ready (up to 5 per
-                  person per hour). Real-Debrid stays cached-only.
-                </FieldDescription>
-              </FieldContent>
-              <Switch
-                id={`${id}-cached`}
-                checked={field.state.value}
-                onCheckedChange={(checked) => field.handleChange(checked)}
-              />
-            </Field>
+            <SwitchRow
+              id={`${id}-cached`}
+              title="Cached only"
+              description="On: only results the debrid service already has, so everything starts instantly. Off on a TorBox account: uncached results are listed after cached ones, and playing one queues a download on TorBox that plays when it's ready (up to 5 per person per hour). Real-Debrid stays cached-only."
+              checked={field.state.value}
+              onCheckedChange={(checked) => field.handleChange(checked)}
+            />
           )}
         </group.Field>
 
