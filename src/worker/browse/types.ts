@@ -94,6 +94,8 @@ export interface MetaDetail extends MetaPreview {
     writers?: PersonCredit[];
     certification?: string;
     certificationLocal?: string;
+    /** certification per country (ISO 3166-1), for picking the settings region per request */
+    certifications?: Record<string, string>;
     seasonPosters?: string[];
     ratings?: Record<string, string>;
   };
