@@ -1,0 +1,26 @@
+/**
+ * Dependencies the HTTP app needs from the other Worker modules.
+ * Injected so routes/pipeline can be tested with fakes; wired in src/worker/index.ts.
+ */
+import type { Template } from "@shared/api.ts";
+import type { EngineApi, IntegrationFactories } from "./core/types.ts";
+import type { Repo } from "./db/repo.ts";
+import type { AppEnv } from "./lib/env.ts";
+import type { FetchLike } from "./auth/access.ts";
+
+export interface AppDeps {
+  engine: EngineApi;
+  integrations: IntegrationFactories;
+  /** read-only presets, ids "preset:<slug>"; listed before DB templates */
+  builtinTemplates: Template[];
+}
+
+/** Infrastructure overrides (tests). Production uses the defaults. */
+export interface AppOptions {
+  /** repository factory; default: D1 repository over env.DB */
+  repo?: (env: AppEnv) => Repo;
+  /** fetch used for the Access JWKS; default: global fetch */
+  jwksFetch?: FetchLike;
+  /** clock (ms since epoch); default Date.now */
+  now?: () => number;
+}

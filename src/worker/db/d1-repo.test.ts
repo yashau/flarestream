@@ -1,0 +1,189 @@
+/**
+ * Runs the real SQL (migrations + D1Repo queries) on Node's built-in SQLite through a tiny
+ * D1-shaped adapter. node:sqlite is imported dynamically because the Worker tsconfig has no
+ * Node types; this file only ever runs under the Node test runner.
+ */
+import { DEFAULT_FILTERS } from "@shared/filters.ts";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { D1Repo, type SqlDatabase, type SqlStatement } from "./d1-repo.ts";
+import type { AddonRecord } from "./repo.ts";
+
+interface NodeStmt {
+  all(...params: unknown[]): unknown[];
+  get(...params: unknown[]): unknown;
+  run(...params: unknown[]): { changes: number | bigint };
+}
+interface NodeDb {
+  exec(sql: string): void;
+  prepare(sql: string): NodeStmt;
+}
+
+const sqliteModule = "node:sqlite";
+const fsModule = "node:fs";
+const { DatabaseSync } = (await import(/* @vite-ignore */ sqliteModule)) as {
+  DatabaseSync: new (path: string) => NodeDb;
+};
+const { readdirSync, readFileSync } = (await import(/* @vite-ignore */ fsModule)) as {
+  readdirSync: (dir: string) => string[];
+  readFileSync: (file: string, enc: "utf8") => string;
+};
+
+function adapter(db: NodeDb): SqlDatabase {
+  const stmt = (sql: string, params: unknown[]): SqlStatement => ({
+    bind: (...values) => stmt(sql, values),
+    first: async <T>() => (db.prepare(sql).get(...params) ?? null) as T | null,
+    all: async <T>() => ({ results: db.prepare(sql).all(...params) as T[] }),
+    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...params).changes) } }),
+  });
+  return { prepare: (sql) => stmt(sql, []) };
+}
+
+function freshDb(): NodeDb {
+  const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA foreign_keys = ON");
+  const dir = "migrations"; // vp test runs from the repo root
+  for (const f of readdirSync(dir)
+    .filter((n) => n.endsWith(".sql"))
+    .sort()) {
+    db.exec(readFileSync(`${dir}/${f}`, "utf8"));
+  }
+  return db;
+}
+
+const T0 = "2026-12-01T10:00:00.000Z";
+
+function addon(over: Partial<AddonRecord> = {}): AddonRecord {
+  return {
+    id: "ad1",
+    token: "tok1",
+    name: "FlareStream",
+    recipient: "Alice",
+    note: "",
+    enabled: true,
+    debridAccountId: "acc1",
+    templateId: null,
+    filters: DEFAULT_FILTERS,
+    createdAt: T0,
+    updatedAt: T0,
+    lastSeenAt: null,
+    ...over,
+  };
+}
+
+let repo: D1Repo;
+
+beforeEach(async () => {
+  repo = new D1Repo(adapter(freshDb()));
+  await repo.insertAccount({
+    id: "acc1",
+    name: "TorBox",
+    provider: "torbox",
+    apiKeyEnc: "enc",
+    keyHint: "abcd",
+    createdAt: T0,
+  });
+});
+
+describe("D1Repo", () => {
+  it("stores accounts and counts addons using them", async () => {
+    await repo.insertAddon(addon());
+    expect(await repo.listAccounts()).toEqual([
+      {
+        id: "acc1",
+        name: "TorBox",
+        provider: "torbox",
+        apiKeyEnc: "enc",
+        keyHint: "abcd",
+        createdAt: T0,
+        addonCount: 1,
+      },
+    ]);
+    expect(await repo.countAddonsUsingAccount("acc1")).toBe(1);
+    await expect(repo.deleteAccount("acc1")).rejects.toThrow(/FOREIGN KEY/);
+    await repo.deleteAddon("ad1");
+    expect(await repo.deleteAccount("acc1")).toBe(true);
+    expect(await repo.getAccount("acc1")).toBeNull();
+  });
+
+  it("roundtrips addons, updates and looks up by token", async () => {
+    await repo.insertAddon(addon());
+    const filters = { ...DEFAULT_FILTERS, maxResults: 7 };
+    expect(
+      await repo.updateAddon(addon({ enabled: false, token: "tok2", filters, updatedAt: T0 })),
+    ).toBe(true);
+    expect(await repo.getAddonByToken("tok1")).toBeNull();
+    const got = await repo.getAddonByToken("tok2");
+    expect(got?.enabled).toBe(false);
+    expect(got?.filters.maxResults).toBe(7);
+    await repo.touchAddon("ad1", "2026-12-02T00:00:00.000Z");
+    expect((await repo.getAddon("ad1"))?.lastSeenAt).toBe("2026-12-02T00:00:00.000Z");
+    expect(await repo.updateAddon(addon({ id: "nope" }))).toBe(false);
+  });
+
+  it("roundtrips templates", async () => {
+    const t = {
+      id: "t1",
+      name: "4K",
+      description: "",
+      filters: DEFAULT_FILTERS,
+      createdAt: T0,
+      updatedAt: T0,
+    };
+    await repo.insertTemplate(t);
+    expect(await repo.updateTemplate({ ...t, name: "UHD" })).toBe(true);
+    expect((await repo.listTemplates()).map((x) => x.name)).toEqual(["UHD"]);
+    expect(await repo.deleteTemplate("t1")).toBe(true);
+    expect(await repo.getTemplate("t1")).toBeNull();
+  });
+
+  it("computes summary, daily buckets, recent plays and errors", async () => {
+    await repo.insertAddon(addon());
+    await repo.insertAddon(addon({ id: "ad2", token: "tok2" }));
+    const ev = [
+      { addonId: "ad1", kind: "manifest", at: "2026-11-01T00:00:00.000Z" }, // too old
+      { addonId: "ad1", kind: "manifest", at: "2026-12-01T01:00:00.000Z" },
+      { addonId: "ad1", kind: "search", at: "2026-12-01T02:00:00.000Z", detail: "5" },
+      { addonId: "ad1", kind: "search", at: "2026-12-02T02:00:00.000Z", detail: "0" },
+      {
+        addonId: "ad1",
+        kind: "play",
+        at: "2026-12-02T03:00:00.000Z",
+        mediaType: "series",
+        imdbId: "tt0903747",
+        title: "Breaking Bad",
+        season: 1,
+        episode: 2,
+        detail: "Breaking.Bad.S01E02.1080p",
+      },
+      { addonId: "ad1", kind: "error", at: "2026-12-02T04:00:00.000Z", detail: "boom" },
+      { addonId: "ad2", kind: "search", at: "2026-12-02T05:00:00.000Z" },
+    ] as const;
+    for (const e of ev) await repo.insertEvent(e);
+    const since = "2026-11-15T00:00:00.000Z";
+    const all = await repo.summaryStats(since);
+    expect(all.get("ad1")).toEqual({ installs: 1, searches: 2, plays: 1, errors: 1 });
+    expect(all.get("ad2")).toEqual({ installs: 0, searches: 1, plays: 0, errors: 0 });
+    const one = await repo.summaryStats(since, "ad2");
+    expect([...one.keys()]).toEqual(["ad2"]);
+    expect(await repo.dailyStats("ad1", since)).toEqual([
+      { date: "2026-12-01", searches: 1, plays: 0, errors: 0 },
+      { date: "2026-12-02", searches: 1, plays: 1, errors: 1 },
+    ]);
+    expect(await repo.recentPlays("ad1", 10)).toEqual([
+      {
+        at: "2026-12-02T03:00:00.000Z",
+        mediaType: "series",
+        imdbId: "tt0903747",
+        title: "Breaking Bad",
+        season: 1,
+        episode: 2,
+        release: "Breaking.Bad.S01E02.1080p",
+      },
+    ]);
+    expect(await repo.recentErrors("ad1", 10)).toEqual([
+      { at: "2026-12-02T04:00:00.000Z", detail: "boom" },
+    ]);
+    await repo.deleteAddon("ad1");
+    expect((await repo.summaryStats(since)).has("ad1")).toBe(false);
+  });
+});
