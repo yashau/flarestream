@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { PUBLIC_SOURCE_USER_AGENT } from "./cooldown.ts";
 import { json, type RecordedRequest } from "./fetch-mock.ts";
 import {
   buildKnabenQueries,
@@ -151,6 +152,7 @@ describe("knaben source", () => {
     expect(calls[0]?.method).toBe("POST");
     expect(calls[0]?.url.toString()).toBe("https://api.knaben.org/v1");
     expect(calls[0]?.headers.get("content-type")).toBe("application/json");
+    expect(calls[0]?.headers.get("user-agent")).toBe(PUBLIC_SOURCE_USER_AGENT);
     expect(bodyOf(calls[0])).toMatchObject({ query: "The Matrix 1999", categories: [3_000_000] });
     await source.search(movieMeta, movieReq, signal());
     expect(calls).toHaveLength(1);
@@ -225,7 +227,7 @@ describe("knaben source", () => {
     );
     const source = createSource(spec("knaben"), ctx);
     const err = await errorOf(source.search(movieMeta, movieReq, signal()));
-    expect(err).toBe("Test knaben: api.knaben.org is rate-limiting (HTTP 429)");
+    expect(err).toBe("Test knaben: api.knaben.org refused the request (HTTP 429); paused for 60 s");
     expect(calls).toHaveLength(1);
     // a different search during the pause is refused without a request
     const again = await errorOf(source.search(seriesMeta, seriesReq, signal()));

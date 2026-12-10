@@ -8,12 +8,13 @@
  * `link` to a .torrent through Knaben's proxy). Every query word must appear in the title.
  * The API asks for at most one request every two seconds, so one search is one request
  * (a season query also finds that season's episodes and packs), answers are cached for hours,
- * and an HTTP 429 pauses the source for a while instead of retrying.
+ * and an HTTP 429 or 403 pauses the source for a while instead of retrying (cooldown.ts).
  */
 import { KNABEN_DEFAULT_URL, SOURCE_TIMEOUT_DEFAULT_MS } from "@shared/sources.ts";
 import type { MediaMeta, MediaRequest, SourceResult } from "../core/types.ts";
-import { fetchJson, isHttpError } from "../lib/http.ts";
+import { fetchJson } from "../lib/http.ts";
 import { sha256Hex } from "../lib/kv-cache.ts";
+import { PUBLIC_SOURCE_USER_AGENT, sourceCooldown } from "./cooldown.ts";
 import { infoHashFromMagnet, normalizeInfoHash } from "./infohash.ts";
 import { searchTitle } from "./source-helpers.ts";
 import type { SourceFactory } from "./registry.ts";
@@ -26,9 +27,6 @@ export const KNABEN_TV_CATEGORIES: readonly number[] = [2_000_000];
 export const KNABEN_PAGE_SIZE = 300;
 /** answers are cached this long (the API is rate-limited) */
 export const KNABEN_CACHE_TTL_S = 3 * 3600;
-/** after an HTTP 429 the source answers with an error, without asking, for this long */
-export const KNABEN_COOLDOWN_MIN_S = 60;
-export const KNABEN_COOLDOWN_MAX_S = 600;
 /** the announced limit: one request per two seconds */
 export const KNABEN_MIN_INTERVAL_MS = 2_000;
 const ORIGIN = "Knaben";
@@ -145,8 +143,7 @@ export const createKnabenSource: SourceFactory<"knaben"> = (config, _secret, ctx
   const url = (config.url ?? KNABEN_DEFAULT_URL).trim();
   const host = new URL(url).host;
   const timeoutMs = config.timeoutMs ?? SOURCE_TIMEOUT_DEFAULT_MS;
-  const rateLimited = () => new Error(`${spec.name}: ${host} is rate-limiting (HTTP 429)`);
-  const cooldownKey = async () => `knaben:v1:cooldown:${(await sha256Hex(url)).slice(0, 32)}`;
+  const cooldown = sourceCooldown(ctx, spec.name, host);
 
   /** One page for a query, from the cache or the API (`fetched` says which). */
   async function page(
@@ -157,30 +154,18 @@ export const createKnabenSource: SourceFactory<"knaben"> = (config, _secret, ctx
     const key = `knaben:v1:${(await sha256Hex(`${url}|${categories.join(",")}|${query}`)).slice(0, 32)}`;
     const cached = await ctx.cache.get<CachedPage>(key);
     if (cached) return { ...cached, fetched: false };
-    if (await ctx.cache.get<boolean>(await cooldownKey())) throw rateLimited();
-    let answer: KnabenAnswer | null;
-    try {
-      answer = await fetchJson<KnabenAnswer | null>(url, {
+    const answer = await cooldown.run(() =>
+      fetchJson<KnabenAnswer | null>(url, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "user-agent": PUBLIC_SOURCE_USER_AGENT },
         body: JSON.stringify(knabenBody(query, categories)),
         fetch: ctx.fetch,
         signal,
         timeoutMs,
         retries: 0,
         label: spec.name,
-      });
-    } catch (err) {
-      if (isHttpError(err) && err.status === 429) {
-        const waitS = Math.min(
-          KNABEN_COOLDOWN_MAX_S,
-          Math.max(KNABEN_COOLDOWN_MIN_S, Math.ceil((err.retryAfterMs ?? 0) / 1000)),
-        );
-        await ctx.cache.put(await cooldownKey(), true, waitS);
-        throw rateLimited();
-      }
-      throw err;
-    }
+      }),
+    );
     if (!answer || typeof answer !== "object" || !Array.isArray(answer.hits)) {
       throw new Error(`${spec.name}: ${host} sent an odd answer`);
     }

@@ -12,6 +12,7 @@ import { SOURCE_TIMEOUT_DEFAULT_MS, TORRENTS_CSV_DEFAULT_URL } from "@shared/sou
 import type { MediaMeta, MediaRequest, SourceResult } from "../core/types.ts";
 import { fetchJson } from "../lib/http.ts";
 import { sha256Hex } from "../lib/kv-cache.ts";
+import { PUBLIC_SOURCE_USER_AGENT, sourceCooldown } from "./cooldown.ts";
 import { normalizeInfoHash } from "./infohash.ts";
 import { searchTitle } from "./source-helpers.ts";
 import type { SourceFactory } from "./registry.ts";
@@ -82,6 +83,7 @@ export const createTorrentsCsvSource: SourceFactory<"torrents-csv"> = (
 ) => {
   const base = (config.url ?? TORRENTS_CSV_DEFAULT_URL).trim().replace(/\/+$/, "");
   const timeoutMs = config.timeoutMs ?? SOURCE_TIMEOUT_DEFAULT_MS;
+  const cooldown = sourceCooldown(ctx, spec.name, new URL(base).host);
 
   async function search(q: string, signal: AbortSignal): Promise<SourceResult[]> {
     const key = `tcsv:v1:${(await sha256Hex(`${base}|${q}`)).slice(0, 32)}`;
@@ -94,13 +96,17 @@ export const createTorrentsCsvSource: SourceFactory<"torrents-csv"> = (
       url.searchParams.set("q", q);
       url.searchParams.set("size", String(TORRENTS_CSV_PAGE_SIZE));
       if (after !== null) url.searchParams.set("after", after);
-      const answer = await fetchJson<TorrentsCsvAnswer | null>(url.toString(), {
-        fetch: ctx.fetch,
-        signal,
-        timeoutMs,
-        retries: 1,
-        label: spec.name,
-      });
+      const answer = await cooldown.run(() =>
+        fetchJson<TorrentsCsvAnswer | null>(url.toString(), {
+          headers: { "user-agent": PUBLIC_SOURCE_USER_AGENT },
+          fetch: ctx.fetch,
+          signal,
+          timeoutMs,
+          // a refusal pauses the source (cooldown.ts); retries would only add to it
+          retries: 0,
+          label: spec.name,
+        }),
+      );
       if (!answer || typeof answer !== "object" || !Array.isArray(answer.torrents)) {
         throw new Error(`${spec.name}: ${url.host} sent an odd answer`);
       }

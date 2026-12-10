@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { PUBLIC_SOURCE_USER_AGENT } from "./cooldown.ts";
 import { json } from "./fetch-mock.ts";
 import { createSource } from "./registry.ts";
 import {
@@ -106,7 +107,19 @@ describe("torrents-csv source", () => {
       q: "The Matrix 1999",
       size: String(TORRENTS_CSV_PAGE_SIZE),
     });
+    expect(calls[0]?.headers.get("user-agent")).toBe(PUBLIC_SOURCE_USER_AGENT);
     await source.search(movieMeta, movieReq, signal());
+    expect(calls).toHaveLength(1);
+  });
+
+  it("HTTP 429: no retry, a readable error, and no requests during the pause", async () => {
+    const { ctx, calls } = testContext(() => new Response("slow", { status: 429 }));
+    const source = createSource(spec("torrents-csv"), ctx);
+    expect(await errorOf(source.search(movieMeta, movieReq, signal()))).toBe(
+      "Test torrents-csv: torrents-csv.com refused the request (HTTP 429); paused for 60 s",
+    );
+    expect(calls).toHaveLength(1);
+    expect(await errorOf(source.search(seriesMeta, seriesReq, signal()))).toContain("HTTP 429");
     expect(calls).toHaveLength(1);
   });
 
