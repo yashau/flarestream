@@ -11,6 +11,7 @@
  * This file is a contract: extend it additively.
  */
 import { z } from "zod";
+import { listSlotProblem } from "./list-refs.ts";
 
 export const BROWSE_TYPES = ["movie", "series"] as const;
 export type BrowseType = (typeof BROWSE_TYPES)[number];
@@ -489,6 +490,20 @@ export const listSlotSchema = z.object({
 });
 export type ListSlot = z.infer<typeof listSlotSchema>;
 
+/** Each slot bound once, every reference parseable for its source (src/shared/list-refs.ts). */
+function checkSlots(slots: ListSlot[], ctx: z.RefinementCtx): void {
+  const seen = new Set<string>();
+  slots.forEach((s, i) => {
+    const key = `${s.type}/${s.slot}`;
+    if (seen.has(key)) {
+      ctx.addIssue({ code: "custom", path: [i, "slot"], message: `${key} is bound twice.` });
+    }
+    seen.add(key);
+    const problem = listSlotProblem(s);
+    if (problem) ctx.addIssue({ code: "custom", path: [i, "ref"], message: problem });
+  });
+}
+
 export const ART_SOURCES = ["fanart", "tmdb"] as const;
 /** Ratings the description line can show (from MDBList), in the order a person picks them. */
 export const RATING_SOURCES = [
@@ -527,6 +542,7 @@ export const browseSettingsSchema = z.object({
   slots: z
     .array(listSlotSchema)
     .max(LIST_SLOTS * BROWSE_TYPES.length)
+    .superRefine(checkSlots)
     .optional(),
   /** serve meta for non-library ids (off: 404, so clients fall back to Cinemeta) */
   meta: z.boolean().optional(),
