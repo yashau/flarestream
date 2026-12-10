@@ -48,6 +48,7 @@ const releases = [
     title: "Breaking.Bad.S01E02.1080p.BluRay.x264-GRP",
     size: 1_500_000_000,
     indexer: "IndexerA",
+    indexerId: 4,
     seeders: 10,
     infoHash: HASH.toUpperCase(),
     downloadUrl: "https://prowlarr.example.com/base/1/download?apikey=prowlarr-secret-key&link=abc",
@@ -113,6 +114,7 @@ describe("mapping and dedupe", () => {
       sizeBytes: 1_500_000_000,
       seeders: 10,
       origin: "IndexerA",
+      indexerId: 4,
       magnet: null,
       downloadUrl:
         "https://prowlarr.example.com/base/1/download?apikey=prowlarr-secret-key&link=abc",

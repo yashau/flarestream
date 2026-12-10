@@ -4,7 +4,7 @@
  */
 import type { ProwlarrConfig, SourceResult } from "../core/types.ts";
 import { fetchWithRetry, MAX_OUTBOUND_CONNECTIONS } from "../lib/http.ts";
-import { torrentInfoHash } from "./bencode.ts";
+import { torrentInfoHash, torrentIsPrivate } from "./bencode.ts";
 import { prowlarrHeaders } from "./prowlarr-http.ts";
 
 /** Workers allow 6 simultaneous outbound connections per request: keep one free. */
@@ -96,6 +96,21 @@ async function readCapped(res: Response, cap: number): Promise<Uint8Array | null
   return out;
 }
 
+/** What a download URL led to: the info hash, plus the .torrent bytes or the magnet. */
+export interface Downloaded {
+  hash: string;
+  /** .torrent bytes (null when the URL led to a magnet) */
+  torrent: Uint8Array | null;
+  magnet: string | null;
+  /** BEP 27 private flag of the .torrent (false for magnets: unknown) */
+  private: boolean;
+}
+
+/** Whether a magnet names at least one tracker (`tr=`): needed to fetch a private torrent. */
+export function magnetHasTrackers(magnet: string | null | undefined): boolean {
+  return !!magnet && /[?&]tr=/i.test(magnet);
+}
+
 /**
  * Follows a download URL by hand (redirect: "manual") so a `Location: magnet:` can be
  * read, and so Prowlarr headers are only ever sent to the Prowlarr origin.
@@ -104,10 +119,22 @@ export async function infoHashFromDownloadUrl(
   url: string,
   opts: { signal: AbortSignal; prowlarr?: ProwlarrConfig; timeoutMs?: number },
 ): Promise<string | null> {
+  return (await downloadTorrent(url, opts))?.hash ?? null;
+}
+
+/** Like infoHashFromDownloadUrl, keeping what was downloaded. */
+export async function downloadTorrent(
+  url: string,
+  opts: { signal: AbortSignal; prowlarr?: ProwlarrConfig; timeoutMs?: number },
+): Promise<Downloaded | null> {
+  const fromMagnet = (magnet: string): Downloaded | null => {
+    const hash = infoHashFromMagnet(magnet);
+    return hash ? { hash, torrent: null, magnet, private: false } : null;
+  };
   let current = url;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const fromMagnet = infoHashFromMagnet(current);
-    if (fromMagnet) return fromMagnet;
+    const magnet = fromMagnet(current);
+    if (magnet) return magnet;
     if (!/^https?:\/\//i.test(current)) return null;
     const headers =
       opts.prowlarr && sameOrigin(current, opts.prowlarr.url) ? prowlarrHeaders(opts.prowlarr) : {};
@@ -131,10 +158,10 @@ export async function infoHashFromDownloadUrl(
     const bytes = await readCapped(res, MAX_TORRENT_BYTES);
     if (!bytes) return null;
     const hash = await torrentInfoHash(bytes);
-    if (hash) return hash;
+    if (hash)
+      return { hash, torrent: bytes, magnet: null, private: torrentIsPrivate(bytes) === true };
     // Some indexers answer with the magnet as a text body.
-    const text = new TextDecoder().decode(bytes.subarray(0, 4096)).trim();
-    return infoHashFromMagnet(text);
+    return fromMagnet(new TextDecoder().decode(bytes.subarray(0, 4096)).trim());
   }
   return null;
 }
@@ -146,19 +173,38 @@ export async function infoHashFromDownloadUrl(
  */
 export async function resolveInfoHashes(
   results: SourceResult[],
-  opts: { limit: number; signal: AbortSignal; prowlarr?: ProwlarrConfig },
+  opts: {
+    limit: number;
+    signal: AbortSignal;
+    prowlarr?: ProwlarrConfig;
+    privateIndexers?: ReadonlySet<number>;
+  },
 ): Promise<SourceResult[]> {
+  const fromPrivateIndexer = (r: SourceResult) =>
+    r.indexerId != null && opts.privateIndexers?.has(r.indexerId) === true;
   const out: (SourceResult | null)[] = results.map((r) => {
+    const magnet = r.magnet ?? (infoHashFromMagnet(r.downloadUrl) ? r.downloadUrl : null);
     const hash =
-      normalizeInfoHash(r.infoHash) ??
-      infoHashFromMagnet(r.magnet) ??
-      infoHashFromMagnet(r.downloadUrl);
-    return hash ? { ...r, infoHash: hash } : null;
+      normalizeInfoHash(r.infoHash) ?? infoHashFromMagnet(r.magnet) ?? infoHashFromMagnet(magnet);
+    if (!hash) return null;
+    const priv = r.private === true || fromPrivateIndexer(r);
+    return { ...r, infoHash: hash, magnet, ...(priv ? { private: true } : {}) };
   });
 
+  // Downloads: results without a hash, and private ones we can't add yet (no .torrent and no
+  // magnet with trackers), in rank order, at most `limit`.
+  const needsFile = (r: SourceResult) =>
+    r.private === true && !r.torrent && !magnetHasTrackers(r.magnet);
   const pending: number[] = [];
   results.forEach((r, i) => {
-    if (out[i] === null && r.downloadUrl && pending.length < Math.max(0, opts.limit))
+    const o = out[i];
+    const wanted = o === null || (o !== undefined && needsFile(o));
+    if (
+      wanted &&
+      r.downloadUrl &&
+      /^https?:/i.test(r.downloadUrl) &&
+      pending.length < Math.max(0, opts.limit)
+    )
       pending.push(i);
   });
 
@@ -167,11 +213,20 @@ export async function resolveInfoHashes(
     while (next < pending.length && !opts.signal.aborted) {
       const i = pending[next++] as number;
       const r = results[i] as SourceResult;
+      const known = out[i] ?? null;
       try {
-        const hash = await infoHashFromDownloadUrl(r.downloadUrl as string, opts);
-        if (hash) out[i] = { ...r, infoHash: hash };
+        const got = await downloadTorrent(r.downloadUrl as string, opts);
+        // a file for another torrent than the search reported: keep what we had
+        if (!got || (known && known.infoHash !== got.hash)) continue;
+        const priv = known?.private === true || fromPrivateIndexer(r) || got.private;
+        out[i] = {
+          ...(known ?? r),
+          infoHash: got.hash,
+          magnet: got.magnet ?? known?.magnet ?? r.magnet,
+          ...(priv ? { private: true, torrent: got.torrent } : {}),
+        };
       } catch {
-        // unresolvable: dropped
+        // unresolvable: dropped (or kept without a file when the hash was known)
       }
     }
   };

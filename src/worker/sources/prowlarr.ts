@@ -32,6 +32,7 @@ export interface ProwlarrRelease {
   title?: string;
   size?: number;
   indexer?: string;
+  indexerId?: number;
   seeders?: number | null;
   infoHash?: string | null;
   magnetUrl?: string | null;
@@ -109,6 +110,7 @@ export function mapRelease(r: ProwlarrRelease): SourceResult | null {
     sizeBytes: typeof r.size === "number" && r.size > 0 ? r.size : null,
     seeders: typeof r.seeders === "number" && r.seeders >= 0 ? r.seeders : null,
     origin: r.indexer?.trim() || "Prowlarr",
+    indexerId: typeof r.indexerId === "number" ? r.indexerId : null,
     magnet,
     downloadUrl,
   };

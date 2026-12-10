@@ -84,6 +84,15 @@ export interface SourceResult {
   magnet: string | null;
   /** URL that yields a magnet redirect or a .torrent file (used only when infoHash is null) */
   downloadUrl: string | null;
+  /** Prowlarr indexer id, when known (matches the indexer list's privacy) */
+  indexerId?: number | null;
+  /**
+   * Private torrent (BEP 27 `private: 1`, or listed by a private indexer): no DHT / PEX, so a
+   * debrid service can only fetch it from the .torrent file or a magnet with its trackers.
+   */
+  private?: boolean;
+  /** raw .torrent bytes, kept only for private torrents (never cached with stream lists) */
+  torrent?: Uint8Array | null;
 }
 
 export interface SourceProvider {
@@ -171,6 +180,12 @@ export interface PlayTarget {
    * on TorBox, spends the account's hourly uncached-add budget). Default false: cached only.
    */
   allowUncached?: boolean;
+  /** private torrent: never deleted automatically (see the search-time torrent record) */
+  private?: boolean;
+  /** .torrent bytes to add from file instead of a magnet (private torrents) */
+  torrentFile?: Uint8Array | null;
+  /** full magnet (with its trackers) to add instead of a bare info-hash magnet */
+  magnet?: string | null;
 }
 
 export interface DebridProvider {
@@ -250,11 +265,26 @@ export interface IntegrationFactories {
     cache?: KVNamespace;
   }): MetaProvider;
   createProwlarrSource(cfg: ProwlarrConfig): SourceProvider;
-  /** fill infoHash from magnet / downloadUrl (.torrent or magnet redirect); drops unresolvable; bounded concurrency */
+  /**
+   * fill infoHash from magnet / downloadUrl (.torrent or magnet redirect); drops unresolvable;
+   * bounded concurrency. Also sets `private` (from the .torrent, or `privateIndexers`) and keeps
+   * `torrent` bytes of private ones; private results without a magnet are downloaded too.
+   */
   resolveInfoHashes(
     results: SourceResult[],
-    opts: { limit: number; signal: AbortSignal; prowlarr?: ProwlarrConfig },
+    opts: {
+      limit: number;
+      signal: AbortSignal;
+      prowlarr?: ProwlarrConfig;
+      /** Prowlarr indexer ids whose releases are private */
+      privateIndexers?: ReadonlySet<number>;
+    },
   ): Promise<SourceResult[]>;
+  /** ids of Prowlarr indexers marked private (cached in KV); empty when unknown */
+  privateIndexers?(
+    cfg: ProwlarrConfig,
+    opts: { signal: AbortSignal; cache?: KVNamespace },
+  ): Promise<Set<number>>;
   createDebridProvider(
     provider: DebridProviderId,
     apiKey: string,

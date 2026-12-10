@@ -56,26 +56,44 @@ function skipValue(buf: Uint8Array, pos: number, depth: number): number {
   return s ? s.end : -1;
 }
 
-/** The raw bencoded bytes of the top-level `info` dictionary, or null. */
-export function findInfoSlice(buf: Uint8Array): Uint8Array | null {
-  if (buf[0] !== D) return null;
+function keyIs(buf: Uint8Array, start: number, end: number, name: string): boolean {
+  if (end - start !== name.length) return false;
+  for (let i = 0; i < name.length; i++) if (buf[start + i] !== name.charCodeAt(i)) return false;
+  return true;
+}
+
+/** The raw bytes of the value stored under ASCII `name` in the dictionary `dict`, or null. */
+function dictValue(dict: Uint8Array, name: string): Uint8Array | null {
+  if (dict[0] !== D) return null;
   let p = 1;
-  while (p < buf.length && buf[p] !== E) {
-    const key = readString(buf, p);
+  while (p < dict.length && dict[p] !== E) {
+    const key = readString(dict, p);
     if (!key) return null;
-    const isInfo =
-      key.end - key.start === 4 &&
-      buf[key.start] === 0x69 &&
-      buf[key.start + 1] === 0x6e &&
-      buf[key.start + 2] === 0x66 &&
-      buf[key.start + 3] === 0x6f;
     const valueStart = key.end;
-    const valueEnd = skipValue(buf, valueStart, 1);
+    const valueEnd = skipValue(dict, valueStart, 1);
     if (valueEnd < 0) return null;
-    if (isInfo) return buf[valueStart] === D ? buf.subarray(valueStart, valueEnd) : null;
+    if (keyIs(dict, key.start, key.end, name)) return dict.subarray(valueStart, valueEnd);
     p = valueEnd;
   }
   return null;
+}
+
+/** The raw bencoded bytes of the top-level `info` dictionary, or null. */
+export function findInfoSlice(buf: Uint8Array): Uint8Array | null {
+  const info = dictValue(buf, "info");
+  return info && info[0] === D ? info : null;
+}
+
+/**
+ * Whether a .torrent is marked private (`private: 1` inside `info`, BEP 27): clients must then
+ * use only its trackers (no DHT / PEX), so it can only be added from the file or a magnet
+ * carrying those trackers. Null when the bytes aren't a torrent.
+ */
+export function torrentIsPrivate(buf: Uint8Array): boolean | null {
+  const info = findInfoSlice(buf);
+  if (!info) return null;
+  const flag = dictValue(info, "private");
+  return flag !== null && new TextDecoder().decode(flag) === "i1e";
 }
 
 /** 40-char lowercase hex v1 info hash of a .torrent file, or null if it isn't one. */

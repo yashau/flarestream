@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { findInfoSlice, torrentInfoHash } from "./bencode.ts";
+import { findInfoSlice, torrentInfoHash, torrentIsPrivate } from "./bencode.ts";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 
@@ -60,5 +60,30 @@ describe("bencode info hash", () => {
   it("rejects absurd nesting instead of recursing without bound", () => {
     const deep = enc(`d4:info${"l".repeat(200)}${"e".repeat(200)}e`);
     expect(findInfoSlice(deep)).toBeNull();
+  });
+});
+
+describe("bencode private flag", () => {
+  const torrentWith = (infoBody: string) => enc(`d8:announce5:x/ann4:infod${infoBody}ee`);
+
+  it("reads private: 1 inside info", () => {
+    expect(torrentIsPrivate(torrentWith("4:name1:a7:privatei1e"))).toBe(true);
+  });
+
+  it.each([
+    ["absent", "4:name1:a"],
+    ["zero", "4:name1:a7:privatei0e"],
+    ["a string", "4:name1:a7:private1:1"],
+  ])("is false when the flag is %s", (_name, infoBody) => {
+    expect(torrentIsPrivate(torrentWith(infoBody))).toBe(false);
+  });
+
+  it("ignores a private key outside info and returns null for non-torrents", () => {
+    expect(torrentIsPrivate(enc("d7:privatei1e4:infod4:name1:aee"))).toBe(false);
+    expect(torrentIsPrivate(enc("<html>"))).toBeNull();
+  });
+
+  it("still finds info after a key that merely starts like it", () => {
+    expect(findInfoSlice(enc("d4:infx1:a4:infod4:name1:aee"))).toEqual(enc("d4:name1:ae"));
   });
 });
