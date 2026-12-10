@@ -168,6 +168,17 @@ interface CacheEntry {
   /** when the result was computed, ms */
   at: number;
   out: CachedOutput;
+  /** the show's pinned pack when the result was computed (pack-pin.ts); absent: none / older entry */
+  pinned?: string | null;
+}
+
+/**
+ * A cached list computed before the show's current pin was set may have cut the pinned pack
+ * (pipeline caps): it is recomputed once with the pin. A list computed with the same pin that
+ * still lacks the pack (filters hide it, it doesn't cover the episode) is served as it is.
+ */
+function missesPin(entry: CacheEntry, pinned: string | null): boolean {
+  return pinned !== null && !entry.out.hashes.includes(pinned) && entry.pinned !== pinned;
 }
 
 const degraded = (out: CachedOutput) => out.streams.length === 0 || out.warnings.length > 0;
@@ -235,7 +246,7 @@ async function searchPool(input: SearchInput): Promise<ServedPool> {
   const store = async (out: CachedOutput, previous: CacheEntry | null) => {
     // a degraded refresh never replaces a good result (stale-if-error)
     if (previous && degraded(out) && !degraded(previous.out)) return;
-    const entry: CacheEntry = { at: now(), out };
+    const entry: CacheEntry = { at: now(), out, pinned: await pinnedHash(input, out.meta) };
     try {
       await env.CACHE.put(key, JSON.stringify(entry), {
         expirationTtl: degraded(out) ? EMPTY_KV_TTL_S : STREAM_KV_TTL_S,
@@ -245,7 +256,7 @@ async function searchPool(input: SearchInput): Promise<ServedPool> {
     }
   };
 
-  if (hit?.out) {
+  if (hit?.out && !missesPin(hit, await pinnedHash(input, hit.out.meta))) {
     const entry = hit;
     const ageS = (now() - entry.at) / 1000;
     const limit = degraded(entry.out) ? EMPTY_REFRESH_AFTER_S : STREAM_REFRESH_AFTER_S;
@@ -264,8 +275,9 @@ async function searchPool(input: SearchInput): Promise<ServedPool> {
     }
     return { ...entry.out, fromCache: true, refreshing: false };
   }
+  // a miss, or a cached list that may have cut the newly pinned pack
   const out = await runPipeline(input);
-  await store(out, null);
+  await store(out, hit?.out ? hit : null);
   return { ...out, fromCache: false, refreshing: false };
 }
 

@@ -47,7 +47,10 @@ type Counts = Record<number, number>;
 
 interface PackShape {
   title: string;
+  /** file of episode 1–3 (ids "1"–"3") */
   file: (episode: number) => string;
+  /** more files in the torrent (ids from "10") */
+  more?: string[];
 }
 const SCENE_PACK: PackShape = { title: PACK_TITLE, file: packFile };
 
@@ -59,6 +62,8 @@ async function setup(
 ) {
   const h = harness({ deps: { engine } });
   const f = h.integ.factories;
+  /** indexer searches run (a cached list runs none) */
+  const searches = { count: 0 };
   f.createSource = (spec, ctx) =>
     spec.kind === "learned"
       ? createSource(spec, ctx)
@@ -66,11 +71,14 @@ async function setup(
         ? { id: spec.id, search: async () => [] }
         : {
             id: spec.id,
-            search: async (_meta, req: MediaRequest) => [
-              ...singles(req.episode ?? 0, counts[req.episode ?? 0] ?? 0),
-              ...extra.filter((r) => r.title.includes(`S01E0${req.episode ?? 0}.`)),
-              { ...packResult, title: pack.title },
-            ],
+            search: async (_meta, req: MediaRequest) => {
+              searches.count += 1;
+              return [
+                ...singles(req.episode ?? 0, counts[req.episode ?? 0] ?? 0),
+                ...extra.filter((r) => r.title.includes(`S01E0${req.episode ?? 0}.`)),
+                { ...packResult, title: pack.title },
+              ];
+            },
           };
   h.integ.availability.mockImplementation(
     async (hashes) =>
@@ -80,11 +88,18 @@ async function setup(
           x === PACK
             ? {
                 cached: true,
-                files: [1, 2, 3].map((e) => ({
-                  id: String(e),
-                  name: pack.file(e),
-                  sizeBytes: 4 * GB,
-                })),
+                files: [
+                  ...[1, 2, 3].map((e) => ({
+                    id: String(e),
+                    name: pack.file(e),
+                    sizeBytes: 4 * GB,
+                  })),
+                  ...(pack.more ?? []).map((name, i) => ({
+                    id: String(10 + i),
+                    name,
+                    sizeBytes: 2 * GB,
+                  })),
+                ],
               }
             : { cached: true },
         ]),
@@ -93,9 +108,9 @@ async function setup(
   const addon = await seedAddon(h.repo, {
     filters: { ...DEFAULT_FILTERS, cachedOnly: false, preferredLanguages: [], ...filters },
   });
-  const streams = async (episode: number) => {
+  const streams = async (episode: number, season = 1) => {
     const res = await h.call(
-      `/u/${addon.token}/stream/series/tt0903747:1:${episode}.json`,
+      `/u/${addon.token}/stream/series/tt0903747:${season}:${episode}.json`,
       {},
       TEST_ORIGIN,
     );
@@ -111,7 +126,7 @@ async function setup(
     const res = await h.call(s.url.slice(TEST_ORIGIN.length), {}, TEST_ORIGIN);
     expect(res.status).toBe(307);
   };
-  return { h, addon, streams, play };
+  return { h, addon, streams, play, searches };
 }
 
 const hashOf = (s: StremioStream | undefined) => s?.url.split("/play/")[1]?.slice(0, 40);
@@ -215,6 +230,73 @@ describe("next episode from the pack the person chose", () => {
     expect(e03).toHaveLength(6);
     expect(packOf(e03)?.behaviorHints?.bingeGroup).toBe(PACK_GROUP);
     expect(packOf(e03)?.url).toContain("f=3");
+  });
+
+  it("recomputes a list cached before the play that cut the pinned pack, once", async () => {
+    const many = PREFILTER_MAX_RESULTS + 20;
+    const { streams, play, searches } = await setup(
+      { maxResults: 5, maxPerResolution: 0 },
+      { 1: 0, 2: many },
+    );
+    // S01E02's list is cached while no pack is pinned: the caps cut the pack
+    expect(packOf(await streams(2))).toBeUndefined();
+    expect(packOf(await streams(2))).toBeUndefined();
+    const before = searches.count;
+    await play(packOf(await streams(1)) as StremioStream);
+    const afterPlay = searches.count;
+    expect(afterPlay).toBe(before + 1);
+    // the cached list lacks the pack the person now plays from: searched again, with the pin
+    const e02 = await streams(2);
+    expect(packOf(e02)?.behaviorHints?.bingeGroup).toBe(PACK_GROUP);
+    expect(packOf(e02)?.url).toContain("f=2");
+    expect(searches.count).toBe(afterPlay + 1);
+    // ... and that result is cached: no further search
+    expect(packOf(await streams(2))).toBeDefined();
+    expect(searches.count).toBe(afterPlay + 1);
+  });
+
+  it("does not search again for a pinned pack the filters hide", async () => {
+    const { h, addon, streams, play, searches } = await setup(
+      { maxResults: 3, maxPerResolution: 0 },
+      { 1: 0, 2: 1 },
+    );
+    await play(packOf(await streams(1)) as StremioStream);
+    const rec = h.repo.addons.get(addon.id);
+    if (!rec) throw new Error("addon missing");
+    // 720p excluded: the pack is filtered out of every list computed with the pin
+    h.repo.addons.set(addon.id, {
+      ...rec,
+      filters: { ...rec.filters, resolutions: ["2160p", "1080p"] },
+    });
+    expect(packOf(await streams(2))).toBeUndefined();
+    const n = searches.count;
+    expect(packOf(await streams(2))).toBeUndefined();
+    expect(searches.count).toBe(n);
+  });
+
+  it("season 0: a special from a complete pack, and the next special from the same pack", async () => {
+    const pack: PackShape = {
+      title: "Breaking Bad Complete 1080p WEB",
+      file: (e) => `Breaking Bad/Season 1/EP0${e}.mkv`,
+      more: [
+        "Breaking Bad/Specials/Breaking Bad - SP01.mkv",
+        "Breaking Bad/Specials/Breaking Bad - SP02.mkv",
+        "Breaking Bad/Breaking Bad - NCOP01.mkv",
+      ],
+    };
+    const { h, streams, play } = await setup({ maxResults: 1, maxPerResolution: 0 }, {}, [], pack);
+    const sp1 = packOf(await streams(1, 0));
+    expect(sp1?.url).toContain("s=0&e=1&f=10");
+    expect(sp1?.description.split("\n")[0]).toBe("Breaking Bad - SP01.mkv");
+    expect(sp1?.behaviorHints?.bingeGroup).toBe(PACK_GROUP);
+    await play(sp1 as StremioStream);
+    const sp2 = autoplayNext(await streams(2, 0), sp1 as StremioStream);
+    expect(hashOf(sp2)).toBe(PACK);
+    expect(sp2?.url).toContain("s=0&e=2&f=11");
+    await play(sp2 as StremioStream);
+    expect(h.integ.resolve).toHaveBeenLastCalledWith(
+      expect.objectContaining({ infoHash: PACK, season: 0, episode: 2, fileId: "11" }),
+    );
   });
 
   it("never brings back a pack the addon's filters hide", async () => {
