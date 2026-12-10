@@ -51,7 +51,7 @@ export interface SourceTestSample {
   req: MediaRequest;
 }
 
-/** an anime episode SeaDex lists public releases for (AniList 154587) and Nyaa has plenty of */
+/** an anime episode SeaDex lists public releases for (AniList 154587) */
 const ANIME_TEST_SAMPLE: SourceTestSample = {
   meta: {
     type: "series",
@@ -98,7 +98,6 @@ const SERIES_TEST_SAMPLE: SourceTestSample = {
 
 /** per-kind sample search for /test; kinds not listed search SOURCE_TEST_META (a film) */
 export const SOURCE_TEST_SAMPLES: Partial<Record<SourceKind, SourceTestSample>> = {
-  nyaa: ANIME_TEST_SAMPLE,
   seadex: ANIME_TEST_SAMPLE,
   eztv: SERIES_TEST_SAMPLE,
 };

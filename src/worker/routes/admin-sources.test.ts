@@ -140,7 +140,7 @@ describe("/api/sources", () => {
     expect((await post({ kind: "stremio-addon", name: "x", secret: "not a url" })).status).toBe(
       400,
     );
-    expect((await post({ kind: "nyaa-like", name: "x" })).status).toBe(400);
+    expect((await post({ kind: "no-such-kind", name: "x" })).status).toBe(400);
   });
 
   it("patches (keeping, replacing or clearing the secret) and deletes", async () => {
@@ -191,7 +191,7 @@ describe("/api/sources", () => {
 
   it("tests anime kinds with an anime episode instead of the film", async () => {
     const h = harness();
-    for (const kind of ["nyaa", "seadex"]) {
+    for (const kind of ["seadex"]) {
       const created = (await (
         await h.call("/api/sources", h.json("POST", { kind, name: kind }))
       ).json()) as Source;
