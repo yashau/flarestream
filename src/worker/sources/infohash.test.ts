@@ -127,7 +127,7 @@ describe("resolveInfoHashes", () => {
     expect(toTracker[0]?.headers.get("cf-access-client-secret")).toBeNull();
   });
 
-  it("attempts at most `limit` downloads, at most 6 at a time, and tolerates failures", async () => {
+  it("attempts at most `limit` downloads, at most 5 at a time, and tolerates failures", async () => {
     let inFlight = 0;
     let peak = 0;
     const calls = mockFetch(async (req) => {
@@ -146,7 +146,7 @@ describe("resolveInfoHashes", () => {
     );
     const out = await resolveInfoHashes(input, { limit: 9, signal: new AbortController().signal });
     expect(calls).toHaveLength(9);
-    expect(peak).toBeLessThanOrEqual(6);
+    expect(peak).toBe(5);
     expect(out.map((r) => r.title)).toEqual(["r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8"]);
   });
 

@@ -130,6 +130,32 @@ describe("mapping and dedupe", () => {
     expect(mapped[4]).toBeNull();
   });
 
+  it("uses an http magnetUrl (Prowlarr's magnet proxy) when there is no downloadUrl", () => {
+    const proxy = "https://prowlarr.example.com/base/7/download?apikey=k&link=m";
+    expect(
+      mapRelease({
+        guid: "g7",
+        title: "X.S01E01",
+        size: 5,
+        indexer: "I",
+        magnetUrl: proxy,
+        protocol: "torrent",
+      }),
+    ).toMatchObject({ infoHash: null, magnet: null, downloadUrl: proxy });
+    // a known hash never needs a download, whatever links exist
+    expect(
+      mapRelease({
+        guid: "g8",
+        title: "X.S01E02",
+        size: 5,
+        indexer: "I",
+        infoHash: HASH,
+        magnetUrl: proxy,
+        protocol: "torrent",
+      }),
+    ).toMatchObject({ infoHash: HASH });
+  });
+
   it("dedupes by hash (keeping the best seeders) and by title+size", () => {
     const mapped = releases.map(mapRelease).filter((r) => r !== null);
     const deduped = dedupeResults([...mapped, ...mapped]);

@@ -7,11 +7,12 @@ import { fetchWithRetry } from "../lib/http.ts";
 import { torrentInfoHash } from "./bencode.ts";
 import { prowlarrHeaders } from "./prowlarr-http.ts";
 
-export const RESOLVE_CONCURRENCY = 6;
+/** Workers allow 6 simultaneous outbound connections per request: keep one free. */
+export const RESOLVE_CONCURRENCY = 5;
 export const RESOLVE_ITEM_TIMEOUT_MS = 8000;
 /** .torrent files above this are refused (metadata for huge packs is still far below) */
 export const MAX_TORRENT_BYTES = 8 * 1024 * 1024;
-const MAX_REDIRECTS = 4;
+const MAX_REDIRECTS = 5;
 
 const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 

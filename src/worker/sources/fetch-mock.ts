@@ -8,8 +8,19 @@ export interface RecordedRequest {
   url: URL;
   method: string;
   headers: Headers;
+  /** string bodies as-is; URLSearchParams and FormData (text fields) as a query string */
   body: string | null;
+  /** "multipart/form-data" when the body was FormData, else null */
+  contentType: string | null;
   redirect: string | undefined;
+}
+
+function formDataToString(form: FormData): string {
+  const params = new URLSearchParams();
+  form.forEach((value, name) => {
+    params.append(name, typeof value === "string" ? value : "[file]");
+  });
+  return params.toString();
 }
 
 export type Handler = (req: RecordedRequest) => Response | Promise<Response>;
@@ -34,7 +45,10 @@ export function mockFetch(handler: Handler): RecordedRequest[] {
               ? body
               : body instanceof URLSearchParams
                 ? body.toString()
-                : "[binary body]",
+                : body instanceof FormData
+                  ? formDataToString(body)
+                  : "[binary body]",
+        contentType: body instanceof FormData ? "multipart/form-data" : null,
         redirect: init?.redirect,
       };
       calls.push(rec);

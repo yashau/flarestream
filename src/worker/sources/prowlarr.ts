@@ -94,7 +94,13 @@ export function mapRelease(r: ProwlarrRelease): SourceResult | null {
     (r.magnetUrl?.startsWith("magnet:") ? r.magnetUrl : null) ??
     (r.guid?.startsWith("magnet:") ? r.guid : null) ??
     (r.downloadUrl?.startsWith("magnet:") ? r.downloadUrl : null);
-  const downloadUrl = r.downloadUrl && /^https?:\/\//i.test(r.downloadUrl) ? r.downloadUrl : null;
+  const isHttp = (u: string | null | undefined): u is string => !!u && /^https?:\/\//i.test(u);
+  // magnetUrl can be an http link (Prowlarr's proxy) that redirects to the magnet
+  const downloadUrl = isHttp(r.downloadUrl)
+    ? r.downloadUrl
+    : isHttp(r.magnetUrl)
+      ? r.magnetUrl
+      : null;
   const infoHash = normalizeInfoHash(r.infoHash) ?? infoHashFromMagnet(magnet);
   if (!infoHash && !magnet && !downloadUrl) return null;
   return {
