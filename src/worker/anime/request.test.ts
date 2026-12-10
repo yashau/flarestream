@@ -37,6 +37,7 @@ function deps(ids: Partial<AnimeIds> | null, counts?: Record<number, number>) {
     byTvdb: vi.fn(async () => []),
     byMal,
     byAnilist: vi.fn(found),
+    warm: vi.fn(async () => "fresh" as const),
   };
   const resolve = vi.fn(async (): Promise<MediaMeta> => ({
     type: "series",

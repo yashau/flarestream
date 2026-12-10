@@ -3,6 +3,7 @@ import { createKvCache } from "../lib/kv-cache.ts";
 import { memoryKv } from "../sources/fetch-mock.ts";
 import {
   ANIME_ID_BUCKETS,
+  ANIME_IDS_LOCK_S,
   anilistForSeason,
   ANIME_IDS_REFRESH_S,
   bucketOf,
@@ -163,6 +164,60 @@ describe("anime id resolver", () => {
     expect(await resolver.byKitsu(1).catch(() => "threw")).toBe("threw");
     expect(await resolver.byKitsu(1)).toBeNull();
     expect(fetch.mock.calls.filter((c) => String(c[0]).includes("/anime/1/"))).toHaveLength(1);
+  });
+
+  const datasetCalls = (fetch: ReturnType<typeof setup>["fetch"]) =>
+    fetch.mock.calls.filter((c) => String(c[0]).includes("data.example")).length;
+
+  it("warm(): builds a missing index once, then reads it as fresh", async () => {
+    const { fetch, cache, resolver } = setup();
+    expect(await Promise.all([resolver.warm(), resolver.warm()])).toEqual(["built", "built"]);
+    expect(datasetCalls(fetch)).toBe(1);
+    expect(cache.store.has("anime:ids:v1:built")).toBe(true);
+    expect(await resolver.warm()).toBe("fresh");
+    expect(datasetCalls(fetch)).toBe(1);
+    // the built index answers read-only lookups
+    expect((await resolver.byTvdb(81797, { readOnly: true }))[0]).toMatchObject({ anidb: 69 });
+  });
+
+  it("warm(): leaves a build another isolate holds the lock for, until the lock is old", async () => {
+    const a = setup();
+    const b = createAnimeIdResolver({
+      store: createKvCache(a.cache),
+      fetch: a.fetch as unknown as typeof globalThis.fetch,
+      now: () => Date.parse("2026-12-10T00:00:00Z"),
+      datasetUrl: "https://data.example/anime_ids.json",
+    });
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    a.fetch.mockImplementationOnce(async () => {
+      await gate;
+      return Response.json(DATASET);
+    });
+    const first = a.resolver.warm();
+    await vi.waitFor(() => expect(datasetCalls(a.fetch)).toBe(1));
+    expect(await b.warm()).toBe("busy");
+    release();
+    expect(await first).toBe("built");
+    expect(await b.warm()).toBe("fresh");
+    expect(datasetCalls(a.fetch)).toBe(1);
+  });
+
+  it("warm(): a stale index is rebuilt; a failed build lets the next warm-up retry after the lock", async () => {
+    const { fetch, resolver, advance } = setup();
+    fetch.mockImplementationOnce(async () => new Response("down", { status: 500 }));
+    fetch.mockImplementationOnce(async () => new Response("down", { status: 500 }));
+    await expect(resolver.warm()).rejects.toThrow();
+    // this isolate's lock still stands: a second call now is "busy", not a second download
+    expect(await resolver.warm()).toBe("busy");
+    advance(ANIME_IDS_LOCK_S * 1000);
+    expect(await resolver.warm()).toBe("built");
+    expect(datasetCalls(fetch)).toBe(3);
+    advance(ANIME_IDS_REFRESH_S * 1000 - 1);
+    expect(await resolver.warm()).toBe("fresh");
+    advance(2);
+    expect(await resolver.warm()).toBe("built");
+    expect(datasetCalls(fetch)).toBe(4);
   });
 
   it("rebuilds a stale index in the background", async () => {
