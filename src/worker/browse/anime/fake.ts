@@ -5,7 +5,7 @@
  */
 import { vi } from "vite-plus/test";
 import { resolveBrowse, type BrowseSettings } from "@shared/browse.ts";
-import { ANIME_IDS_PREFIX, buildBuckets, type AnimeEntry } from "../../anime/ids.ts";
+import { ANIME_IDS_PREFIX, ANIME_IDS_URL, buildBuckets, type AnimeEntry } from "../../anime/ids.ts";
 import { memoryKv } from "../../sources/fetch-mock.ts";
 import { SOURCE_CACHE_PREFIX } from "../../sources/pool.ts";
 import type { BrowseCtx, BrowseKeys } from "../types.ts";
@@ -115,4 +115,83 @@ export const mappings = (pairs: [number, number][], site = "myanimelist/anime") 
     attributes: { externalSite: site, externalId: String(ext) },
     relationships: { item: { data: { type: "anime", id: String(kitsu) } } },
   })),
+});
+
+/** One Piece's entry in the anime id dataset, verbatim (anidb 69: no TMDB show id). */
+export const ONE_PIECE_DATASET: unknown = JSON.parse(
+  '{"69":{"tvdb_id":81797,"tvdb_season":-1,"tvdb_epoffset":0,"mal_id":21,"anilist_id":21}}',
+);
+
+/**
+ * One Piece (kitsu:12) as Kitsu and TMDB answer it: Kitsu dates only its first episodes and
+ * lists placeholders up to 1410; TMDB knows it under TVDB 81797 (TMDB 37854), 1155 aired. The
+ * id dataset answers with One Piece's real entry.
+ */
+export const onePiece: Route = (u) => {
+  if (u.toString() === ANIME_IDS_URL) return ONE_PIECE_DATASET;
+  switch (`${u.host}${u.pathname}`) {
+    case "kitsu.io/api/edge/anime/12":
+      return {
+        data: {
+          id: "12",
+          attributes: {
+            canonicalTitle: "One Piece",
+            titles: { en: "One Piece", en_jp: "One Piece", ja_jp: "ワンピース" },
+            subtype: "TV",
+            status: "current",
+            startDate: "1999-10-20",
+            episodeCount: null,
+            nextRelease: "2026-12-13T00:15:00.000+09:00",
+          },
+        },
+        included: [
+          {
+            type: "mappings",
+            attributes: { externalSite: "myanimelist/anime", externalId: "21" },
+          },
+        ],
+      };
+    case "kitsu.io/api/edge/anime/12/mappings":
+      return {
+        data: [{ attributes: { externalSite: "myanimelist/anime", externalId: "21" } }],
+      };
+    case "kitsu.io/api/edge/anime/12/episodes": {
+      // 1410 rows: dated at the start, undated placeholders at the end
+      const offset = Number(u.searchParams.get("page[offset]"));
+      const data = Array.from({ length: 20 }, (_, i) => ({
+        attributes: {
+          number: offset + i + 1,
+          canonicalTitle: `Title ${offset + i + 1}`,
+          airdate: offset === 0 ? "1999-10-20" : null,
+        },
+      }));
+      return { data, meta: { count: 1410 } };
+    }
+    case "kitsu.io/api/edge/castings":
+      return { data: [] };
+    case "api.themoviedb.org/3/find/81797":
+      return u.searchParams.get("external_source") === "tvdb_id"
+        ? { tv_results: [{ id: 37854 }] }
+        : undefined;
+    case "api.themoviedb.org/3/tv/37854":
+      return {
+        seasons: [
+          { season_number: 0, episode_count: 50 },
+          { season_number: 1, episode_count: 1088 },
+          { season_number: 2, episode_count: 80 },
+        ],
+        last_episode_to_air: { season_number: 2, episode_number: 67 },
+      };
+  }
+  return undefined;
+};
+
+/** The dataset's real One Piece entry (anidb 69): TVDB id, season -1, no offset, no TMDB id. */
+export const ONE_PIECE_ENTRY = entry({
+  anidb: 69,
+  tvdb: 81797,
+  season: -1,
+  offset: 0,
+  mal: [21],
+  anilist: [21],
 });

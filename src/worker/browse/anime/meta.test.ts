@@ -1,7 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { ANIME_IDS_URL } from "../../anime/ids.ts";
 import { airedFromTmdb } from "./aired.ts";
-import { entry, fakeCtx, json429, mappings, NOW, seedIndex, type Route } from "./fake.ts";
+import {
+  entry,
+  fakeCtx,
+  json429,
+  mappings,
+  NOW,
+  ONE_PIECE_DATASET,
+  ONE_PIECE_ENTRY,
+  onePiece,
+  seedIndex,
+  type Route,
+} from "./fake.ts";
 import { malCertification } from "./mal.ts";
 import { ageRatingOf, animeMeta, META_EPISODES_MS, META_SOFT_MS, PARTIAL_META_S } from "./meta.ts";
 import { resetAnimeStore } from "./store.ts";
@@ -109,78 +120,6 @@ function route(over: Route = () => undefined): Route {
   };
 }
 
-/**
- * One Piece (kitsu:12) as Kitsu and TMDB answer it: Kitsu dates only its first episodes and
- * lists placeholders up to 1410; TMDB knows it under TVDB 81797 (TMDB 37854), 1155 aired.
- */
-const onePiece: Route = (u) => {
-  switch (path(u)) {
-    case "kitsu.io/api/edge/anime/12":
-      return {
-        data: {
-          id: "12",
-          attributes: {
-            canonicalTitle: "One Piece",
-            titles: { en: "One Piece", en_jp: "One Piece", ja_jp: "ワンピース" },
-            subtype: "TV",
-            status: "current",
-            startDate: "1999-10-20",
-            episodeCount: null,
-            nextRelease: "2026-12-13T00:15:00.000+09:00",
-          },
-        },
-        included: [
-          {
-            type: "mappings",
-            attributes: { externalSite: "myanimelist/anime", externalId: "21" },
-          },
-        ],
-      };
-    case "kitsu.io/api/edge/anime/12/mappings":
-      return {
-        data: [{ attributes: { externalSite: "myanimelist/anime", externalId: "21" } }],
-      };
-    case "kitsu.io/api/edge/anime/12/episodes": {
-      // 1410 rows: dated at the start, undated placeholders at the end
-      const offset = Number(u.searchParams.get("page[offset]"));
-      const data = Array.from({ length: 20 }, (_, i) => ({
-        attributes: {
-          number: offset + i + 1,
-          canonicalTitle: `Title ${offset + i + 1}`,
-          airdate: offset === 0 ? "1999-10-20" : null,
-        },
-      }));
-      return { data, meta: { count: 1410 } };
-    }
-    case "kitsu.io/api/edge/castings":
-      return { data: [] };
-    case "api.themoviedb.org/3/find/81797":
-      return u.searchParams.get("external_source") === "tvdb_id"
-        ? { tv_results: [{ id: 37854 }] }
-        : undefined;
-    case "api.themoviedb.org/3/tv/37854":
-      return {
-        seasons: [
-          { season_number: 0, episode_count: 50 },
-          { season_number: 1, episode_count: 1088 },
-          { season_number: 2, episode_count: 80 },
-        ],
-        last_episode_to_air: { season_number: 2, episode_number: 67 },
-      };
-  }
-  return undefined;
-};
-
-/** The dataset's real One Piece entry (anidb 69): TVDB id, season -1, no offset, no TMDB id. */
-const ONE_PIECE_ENTRY = entry({
-  anidb: 69,
-  tvdb: 81797,
-  season: -1,
-  offset: 0,
-  mal: [21],
-  anilist: [21],
-});
-
 const MAL_KEY = { mal: "client-123" };
 
 beforeEach(() => resetAnimeStore());
@@ -192,6 +131,8 @@ afterEach(() => {
 describe("anime meta", () => {
   it("builds a kitsu: series from Kitsu and MyAnimeList, aired episodes only", async () => {
     const f = fakeCtx(route(), { keys: MAL_KEY });
+    // the id index is built (its entry for MyAnimeList 1225, Kitsu 7442)
+    await seedIndex(f.kv, [entry({ anidb: 5, mal: [1225] })]);
     const res = await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
     const meta = res?.meta;
     expect(meta).toMatchObject({
@@ -325,26 +266,33 @@ describe("anime meta", () => {
     expect(res?.ttlSeconds).toBe(12 * 3600);
   });
 
-  it("builds a missing id index for a kitsu: id too, from the dataset's real raw entry", async () => {
+  it("builds a missing id index within the request for a kitsu: id (real raw entry)", async () => {
+    // no index (a fresh deploy): it is built from the dataset while the meta is built
+    const f = fakeCtx(onePiece, { keys: { tmdb: "tmdb-key" } });
+    const first = await animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
+    expect(f.calls.some((c) => c.url.toString() === ANIME_IDS_URL)).toBe(true);
+    expect(first?.meta.videos).toHaveLength(1156);
+    expect(first?.ttlSeconds).toBe(12 * 3600);
+  });
+
+  it("keeps a kitsu: build made before a slow index build finished for minutes only", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const slow = (v: unknown) => new Promise((r) => setTimeout(() => r(v), META_EPISODES_MS + 500));
     const f = fakeCtx(
-      (u, body) =>
-        u.toString() === ANIME_IDS_URL
-          ? // verbatim from the dataset
-            JSON.parse(
-              '{"69":{"tvdb_id":81797,"tvdb_season":-1,"tvdb_epoffset":0,"mal_id":21,"anilist_id":21}}',
-            )
-          : onePiece(u, body),
+      (u, body) => (u.toString() === ANIME_IDS_URL ? slow(ONE_PIECE_DATASET) : onePiece(u, body)),
       { keys: { tmdb: "tmdb-key" } },
     );
-    // no index yet: Kitsu's mappings alone hold no TVDB season, so no TMDB count this time
-    const first = await animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
+    const pending = animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
+    await vi.advanceTimersByTimeAsync(META_EPISODES_MS);
+    const first = await pending;
+    // no index entry in time: Kitsu's dated episodes and the next one, kept PARTIAL_META_S
     expect(first?.meta.videos).toHaveLength(21);
-    // ...and that build is kept minutes, not the 12 h of a complete airing meta
     expect(first?.ttlSeconds).toBe(PARTIAL_META_S);
+    await vi.advanceTimersByTimeAsync(600);
     await f.flush();
-    expect(f.calls.some((c) => c.url.toString() === ANIME_IDS_URL)).toBe(true);
     const again = await animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
     expect(again?.meta.videos).toHaveLength(1156);
+    expect(again?.ttlSeconds).toBe(12 * 3600);
   });
 
   it("finds a kitsu: id's index entry by its MyAnimeList id when Kitsu's mappings fail", async () => {

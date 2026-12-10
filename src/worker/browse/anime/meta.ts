@@ -54,8 +54,18 @@ export const META_ID_RE = /^(kitsu|mal|anilist):(\d{1,10})$/;
 
 type Site = "kitsu" | "mal" | "anilist";
 
-/** The ids of a requested entry, from the index (Kitsu's mappings for kitsu: ids). */
-async function indexIds(ctx: BrowseCtx, site: Site, id: number): Promise<AnimeIds | null> {
+/**
+ * The ids of a requested entry, from the index (Kitsu's mappings for kitsu: ids). Once the
+ * index is built this is a KV read. Without it (a fresh deploy: every cache starts empty) the
+ * index is built now, and waited for until `until` (ms since the epoch); a build still running
+ * then finishes in the background, for the next request.
+ */
+async function indexIds(
+  ctx: BrowseCtx,
+  site: Site,
+  id: number,
+  until: number,
+): Promise<AnimeIds | null> {
   const index = animeIdIndex(ctx.kv);
   const lookup = (opts: LookupOptions) =>
     site === "kitsu"
@@ -63,34 +73,37 @@ async function indexIds(ctx: BrowseCtx, site: Site, id: number): Promise<AnimeId
       : site === "mal"
         ? index.byMal(id, opts)
         : index.byAnilist(id, opts);
+  let found: AnimeIds | null = null;
   try {
-    const found = await lookup({ readOnly: true });
-    // Kitsu's mappings answer a kitsu: id without the index: no TVDB season means no entry
-    if (!found || found.tvdbSeason === null) {
-      // a missing (or stale) index is built after the response; stream requests build it too
-      const background = (work: () => Promise<unknown>) => ctx.background(work);
-      ctx.background(() => lookup({ background }).catch(() => null));
-    }
-    return found;
+    found = await lookup({ readOnly: true });
   } catch {
-    return null;
+    // Kitsu's mappings failed (kitsu: ids): the full lookup below asks again
   }
+  // Kitsu's mappings answer a kitsu: id without the index: no TVDB season means no entry
+  if (found && found.tvdbSeason !== null) return found;
+  const background = (work: () => Promise<unknown>) => ctx.background(work);
+  const full = lookup({ background }).catch(() => null);
+  ctx.background(() => full);
+  const built = await by(full, until);
+  return built?.v ?? found;
 }
 
 /**
  * A kitsu: id's index entry through its MyAnimeList id (from Kitsu's mappings, else Kitsu's
- * entry) when the lookup by Kitsu id found none: that lookup needs a separate Kitsu mappings
- * call, which can fail where the anime's own entry (fetched anyway) carries the same id.
+ * entry) when the lookup by Kitsu id failed: that lookup needs a separate Kitsu mappings call,
+ * which can fail where the anime's own entry (fetched anyway) carries the same id. (A lookup
+ * that got Kitsu's mappings already tried the index by the MyAnimeList id.)
  */
 async function viaMal(
   ctx: BrowseCtx,
   kitsuId: number,
   found: AnimeIds | null,
   kitsuP: Promise<KitsuAnime | null>,
+  until: number,
 ): Promise<AnimeIds | null> {
-  if (found && found.tvdbSeason !== null) return found;
-  const malId = found?.malId ?? (await kitsuP)?.malId ?? null;
-  const byMal = malId ? await indexIds(ctx, "mal", malId) : null;
+  if (found) return found;
+  const malId = (await kitsuP)?.malId ?? null;
+  const byMal = malId ? await indexIds(ctx, "mal", malId, until) : null;
   return byMal ? { ...byMal, kitsuId } : found;
 }
 
@@ -426,7 +439,8 @@ function by<T>(p: Promise<T>, until: number): Promise<{ v: T } | null> {
  * Every call starts at once: the index and Kitsu's entry (via Kitsu's mappings for a
  * mal:/anilist: id), its episodes and characters, MyAnimeList's entry as soon as its id is
  * known, and for an airing long runner TMDB's count. Only Kitsu's entry is waited for past
- * META_SOFT_MS, and the episodes (their titles) and TMDB's count until META_EPISODES_MS.
+ * META_SOFT_MS, and the episodes (their titles), the id index (built now when missing) and
+ * TMDB's count until META_EPISODES_MS.
  */
 async function gather(q: MetaQuery, ctx: BrowseCtx, site: Site, id: number): Promise<Parts | null> {
   const until = Date.now() + META_SOFT_MS;
@@ -434,8 +448,8 @@ async function gather(q: MetaQuery, ctx: BrowseCtx, site: Site, id: number): Pro
   const series = q.type === "series";
   const kitsuIdP = site === "kitsu" ? Promise.resolve(id) : kitsuIdOf(ctx, site, id);
   const kitsuP = kitsuIdP.then((k) => kitsuDetails(ctx, k));
-  const idsP = indexIds(ctx, site, id).then((found) =>
-    site === "kitsu" ? viaMal(ctx, id, found, kitsuP) : found,
+  const idsP = indexIds(ctx, site, id, episodesUntil).then((found) =>
+    site === "kitsu" ? viaMal(ctx, id, found, kitsuP, episodesUntil) : found,
   );
   const malIdP =
     site === "mal"
