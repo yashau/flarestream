@@ -1,10 +1,12 @@
 /**
  * The "Anime: …" rows and anime search. Each row asks its services in order and keeps the
  * first non-empty answer ("MyAnimeList" is its official API, asked only with MAL_CLIENT_ID):
- *   trending  MyAnimeList this season, most members first → Kitsu's airing shows that started
- *             since last year, most users first (never an all-time list)
+ *   trending  MyAnimeList's season list (all it airs, carry-overs too), most members first →
+ *             Kitsu's airing shows that started since last year, most users first (never an
+ *             all-time list)
  *   airing    MyAnimeList airing ranking (by score) → Kitsu's airing shows, best rated first
- *   season    MyAnimeList this season → Kitsu this season
+ *   season    MyAnimeList this season, premieres only (start season), most members first →
+ *             Kitsu this season
  *   top       MyAnimeList ranking (TV / movies) → Kitsu by rating
  *   upcoming  MyAnimeList upcoming (English titles) → Kitsu upcoming
  *   search    the addon's engine (MyAnimeList or Kitsu), then the other; only titles that
@@ -115,7 +117,7 @@ function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
       case "fs.anime.season":
         return [
           kitsu({ kind: "season", ...season, category }),
-          ...malGenre({ kind: "season", ...season }),
+          ...malGenre({ kind: "season", ...season, premieres: true }),
         ];
       case "fs.anime.top":
         return [kitsu({ kind: "top", category }), ...malGenre({ kind: "top" })];
@@ -128,8 +130,9 @@ function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
   }
   switch (id) {
     case "fs.anime.trending":
-      // what is popular right now: this season by audience, else recent airing shows by
-      // audience (all-time audiences would lead with decades-old long runners)
+      // what is popular right now: everything airing this season (carry-overs and long runners
+      // too) by members, else recent airing shows by audience (Kitsu counts all-time audiences,
+      // which would lead with decades-old long runners)
       return [
         ...mal({ kind: "season", ...season }),
         kitsu({ kind: "status", status: "current", sort: "-userCount", since }),
@@ -140,7 +143,10 @@ function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
         kitsu({ kind: "status", status: "current", sort: "-averageRating" }),
       ];
     case "fs.anime.season":
-      return [...mal({ kind: "season", ...season }), kitsu({ kind: "season", ...season })];
+      return [
+        ...mal({ kind: "season", ...season, premieres: true }),
+        kitsu({ kind: "season", ...season }),
+      ];
     case "fs.anime.top":
       return [...mal({ kind: "top" }), kitsu({ kind: "top" })];
     case "fs.anime.upcoming":

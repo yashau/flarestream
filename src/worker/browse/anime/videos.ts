@@ -7,8 +7,8 @@
  *   lists placeholder episodes far ahead, so its list alone never sets an airing show's count).
  * - Details: Kitsu episodes (title, synopsis, air date, thumbnail), then another service's
  *   titled episodes when given.
- * - Dates: Kitsu's air date, else the start date plus a week per episode (never later than now
- *   or the end date), so aired episodes show as available.
+ * - Dates: Kitsu's air date (episode 1: else the start date); an episode with no known date has
+ *   none (never an invented one).
  * - The next episode of an airing show is listed with its air time (unavailable until then);
  *   no other episode dated after now is listed.
  * - Specials (OVA / special entries, or entries the id index files under TVDB season 0) are
@@ -19,7 +19,6 @@
 import type { MetaVideo } from "../types.ts";
 import type { KitsuEpisode } from "./kitsu.ts";
 
-const WEEK_MS = 7 * 86_400_000;
 /** most episodes listed (long runners keep the newest) */
 export const MAX_VIDEOS = 2000;
 
@@ -36,7 +35,6 @@ export interface VideoSource {
   streaming: { title?: string | null; thumbnail?: string | null }[];
   /** YYYY-MM-DD */
   startDate: string | null;
-  endDate: string | null;
   next: { episode: number; airingAt: number } | null;
   special: boolean;
   /** absolute number of the entry's episode 1, minus 1 (null: not absolutely numbered) */
@@ -68,21 +66,19 @@ export function buildVideos(src: VideoSource): MetaVideo[] {
   const count = src.count ?? kitsuMax;
   const total = src.next && src.next.episode > count ? src.next.episode : count;
   const start = dayMs(src.startDate);
-  const end = dayMs(src.endDate);
-  const latest = Math.min(src.now, Number.isFinite(end) ? end : src.now);
   const season = src.special ? 0 : 1;
   const out: MetaVideo[] = [];
   for (let n = Math.max(1, total - MAX_VIDEOS + 1); n <= total; n++) {
     const k = kitsu.get(n);
     const s = streaming.get(n);
     const upcoming = src.next?.episode === n;
-    let released: number;
+    // known dates only: the announced next one, Kitsu's air date, episode 1 on the start date
+    let released: number | null = null;
     if (upcoming && src.next) released = src.next.airingAt * 1000;
     else if (k?.airdate && Number.isFinite(dayMs(k.airdate))) released = dayMs(k.airdate);
-    else if (Number.isFinite(start)) released = Math.min(start + (n - 1) * WEEK_MS, latest);
-    else released = src.now;
+    else if (n === 1 && Number.isFinite(start)) released = start;
     // a later air date (Kitsu dates some episodes ahead) is not aired: only `next` is listed early
-    if (!upcoming && released > src.now) continue;
+    if (!upcoming && released !== null && released > src.now) continue;
     const base = k?.title ?? s?.title ?? `Episode ${n}`;
     const title = src.absoluteOffset ? `${base} (#${n + src.absoluteOffset})` : base;
     const thumbnail = k?.thumbnail ?? s?.thumbnail;
@@ -91,7 +87,7 @@ export function buildVideos(src: VideoSource): MetaVideo[] {
       title,
       season,
       episode: n,
-      released: new Date(released).toISOString(),
+      ...(released !== null ? { released: new Date(released).toISOString() } : {}),
       ...(k?.overview ? { overview: k.overview } : {}),
       ...(thumbnail ? { thumbnail } : {}),
       ...(k?.length ? { runtime: `${k.length} min` } : {}),

@@ -77,6 +77,23 @@ async function indexIds(ctx: BrowseCtx, site: Site, id: number): Promise<AnimeId
   }
 }
 
+/**
+ * A kitsu: id's index entry through its MyAnimeList id (from Kitsu's mappings, else Kitsu's
+ * entry) when the lookup by Kitsu id found none: that lookup needs a separate Kitsu mappings
+ * call, which can fail where the anime's own entry (fetched anyway) carries the same id.
+ */
+async function viaMal(
+  ctx: BrowseCtx,
+  kitsuId: number,
+  found: AnimeIds | null,
+  kitsuP: Promise<KitsuAnime | null>,
+): Promise<AnimeIds | null> {
+  if (found && found.tvdbSeason !== null) return found;
+  const malId = found?.malId ?? (await kitsuP)?.malId ?? null;
+  const byMal = malId ? await indexIds(ctx, "mal", malId) : null;
+  return byMal ? { ...byMal, kitsuId } : found;
+}
+
 async function kitsuIdOf(ctx: BrowseCtx, site: "mal" | "anilist", id: number) {
   const k = await staleCached(
     ctx,
@@ -286,7 +303,6 @@ export function assemble(p: Parts): MetaDetail {
     kitsu: p.episodes,
     streaming: [],
     startDate: start,
-    endDate: isAiring ? null : end,
     next: plan.next,
     special: kind === "special" || ids?.tvdbSeason === 0,
     absoluteOffset: ids?.tvdbSeason === -1 && ids.episodeOffset > 0 ? ids.episodeOffset : null,
@@ -357,6 +373,18 @@ function airedOf(ctx: BrowseCtx, k: KitsuAnime | null, ids: AnimeIds | null) {
 }
 
 /**
+ * An airing long runner (no planned total) whose index entry was not at hand (the index not
+ * built or read yet: a kitsu: id gets only Kitsu's mappings, no TVDB season), so TMDB's count
+ * could not be asked: the build lists Kitsu's dated episodes only and must not be kept long.
+ */
+function awaitsIndex(ctx: BrowseCtx, k: KitsuAnime, ids: AnimeIds | null): boolean {
+  if (!ctx.keys.tmdb || k.attributes?.episodeCount || k.attributes?.status !== "current") {
+    return false;
+  }
+  return (ids?.tvdbSeason ?? null) === null;
+}
+
+/**
  * Kitsu's episode details (refreshed after 12 h, kept while Kitsu fails; a list missing a page
  * is fresh for PARTIAL_META_S only).
  */
@@ -404,9 +432,11 @@ async function gather(q: MetaQuery, ctx: BrowseCtx, site: Site, id: number): Pro
   const until = Date.now() + META_SOFT_MS;
   const episodesUntil = until - META_SOFT_MS + META_EPISODES_MS;
   const series = q.type === "series";
-  const idsP = indexIds(ctx, site, id);
   const kitsuIdP = site === "kitsu" ? Promise.resolve(id) : kitsuIdOf(ctx, site, id);
   const kitsuP = kitsuIdP.then((k) => kitsuDetails(ctx, k));
+  const idsP = indexIds(ctx, site, id).then((found) =>
+    site === "kitsu" ? viaMal(ctx, id, found, kitsuP) : found,
+  );
   const malIdP =
     site === "mal"
       ? Promise.resolve(id)
@@ -442,7 +472,8 @@ async function gather(q: MetaQuery, ctx: BrowseCtx, site: Site, id: number): Pro
     episodes: episodes?.v ?? [],
     cast: cast?.v ?? [],
     aired: aired?.v ?? null,
-    partial: !episodes || !cast || !aired || !malId || !mal,
+    partial:
+      !episodes || !cast || !aired || !malId || !mal || (isSeries && awaitsIndex(ctx, kitsu, ids)),
     now: ctx.now,
   };
 }
