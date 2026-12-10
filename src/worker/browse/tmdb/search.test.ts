@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 import { resolveBrowse } from "@shared/browse.ts";
-import { nameMatches, normalizeName, rankCredits, tmdbPeopleSearch, tmdbSearch } from "./search.ts";
-import { ctxWith, NOW, paramsOf, query, tmdbFetch } from "./test-helpers.ts";
+import {
+  nameMatches,
+  normalizeName,
+  rankCredits,
+  titleMatches,
+  tmdbPeopleSearch,
+  tmdbSearch,
+  words,
+} from "./search.ts";
+import { KEANU_TV_CREDITS } from "./search-fixtures.ts";
+import { ctxWith, NOW, Paged, paramsOf, query, tmdbFetch } from "./test-helpers.ts";
 
 const NOLAN = {
   id: 525,
@@ -20,24 +29,66 @@ const film = (id: number, title: string, votes: number, extra = {}) => ({
 
 describe("title search", () => {
   it("searches TMDB titles with the addon's language and adult switch, paged by skip", async () => {
-    const { f, urls } = tmdbFetch({
-      "/search/movie": {
-        results: [film(27205, "Inception", 37000), film(1, "Inception 2", 0, { release_date: "" })],
-        total_pages: 3,
-      },
-    });
-    const res = await tmdbSearch.list(
-      query("movie", "fs.search", { search: "inception", skip: 20 }),
-      ctxWith(f, { language: "fr-FR" }),
-    );
-    expect(res.metas.map((m) => m.id)).toEqual(["tmdb:27205", "tmdb:1"]);
-    expect(res.ttlSeconds).toBe(6 * 3600);
+    // 3 TMDB pages of 20 matching titles (ids 1..60)
+    const pages = new Paged((page) => ({
+      total_pages: 3,
+      results: Array.from({ length: 20 }, (_, i) => film((page - 1) * 20 + i + 1, "Inception", 9)),
+    }));
+    const { f, urls } = tmdbFetch({ "/search/movie": pages });
+    const ctx = ctxWith(f, { language: "fr-FR" });
+    const first = await tmdbSearch.list(query("movie", "fs.search", { search: "inception" }), ctx);
+    expect(first.metas).toHaveLength(20);
+    expect(first.ttlSeconds).toBe(6 * 3600);
     expect(paramsOf(urls[0])).toEqual({
       query: "inception",
       language: "fr-FR",
       include_adult: "false",
-      page: "2",
+      page: "1",
     });
+    expect(f).toHaveBeenCalledTimes(1);
+    const next = await tmdbSearch.list(
+      query("movie", "fs.search", { search: "inception", skip: 20 }),
+      ctx,
+    );
+    expect(next.metas.map((m) => m.id)).toEqual(
+      Array.from({ length: 20 }, (_, i) => `tmdb:${i + 21}`),
+    );
+    expect(urls.slice(1).map((u) => u.searchParams.get("page"))).toEqual(["1", "2", "3"]);
+  });
+
+  it("drops hits whose title does not hold the query's words", async () => {
+    // what TMDB answers for "dune" (it also matches alternative titles and word fragments)
+    const { f } = tmdbFetch({
+      "/search/tv": {
+        total_pages: 1,
+        results: [
+          { id: 90228, name: "Dune: Prophecy", original_name: "Dune: Prophecy", vote_count: 5 },
+          {
+            id: 1,
+            name: "Le temps d'une paix",
+            original_name: "Le temps d'une paix",
+            vote_count: 5,
+          },
+          { id: 2, name: "Fly Tales", original_name: "Fly Tales", vote_count: 5 },
+          { id: 3, name: "H24", original_name: "H24", vote_count: 5 },
+          { id: 4, name: "Les Dunes", original_name: "Dunes", vote_count: 5 },
+        ],
+      },
+    });
+    const res = await tmdbSearch.list(query("series", "fs.search", { search: "Dune" }), ctxWith(f));
+    expect(res.metas.map((m) => m.id)).toEqual(["tmdb:90228", "tmdb:4"]);
+  });
+
+  it("matches titles across punctuation, accents, original titles and unspaced scripts", () => {
+    const m = (q: string, item: object) => titleMatches(words(q), { id: 1, ...item });
+    expect(m("spiderman", { title: "Spider-Man: No Way Home" })).toBe(true);
+    expect(m("spider man home", { title: "Spider-Man: No Way Home" })).toBe(true);
+    expect(m("amelie", { title: "Le Fabuleux Destin d'Amélie Poulain" })).toBe(true);
+    expect(m("money heist", { name: "La casa de papel", original_name: "Money Heist" })).toBe(true);
+    expect(m("進撃", { name: "Attack on Titan", original_name: "進撃の巨人" })).toBe(true);
+    expect(m("lord rings", { title: "The Lord of the Rings" })).toBe(true);
+    expect(m("dune", { title: "Le temps d'une paix" })).toBe(false);
+    expect(m("matrix", { title: "The Animatrix" })).toBe(false);
   });
 
   it("leaves unreleased titles out when the addon hides them", async () => {
@@ -88,23 +139,40 @@ describe("people search", () => {
     expect(nameMatches("chris nolan", NOLAN)).toBe(false);
   });
 
-  it("ranks credits best known first, once each, without talk-show and news guest spots", () => {
-    const s = resolveBrowse({});
+  it("keeps a person's roles and drops talk shows, self appearances and archive footage", () => {
+    const ranked = rankCredits(KEANU_TV_CREDITS, "Keanu Reeves", resolveBrowse({}), NOW);
+    expect(ranked.map((c) => c.name)).toEqual([
+      "Severance",
+      "Secret Level",
+      "The Animatrix",
+      "Swedish Dicks",
+      "Bill & Ted's Excellent Adventures",
+      "Gemini Home Entertainment",
+      "Night Heat",
+      "American Playhouse",
+      "The Frame",
+      "BRZRKR",
+      "The Comedy Factory",
+      "Hangin' In",
+    ]);
+  });
+
+  it("ranks credits best known first, once each, crew included, adult titles left out", () => {
     const ranked = rankCredits(
-      "series",
       {
         cast: [
-          { id: 1, name: "Late Show", genre_ids: [10767], vote_count: 9000 },
-          { id: 2, name: "Drama", genre_ids: [18], vote_count: 100 },
-          { id: 3, name: "Unlabelled", vote_count: 50 },
+          { id: 2, name: "Drama", genre_ids: [18], vote_count: 100, character: "Lead" },
+          { id: 3, name: "Unlabelled", vote_count: 50, character: "Cop" },
         ],
         crew: [
           { id: 2, name: "Drama", genre_ids: [18], vote_count: 100, job: "Director" },
-          { id: 4, name: "Hit", genre_ids: [18, 10767], vote_count: 5000, adult: false },
-          { id: 5, name: "Adult", vote_count: 6000, adult: true },
+          { id: 4, name: "Hit", genre_ids: [18], vote_count: 5000, job: "Producer" },
+          { id: 5, name: "Adult", vote_count: 6000, adult: true, job: "Writer" },
+          { id: 6, name: "Late Night", genre_ids: [10767, 35], vote_count: 900, job: "Writer" },
         ],
       },
-      s,
+      "Someone",
+      resolveBrowse({}),
       NOW,
     );
     expect(ranked.map((c) => c.id)).toEqual([4, 2, 3]);
