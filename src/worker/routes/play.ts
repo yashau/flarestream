@@ -128,6 +128,7 @@ export function playHandler(sc: ServerCtx, load: LoadAddon) {
 
     const recordOutcome = (result: ResolveResult) => {
       defer(c, () => shared.put(key, result, PLAY_COALESCE_S));
+      recordLibrary(c, sc, repo, addon.debridAccountId, target.infoHash, name, result);
       if (result.status === "ok") {
         const release = result.filename ?? name;
         // the learned database counts plays (no-op for hashes it never saw)
@@ -194,6 +195,29 @@ export function playHandler(sc: ServerCtx, load: LoadAddon) {
     if (result.status === "ok") return c.redirect(result.url, 307);
     return c.redirect(`${origin}${STATUS_VIDEOS[statusVideoFor(result)]}`, 307);
   };
+}
+
+/**
+ * Library clean-up bookkeeping (library-cleanup.ts): a torrent this play added to the account
+ * is recorded as FlareStream's; every successful play marks the hash as watched.
+ */
+function recordLibrary(
+  c: C,
+  sc: ServerCtx,
+  repo: Repo,
+  accountId: string,
+  hash: string,
+  name: string | null,
+  result: ResolveResult,
+) {
+  const at = new Date(sc.now()).toISOString();
+  const added = result.status === "error" ? undefined : result.added;
+  if (added) {
+    const rec = { accountId, itemId: added, hash, title: name, addedAt: at, playedAt: at };
+    defer(c, () => repo.recordLibraryAdd(rec));
+  } else if (result.status === "ok") {
+    defer(c, () => repo.touchLibraryAdd(accountId, hash, at));
+  }
 }
 
 /** Whether this addon may start another uncached download this hour (D1 unreadable → no). */

@@ -5,6 +5,9 @@ import type { Repo } from "./db/repo.ts";
 import type { SourceKind } from "@shared/sources.ts";
 import type { AppEnv } from "./lib/env.ts";
 import { runSourceImports, type SourceImporter } from "./sources/importers.ts";
+import { createLibraryAdmin, type LibraryAdmin } from "./debrid/library-admin.ts";
+import { runAutoCleanup } from "./library-cleanup.ts";
+import { openAccount } from "./routes/debrid-account.ts";
 import { pinSince } from "./pack-pin.ts";
 import { LEARNED_RETENTION_DAYS } from "./sources/learned.ts";
 
@@ -37,17 +40,34 @@ export async function runRetention(repo: Repo, nowMs: number): Promise<number> {
 export const DAILY_CRON = "17 3 * * *";
 export const IMPORT_CRON = "*/15 * * * *";
 
-/** Dispatches a cron event: the frequent one runs source imports, anything else the daily retention. */
+/**
+ * Dispatches a cron event: the frequent one runs source imports, anything else the daily
+ * retention and the opt-in library clean-up (library-cleanup.ts).
+ */
 export async function runScheduled(
   cron: string,
   env: AppEnv,
   repo: Repo,
   nowMs: number,
   importers?: Partial<Record<SourceKind, SourceImporter>>,
+  openLibrary: (accountId: string) => Promise<LibraryAdmin | null> = (id) =>
+    openLibraryAdmin(env, repo, id),
 ): Promise<void> {
   if (cron === IMPORT_CRON) {
     await runSourceImports({ env, repo, now: nowMs }, importers);
     return;
   }
   await runRetention(repo, nowMs);
+  await runAutoCleanup(repo, nowMs, openLibrary);
+}
+
+/** the account's library, or null when it is gone or its key can't be decrypted */
+export async function openLibraryAdmin(
+  env: AppEnv,
+  repo: Repo,
+  accountId: string,
+): Promise<LibraryAdmin | null> {
+  const opened = await openAccount(env, repo, accountId);
+  if (!opened.ok) return null;
+  return createLibraryAdmin(opened.account.provider, opened.account.apiKey);
 }

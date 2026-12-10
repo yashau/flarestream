@@ -10,6 +10,7 @@ import type {
   PlayEvent,
 } from "@shared/api.ts";
 import type { LearnedStore } from "./learned-store.ts";
+import type { LibraryStore } from "./library-store.ts";
 import type { PackPinStore } from "./pack-pin-store.ts";
 import type { SourceStore } from "./source-store.ts";
 import { DEFAULT_FILTERS, filterProfileSchema, type FilterProfile } from "@shared/filters.ts";
@@ -68,7 +69,7 @@ export interface EventInput {
   detail?: string | null;
 }
 
-export interface Repo extends SourceStore, LearnedStore, PackPinStore {
+export interface Repo extends SourceStore, LearnedStore, PackPinStore, LibraryStore {
   listAccounts(): Promise<(AccountRecord & { addonCount: number })[]>;
   getAccount(id: string): Promise<AccountRecord | null>;
   insertAccount(rec: AccountRecord): Promise<void>;
