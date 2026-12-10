@@ -161,6 +161,18 @@ export const SizeSection = withFieldGroup({
           )}
         </group.Field>
 
+        <group.Field name="precacheNext">
+          {(field) => (
+            <SwitchRow
+              id={`${id}-precache`}
+              title="Prepare the next episode"
+              description="After an episode plays, the debrid service is asked to get the next one ready. Nothing happens when it's already cached or in the same season pack. On TorBox an uncached next episode is queued (it counts toward the 5 downloads per person per hour and needs a free slot); Real-Debrid is never asked to download."
+              checked={field.state.value === true}
+              onCheckedChange={field.handleChange}
+            />
+          )}
+        </group.Field>
+
         <group.Field name="hideUnreleased">
           {(field) => (
             <SwitchRow

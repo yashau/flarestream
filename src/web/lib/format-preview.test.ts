@@ -36,7 +36,18 @@ describe("previewSamples", () => {
     // the exact short-name layout belongs to the engine's formatter; check what it must carry
     const name = first?.kind === "shown" ? first.name : "";
     expect(name).toContain("FlareStream");
-    expect(name).toContain("⚡");
+    expect(name).toContain("[TB⚡]");
+    // TorBox unless the preview says otherwise
+    const onRd = previewSamples(
+      [sample("Movie.2023.1080p.WEB-DL.x264-A")],
+      profile(),
+      "movie",
+      "FS",
+      "en",
+      false,
+      "realdebrid",
+    );
+    expect(onRd[0]?.kind === "shown" && onRd[0].name).toContain("[RD⚡]");
     expect(first?.kind === "shown" && first.description.split("\n")[0]).toBe(
       "Movie.2023.2160p.WEB-DL.x265-B",
     );
@@ -160,5 +171,22 @@ describe("previewSamples", () => {
       "size",
       "season-pack",
     ]);
+  });
+});
+
+describe("previewSamples: stream style", () => {
+  it("renders the profile's style, so the editor shows what will be served", () => {
+    const shown = (format: FilterProfile["format"]) => {
+      const out = previewSamples(
+        [sample("Movie.2023.2160p.WEB-DL.DV.x265-B")],
+        profile({ format }),
+        "movie",
+        "FlareStream",
+      )[0];
+      return out?.kind === "shown" ? out.name : "";
+    };
+    expect(shown(undefined)).toBe("[TB⚡] FlareStream\n2160p DV");
+    expect(shown({ style: "tv" })).toBe("[TB Cached] FlareStream\n2160p DV");
+    expect(shown({ style: "custom", name: "{addon}: {resolution}" })).toBe("FlareStream: 2160p");
   });
 });

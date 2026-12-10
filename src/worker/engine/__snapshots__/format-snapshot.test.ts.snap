@@ -1,0 +1,147 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Default stream style (pinned) > 3d sd cam 1`] = `
+{
+  "description": "Inception.2010.3D.CAM.AV1.Opus.1.0
+CAM • AV1 • 3D
+🔊 Opus 1.0 • 🌐 EN
+💾 2.00 GB • 👤 10 • 🔎 Indexer",
+  "name": "[TB⚡] FlareStream
+SD?",
+}
+`;
+
+exports[`Default stream style (pinned) > 4K remux, cached, every field 1`] = `
+{
+  "description": "Inception.2010.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos.MULTi-FGT
+2160p • BluRay REMUX • HEVC • DV · HDR10
+🔊 Atmos TrueHD 7.1 • 🌐 EN / MULTI
+💾 60.0 GB • 👤 42 • 🔎 TorrentLeech • 📡 Indexer A, Indexer B",
+  "name": "[TB⚡] FlareStream
+2160p DV",
+}
+`;
+
+exports[`Default stream style (pinned) > anime fansub 1`] = `
+{
+  "description": "[SubsPlease] Sousou no Frieren - 05 (1080p) [AAC]
+1080p
+🔊 AAC • 🌐 JA • 💬 EN
+💾 1.40 GB • 👤 10 • 🔎 Indexer",
+  "name": "[TB⚡] FlareStream
+1080p",
+}
+`;
+
+exports[`Default stream style (pinned) > complete series 1`] = `
+{
+  "description": "Breaking.Bad.Complete.Series.720p.HDTV.MPEG2.DTS-HD.MA.5.1
+720p • HDTV • MPEG-2
+🔊 DTS-HD MA 5.1 • 🌐 EN
+💾 2.00 GB • 👤 10 • 🔎 Indexer
+📦 Complete series",
+  "name": "[TB⚡] FlareStream
+720p",
+}
+`;
+
+exports[`Default stream style (pinned) > in the library, reported uncached 1`] = `
+{
+  "description": "Inception.2010.2160p.WEB-DL.HDR10+.H.265
+2160p • WEB-DL • HEVC • HDR10+
+🌐 EN
+💾 2.00 GB • 👤 10 • 🔎 Indexer
+📚 In your library",
+  "name": "[TB⚡] FlareStream
+2160p HDR10+",
+}
+`;
+
+exports[`Default stream style (pinned) > languages and subtitles 1`] = `
+{
+  "description": "Inception (2010) BDRip 1080p | D, Sub Rus, Eng RUS ENG
+1080p • BluRay
+🌐 EN / RU • 💬 EN / RU
+💾 717 MB • 👤 10 • 🔎 Indexer",
+  "name": "[TB⚡] FlareStream
+1080p",
+}
+`;
+
+exports[`Default stream style (pinned) > multi-episode 1`] = `
+{
+  "description": "Breaking.Bad.S01E02-E04.480p.DVDRip.XviD.MP3.2.0
+480p • DVD • XviD
+🔊 MP3 2.0 • 🌐 EN
+💾 2.00 GB • 👤 10 • 🔎 Indexer
+📦 Episodes 2–4",
+  "name": "[TB⚡] FlareStream
+480p",
+}
+`;
+
+exports[`Default stream style (pinned) > multi-season pack 1`] = `
+{
+  "description": "Breaking.Bad.S01-S03.1080p.WEB.HLG
+1080p • WEB-DL • HLG
+🌐 EN
+💾 2.00 GB • 👤 10 • 🔎 Indexer
+📦 Seasons 1–3 pack",
+  "name": "[TB⚡] FlareStream
+1080p HDR",
+}
+`;
+
+exports[`Default stream style (pinned) > no service 1`] = `
+{
+  "description": "Inception.2010.1080p.WEBRip.x265.10bit
+1080p • WEBRip • HEVC • 10bit
+🌐 EN
+💾 2.00 GB • 👤 10 • 🔎 Indexer",
+  "name": "[⚡] FlareStream
+1080p",
+}
+`;
+
+exports[`Default stream style (pinned) > nothing known 1`] = `
+{
+  "description": "Inception
+🌐 EN",
+  "name": "[TB⚡] FlareStream
+SD?",
+}
+`;
+
+exports[`Default stream style (pinned) > real-debrid, unknown 1`] = `
+{
+  "description": "Inception.2010.720p.BluRay.x264.AAC-YTS
+720p • BluRay • AVC
+🔊 AAC • 🌐 EN
+💾 2.00 GB • 👤 0 • 🔎 Indexer",
+  "name": "[RD❓] FlareStream
+720p",
+}
+`;
+
+exports[`Default stream style (pinned) > season pack with a selected file 1`] = `
+{
+  "description": "Breaking.Bad.S01E02.1080p.mkv
+1080p • BluRay • AVC
+🌐 EN
+💾 3.00 GB • 👤 10 • 🔎 Indexer
+📦 Season 1 pack",
+  "name": "[TB⚡] FlareStream
+1080p",
+}
+`;
+
+exports[`Default stream style (pinned) > web-dl, not cached 1`] = `
+{
+  "description": "Inception.2010.1080p.WEB-DL.DDP5.1.H.264-NTb
+1080p • WEB-DL • AVC
+🔊 DD+ 5.1 • 🌐 EN
+💾 2.00 GB • 👤 10 • 🔎 Indexer",
+  "name": "[TB⬇️] FlareStream
+1080p",
+}
+`;

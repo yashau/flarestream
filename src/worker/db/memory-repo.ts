@@ -19,6 +19,11 @@ import type {
   TemplateRecord,
 } from "./repo.ts";
 import { MemoryLearnedStore, type LearnedEntry, type LearnedQuery } from "./learned-store.ts";
+import {
+  MemoryLibraryStore,
+  type LibraryAddRecord,
+  type LibraryCleanupSetting,
+} from "./library-store.ts";
 import { MemoryPackPinStore } from "./pack-pin-store.ts";
 import { MemorySourceStore, type SourceRecord } from "./source-store.ts";
 
@@ -31,6 +36,29 @@ export class MemoryRepo implements Repo {
   readonly sourceStore = new MemorySourceStore();
   readonly learned = new MemoryLearnedStore();
   readonly pins = new MemoryPackPinStore();
+  readonly library = new MemoryLibraryStore();
+
+  recordLibraryAdd(rec: LibraryAddRecord) {
+    return this.library.recordLibraryAdd(rec);
+  }
+  touchLibraryAdd(accountId: string, hash: string, at: string) {
+    return this.library.touchLibraryAdd(accountId, hash, at);
+  }
+  listLibraryAdds(accountId: string) {
+    return this.library.listLibraryAdds(accountId);
+  }
+  forgetLibraryAdds(accountId: string, itemIds: string[]) {
+    return this.library.forgetLibraryAdds(accountId, itemIds);
+  }
+  getCleanupSetting(accountId: string) {
+    return this.library.getCleanupSetting(accountId);
+  }
+  setCleanupSetting(accountId: string, s: LibraryCleanupSetting) {
+    return this.library.setCleanupSetting(accountId, s);
+  }
+  listCleanupAccounts() {
+    return this.library.listCleanupAccounts();
+  }
 
   setPackPin(addonId: string, titleId: string, hash: string | null, at: string) {
     return this.pins.setPackPin(addonId, titleId, hash, at);
@@ -97,6 +125,7 @@ export class MemoryRepo implements Repo {
   }
   async deleteAccount(id: string) {
     if (await this.countAddonsUsingAccount(id)) throw new Error("FOREIGN KEY constraint failed");
+    this.library.deleteAccount(id);
     return this.accounts.delete(id);
   }
   async countAddonsUsingAccount(id: string) {

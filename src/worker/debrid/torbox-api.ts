@@ -14,7 +14,9 @@
  * - mylist: without `id` data is a list, with `id` one object. `files` is null until the
  *   download has finished; items also list `alternative_hashes`.
  * - checkcached: POST {hashes} takes "nearly unlimited" hashes (GET ~100); format=list
- *   returns only cached items [{name, size, hash, files:[{name, size, ...}]}]; file names
+ *   returns only cached items [{name, size, hash, files:[{id, name, size,
+ *   opensubtitles_hash, short_name, mimetype}]}] (mylist files carry opensubtitles_hash
+ *   too; it can be null); file names
  *   include the torrent's root folder. We key files by position and map them to mylist's
  *   file ids by name/size.
  * - torrents/getqueued is deprecated: queued items come from /queued/getqueued?type=torrent.
@@ -33,7 +35,7 @@ export interface CachedItem {
   name?: string;
   size?: number;
   hash?: string;
-  files?: { name?: string; size?: number }[];
+  files?: { name?: string; size?: number; opensubtitles_hash?: string | null }[];
 }
 
 export interface TorboxFile {
@@ -41,7 +43,26 @@ export interface TorboxFile {
   name?: string;
   short_name?: string;
   size?: number;
+  /** OpenSubtitles hash of the file; null when TorBox hasn't computed it */
+  opensubtitles_hash?: string | null;
 }
+
+/**
+ * TorBox's opensubtitles_hash as Stremio's videoHash: the 64-bit OpenSubtitles hash, 16
+ * lower-case hex digits (left-padded, in case a leading zero was dropped). Anything else:
+ * undefined, so no wrong hash ever reaches a subtitle addon.
+ */
+export function videoHashOf(v: unknown): string | undefined {
+  if (typeof v !== "string" || !/^[0-9a-f]{1,16}$/i.test(v)) return undefined;
+  if (/^0+$/.test(v)) return undefined;
+  return v.toLowerCase().padStart(16, "0");
+}
+
+/** the file's videoHash as an optional field (absent when unknown) */
+const withVideoHash = (v: unknown): Pick<DebridFile, "videoHash"> => {
+  const videoHash = videoHashOf(v);
+  return videoHash ? { videoHash } : {};
+};
 
 export interface TorboxTorrent {
   id: number;
@@ -149,6 +170,7 @@ export function parseCheckcached(data: unknown): Map<string, DebridFile[]> {
         id: String(i),
         name: stripRootFolder(f.name ?? ""),
         sizeBytes: f.size ?? 0,
+        ...withVideoHash(f.opensubtitles_hash),
       })),
     );
   }
@@ -160,6 +182,7 @@ export function torrentFiles(t: TorboxTorrent): DebridFile[] {
     id: String(f.id),
     name: stripRootFolder(f.name ?? f.short_name ?? ""),
     sizeBytes: f.size ?? 0,
+    ...withVideoHash(f.opensubtitles_hash),
   }));
 }
 

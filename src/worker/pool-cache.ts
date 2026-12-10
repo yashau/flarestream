@@ -26,9 +26,9 @@ import { poolHashes, type StreamPool } from "./stream-pool.ts";
 /**
  * 4: entries hold the ranked pool with resolutions, limits applied on serve; 5: tiers and
  * groups; 6: data only (candidates), formatted per request; settings fingerprint in the key;
- * 7: meta carries the TMDB adult flag.
+ * 7: the selected file's videoHash (OpenSubtitles hash); 8: meta carries the TMDB adult flag.
  */
-export const POOL_CACHE_VERSION = 7;
+export const POOL_CACHE_VERSION = 8;
 
 /** empty or partially failed results are refreshed after this (or sooner, per freshness) */
 export const EMPTY_REFRESH_AFTER_S = 60;
@@ -58,10 +58,10 @@ export interface PoolSettings {
 /**
  * What each filter setting changes, which decides whether it is part of the pool key:
  *   search   - what a search finds, keeps or ranks: in the key;
- *   serve    - applied per request on the cached pool (stream-pool.ts withLimits): not in it;
+ *   serve    - applied per request on the cached pool (stream-pool.ts withLimits, and the
+ *              stream text formatted in pipeline.ts formatPool): not in it;
  *   catalog  - catalogs only, never stream lists: not in it.
- * Formatting reads no filter setting today (pipeline.ts formatPool); one that does would be
- * "serve". A new FilterProfile field fails to compile until it is classified here.
+ * A new FilterProfile field fails to compile until it is classified here.
  */
 export const FILTER_FIELD_USE: Record<keyof FilterProfile, "search" | "serve" | "catalog"> = {
   resolutions: "search",
@@ -105,9 +105,13 @@ export const FILTER_FIELD_USE: Record<keyof FilterProfile, "search" | "serve" | 
   maxPerLanguage: "search",
   hideUnreleased: "search",
   showAdult: "search",
+  // acts after a play (precache-next.ts), never on what a search returns
+  precacheNext: "serve",
   libraryCatalog: "catalog",
   // catalogs and meta pages (browse/dispatch.ts)
   browse: "catalog",
+  // the stream style: formatted when serving (pipeline.ts formatPool), never re-searches
+  format: "serve",
 };
 
 /** the filters a search depends on, in their stored order (unknown keys count, to be safe) */

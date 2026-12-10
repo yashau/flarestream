@@ -63,7 +63,7 @@ export const TORBOX_AVAILABILITY_TTL_SECONDS = 30 * 60;
  */
 export const TORBOX_NEGATIVE_TTL_SECONDS = 60;
 /** availability answers (hash -> Availability) and plan slots; shape pinned by cache-shapes.test.ts */
-export const TORBOX_AVAILABILITY_PREFIX = "tb:avail:v1:";
+export const TORBOX_AVAILABILITY_PREFIX = "tb:avail:v2:";
 /** createtorrent `seed` preference: 1 auto, 2 seed, 3 don't seed */
 export const TORBOX_SEED_PREFERENCE = "3";
 const CHECK_CONCURRENCY = 3;
@@ -89,8 +89,10 @@ async function orNotFound<T>(request: Promise<T>): Promise<T | null> {
   }
 }
 
-/** queued: the torrent was added uncached by this call (a real download was started) */
-type AddOutcome = { torrent: TorboxTorrent; queued?: boolean } | { result: ResolveResult };
+/** queued: the torrent was added uncached by this call; added: this call added it (cached or not) */
+type AddOutcome =
+  | { torrent: TorboxTorrent; queued?: boolean; added?: boolean }
+  | { result: ResolveResult };
 
 export function createTorboxProvider(
   apiKey: string,
@@ -306,7 +308,9 @@ export function createTorboxProvider(
     const torrentId = created?.torrent_id ?? 0;
     if (torrentId > 0) {
       const t = await getTorrent(torrentId);
-      return t ? { torrent: t } : { result: { status: "downloading", progress: null } };
+      return t
+        ? { torrent: t, added: true }
+        : { result: { status: "downloading", progress: null, added: String(torrentId) } };
     }
     // queued_id without a torrent id: queued, nothing to poll yet
     return { result: { status: "downloading", progress: null } };
@@ -367,12 +371,14 @@ export function createTorboxProvider(
     const hash = target.infoHash.toLowerCase();
     let torrent = await findExisting(hash);
     let queued = false;
+    let added: string | undefined;
     if (!torrent) {
       if (await isQueued(hash)) return { status: "downloading", progress: null };
       const outcome = await add(target);
       if ("result" in outcome) return outcome.result;
       torrent = outcome.torrent;
       queued = outcome.queued === true;
+      if (outcome.added) added = String(torrent.id);
     }
     if (FAILED_STATES.test(torrent.download_state ?? "")) {
       return failure(
@@ -386,6 +392,7 @@ export function createTorboxProvider(
         status: "downloading",
         progress: typeof p === "number" ? Math.round(p * 1000) / 10 : null,
         ...(queued ? { queued: true } : {}),
+        ...(added ? { added } : {}),
       };
     }
     if (!torrent.files?.length) {
@@ -420,7 +427,7 @@ export function createTorboxProvider(
       torrent.files?.find((f) => String(f.id) === file.id)?.short_name ?? file.name,
     );
     await links.put(target, { url, filename });
-    return { status: "ok", url, filename };
+    return { status: "ok", url, filename, ...(added ? { added } : {}) };
   }
 
   return {

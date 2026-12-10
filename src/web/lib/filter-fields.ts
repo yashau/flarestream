@@ -45,6 +45,8 @@ export const FILTER_FIELDS = {
   maxPerLanguage: "maxPerLanguage",
   hideUnreleased: "hideUnreleased",
   showAdult: "showAdult",
+  precacheNext: "precacheNext",
   libraryCatalog: "libraryCatalog",
   browse: "browse",
+  format: "format",
 } as const satisfies Record<keyof FilterProfile, keyof FilterProfile>;

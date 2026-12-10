@@ -53,6 +53,7 @@ export function summarizeFilters(f: FilterProfile): string[] {
 
   if (f.hideUnreleased) parts.push("Hides unreleased");
   if (f.showAdult) parts.push("Shows adult content");
+  if (f.precacheNext) parts.push("Prepares next episode");
 
   const perRes = Object.keys(f.sizeByResolution ?? {}).length;
   if (perRes > 0)

@@ -2,7 +2,8 @@
  * Dependencies the HTTP app needs from the other Worker modules.
  * Injected so routes/pipeline can be tested with fakes; wired in src/worker/index.ts.
  */
-import type { Template } from "@shared/api.ts";
+import type { DebridProviderId, Template } from "@shared/api.ts";
+import type { LibraryAdmin } from "./debrid/library-admin.ts";
 import type { EngineApi, IntegrationFactories } from "./core/types.ts";
 import type { Repo } from "./db/repo.ts";
 import type { AppEnv } from "./lib/env.ts";
@@ -14,6 +15,8 @@ export interface AppDeps {
   integrations: IntegrationFactories;
   /** read-only presets, ids "preset:<slug>"; listed before DB templates */
   builtinTemplates: Template[];
+  /** lists / removes an account's torrents (library clean-up); default debrid/library-admin.ts */
+  libraryAdmin?: (provider: DebridProviderId, apiKey: string) => LibraryAdmin;
 }
 
 /** Infrastructure overrides (tests). Production uses the defaults. */

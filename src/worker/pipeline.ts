@@ -206,7 +206,7 @@ function formatPool(
   input: SearchInput,
   pool: StreamPool,
 ): Pick<SearchOutput, "streams" | "previewRows" | "hashes"> {
-  const { addon, req, origin, deps } = input;
+  const { addon, req, origin, deps, account } = input;
   const meta = pool.meta;
   const streams: StremioStream[] = [];
   const previewRows: PreviewStream[] = [];
@@ -222,7 +222,14 @@ function formatPool(
       d: meta.airDate ?? null,
       m,
     });
-    const stream = deps.engine.formatStream(c, { addonName: addon.name, playUrl: url, meta, req });
+    const stream = deps.engine.formatStream(c, {
+      addonName: addon.name,
+      playUrl: url,
+      meta,
+      req,
+      debrid: account.provider,
+      format: addon.filters.format,
+    });
     streams.push(stream);
     hashes.push(c.infoHash);
     previewRows.push({
@@ -310,6 +317,7 @@ function slim(c: Candidate): Candidate {
     id: c.file.id,
     name: c.file.name,
     sizeBytes: c.file.sizeBytes,
+    videoHash: c.file.videoHash,
   };
   const out: AllKeys<Candidate> = {
     infoHash: c.infoHash,

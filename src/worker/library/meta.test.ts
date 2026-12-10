@@ -136,14 +136,26 @@ describe("library streams", () => {
       token: "tok",
       addonName: "FlareStream",
       parse: parseRelease,
+      debrid: "realdebrid",
     });
     expect(s.url).toBe(
       `https://stream.example.com/u/tok/play/${H1}/${encodeURIComponent("[Grp] Some Anime - 01 (1080p).mkv")}?s=1&e=1&f=10`,
     );
-    expect(s.name).toBe("FlareStream 📚\n1080p");
+    // in the person's own account: counts as cached
+    expect(s.name).toBe("[RD⚡] FlareStream\n1080p");
     expect(s.behaviorHints).toMatchObject({
       filename: "[Grp] Some Anime - 01 (1080p).mkv",
       videoSize: 1e9,
     });
+    expect(s.behaviorHints).not.toHaveProperty("videoHash");
+    // TorBox lists the file's OpenSubtitles hash: it goes to the subtitle addons
+    const hashed = { ...v!, file: { ...v!.file!, videoHash: "8e245d9679d31e12" } };
+    const h = libraryStream(hashed, {
+      origin: "https://x.example",
+      token: "t",
+      addonName: "F",
+      parse: parseRelease,
+    });
+    expect(h.behaviorHints?.videoHash).toBe("8e245d9679d31e12");
   });
 });

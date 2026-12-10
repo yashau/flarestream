@@ -282,6 +282,7 @@ describe("TorBox resolve: links", () => {
         status: "ok",
         url: "https://cdn.example/9",
         filename: "Show.S01E02.mkv",
+        added: "77",
       });
       expect(creates(calls)).toHaveLength(1);
     }
@@ -338,6 +339,7 @@ describe("TorBox resolve: links", () => {
     expect(await createTorboxProvider(KEY, { selectFile }).resolve(target())).toEqual({
       status: "downloading",
       progress: null,
+      added: "77",
     });
   });
 
@@ -486,10 +488,10 @@ describe("TorBox resolve: adding", () => {
           [REQUESTDL]: () => ok("https://cdn.example/raced"),
         }),
       );
-      expect(await createTorboxProvider(KEY, { selectFile }).resolve(target())).toMatchObject({
-        status: "ok",
-        url: "https://cdn.example/raced",
-      });
+      const res = await createTorboxProvider(KEY, { selectFile }).resolve(target());
+      expect(res).toMatchObject({ status: "ok", url: "https://cdn.example/raced" });
+      // someone else added it: not recorded as FlareStream's (library clean-up)
+      expect(res).not.toHaveProperty("added");
     }
   });
 
@@ -537,7 +539,7 @@ describe("TorBox resolve: adding", () => {
       target({ allowUncached: true }),
     );
     // queued: this resolve started the download (the play route counts it per person)
-    expect(res).toEqual({ status: "downloading", progress: 25, queued: true });
+    expect(res).toEqual({ status: "downloading", progress: 25, queued: true, added: "44" });
     const [first, second] = creates(calls);
     expect(form(first).get("add_only_if_cached")).toBe("true");
     expect(form(second).has("add_only_if_cached")).toBe(false);
