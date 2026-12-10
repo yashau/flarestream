@@ -34,7 +34,7 @@ export interface LibraryItem {
   videos?: number;
   /** the largest video file's name, when files are listed */
   largestVideo?: string | null;
-  /** some video file is named like an episode (S01E02, 1x02, E02) */
+  /** the files are episodes: two or more, or the largest one, named like one (S01E02, 1x02, E02) */
   episodic?: boolean;
 }
 
@@ -126,7 +126,9 @@ export function videoFacts(
   return {
     videos: videos.length,
     largestVideo: largest ? (largest.name.split("/").pop() ?? largest.name) : null,
-    episodic: videos.some((f) => EPISODE_NAME.test(f.name)),
+    episodic:
+      videos.filter((f) => EPISODE_NAME.test(f.name)).length >= 2 ||
+      (largest !== null && EPISODE_NAME.test(largest.name)),
   };
 }
 

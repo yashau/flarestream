@@ -41,7 +41,7 @@ export function typeOf(p: ParsedRelease): MediaType {
 /** the parsed type, or series when the files are episodes ("Show 2026" holding S01E01…) */
 export function itemType(item: LibraryItem, p: ParsedRelease): MediaType {
   if (typeOf(p) === "series") return "series";
-  return item.episodic && (item.videos ?? 0) >= 2 ? "series" : "movie";
+  return item.episodic === true ? "series" : "movie";
 }
 
 function slug(title: string): string {
@@ -81,13 +81,6 @@ export function parseItem(
   return { ...parsed, title: englishTitle(parsed.title) };
 }
 
-/** "Neagley 2026" / "Neagley (2026)" → "Neagley", year 2026 (when the parser kept it) */
-export function withoutTrailingYear(p: ParsedRelease): ParsedRelease {
-  const m = /^(.*?\S)[\s.]*\(?((?:19|20)\d{2})\)?$/.exec(p.title.trim());
-  if (!m?.[1] || !m[2]) return p;
-  return { ...p, title: m[1], year: p.year ?? Number(m[2]) };
-}
-
 function absorb(into: LibraryGroup, g: LibraryGroup): void {
   into.entries.push(...g.entries);
   into.year ??= g.year;
@@ -111,17 +104,31 @@ function mergeYearless(groups: LibraryGroup[]): LibraryGroup[] {
   });
 }
 
+/**
+ * A "movie" whose every torrent holds several videos, titled like a series in the library,
+ * is a season folder of that series ("Neagley 2026" next to "Neagley S01").
+ */
+function mergeFoldersIntoSeries(groups: LibraryGroup[]): LibraryGroup[] {
+  const series = new Map<string, LibraryGroup>();
+  for (const g of groups) if (g.type === "series") series.set(foldTitle(g.title), g);
+  return groups.filter((g) => {
+    if (g.type !== "movie" || !g.entries.every((e) => (e.item.videos ?? 0) >= 2)) return true;
+    const show = series.get(foldTitle(g.title));
+    if (!show) return true;
+    absorb(show, g);
+    return false;
+  });
+}
+
 export function groupLibrary(
   items: readonly LibraryItem[],
   parse: (name: string) => ParsedRelease,
 ): LibraryGroup[] {
   const byKey = new Map<string, LibraryGroup>();
   items.forEach((item, order) => {
-    const read = parseItem(item, parse);
-    if (!read) return;
-    const type = itemType(item, read);
-    // a series is one title across its years: "Neagley 2026" is "Neagley"
-    const parsed = type === "series" ? withoutTrailingYear(read) : read;
+    const parsed = parseItem(item, parse);
+    if (!parsed) return;
+    const type = itemType(item, parsed);
     const key = groupKey(type, parsed, item.hash);
     const id = `${type}:${key}`;
     const entry = { item, parsed };
@@ -143,7 +150,7 @@ export function groupLibrary(
     g.year ??= parsed.year;
     if (added > g.added) Object.assign(g, { added, title: parsed.title, order });
   });
-  const groups = mergeYearless([...byKey.values()]);
+  const groups = mergeFoldersIntoSeries(mergeYearless([...byKey.values()]));
   for (const g of groups) {
     g.entries.sort((a, b) => addedMs(b.item) - addedMs(a.item));
   }

@@ -271,7 +271,8 @@ describe("catalogPage: the owner's duplicates", () => {
     };
   };
   const lib: LibraryItem[] = [
-    { hash: h(1), name: "Neagley 2026", size: 1, added: day(5), videos: 8, episodic: true },
+    // a season folder whose files carry no SxxEyy: parsed as a film
+    { hash: h(1), name: "Neagley 2026", size: 1, added: day(5), videos: 8, episodic: false },
     { hash: h(2), name: "Neagley.S01E01.1080p.WEB-DL", size: 1, added: day(4) },
     { hash: h(3), name: "X-Men The Animated Series S01-S05", size: 1, added: day(3) },
     { hash: h(4), name: "X-Men.1992.S01.1080p", size: 1, added: day(2) },
