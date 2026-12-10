@@ -11,7 +11,7 @@ import { basename } from "./text.ts";
 export const CACHE_GLYPH = { cached: "⚡", uncached: "⏳", unknown: "⏳" } as const;
 
 const RESOLUTION_LABEL: Record<Resolution, string> = {
-  "2160p": "4K",
+  "2160p": "2160p",
   "1440p": "1440p",
   "1080p": "1080p",
   "720p": "720p",
@@ -98,6 +98,23 @@ function cacheGlyph(cached: boolean | null): string {
   return cached === false ? CACHE_GLYPH.uncached : CACHE_GLYPH.unknown;
 }
 
+/** Strongest HDR marker for the short name: DV, else HDR10+, else HDR (HDR10/HDR/HLG). */
+function hdrMarker(visual: readonly VisualTag[]): string {
+  if (visual.includes("dv")) return "DV";
+  if (visual.includes("hdr10plus")) return "HDR10+";
+  if (visual.some((t) => t === "hdr10" || t === "hdr" || t === "hlg")) return "HDR";
+  return "";
+}
+
+/**
+ * Left column in Stremio: "FlareStream ⚡\n2160p DV". ⚡ = cached; ⏳ = not cached or unknown
+ * (Real-Debrid can't tell before playing).
+ */
+export function shortName(c: Candidate, addonName: string): string {
+  const quality = [RESOLUTION_LABEL[c.parsed.resolution], hdrMarker(c.parsed.visual)];
+  return `${addonName} ${cacheGlyph(c.cached)}\n${quality.filter(Boolean).join(" ")}`;
+}
+
 /**
  * Visual tags in display order, joined with " · " so a DV-only release ("DV") reads clearly
  * differently from a DV release with an HDR fallback layer ("DV · HDR10").
@@ -177,7 +194,7 @@ export function formatStream(candidate: Candidate, ctx: FormatContext): StremioS
   if (notWebReady(candidate, NOT_WEB_READY_POLICY)) behaviorHints.notWebReady = true;
 
   return {
-    name: `${ctx.addonName}\n${RESOLUTION_LABEL[p.resolution]} ${cacheGlyph(candidate.cached)}`,
+    name: shortName(candidate, ctx.addonName),
     description: lines.join("\n"),
     url: ctx.playUrl,
     behaviorHints,

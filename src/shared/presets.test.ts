@@ -41,4 +41,13 @@ describe("BUILTIN_TEMPLATES", () => {
     expect(byId["preset:mobile"]?.movieSizeGb.max).not.toBeNull();
     expect(byId["preset:mobile"]?.excludeCodecs).toContain("av1");
   });
+
+  it("drops cam, telesync/TC, screener/R5 and 3D by default and in every preset", () => {
+    for (const filters of [DEFAULT_FILTERS, ...BUILTIN_TEMPLATES.map((t) => t.filters)]) {
+      expect(filters.excludeSources).toEqual(
+        expect.arrayContaining(["cam", "telesync", "screener"]),
+      );
+      expect(filters.excludeVisual).toContain("3d");
+    }
+  });
 });

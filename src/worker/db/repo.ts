@@ -110,6 +110,27 @@ export interface Repo {
   recentErrors(addonId: string, limit: number): Promise<{ at: string; detail: string }[]>;
   /** retention: deletes events with `at` before `before`; returns how many were deleted */
   deleteEventsBefore(before: string): Promise<number>;
+
+  /**
+   * Remembers a hash whose playback failed. A repeat keeps the later `until` (and the reason
+   * that goes with it), so a short "failed" never shortens an earlier "blocked".
+   */
+  recordFailedHash(rec: FailedHashRecord): Promise<void>;
+  /** the subset of `hashes` (lowercase hex) still marked failed at `now` */
+  failedHashes(hashes: string[], now: string): Promise<Set<string>>;
+  /** retention: deletes marks that expired before `now`; returns how many were deleted */
+  deleteExpiredFailedHashes(now: string): Promise<number>;
+}
+
+export interface FailedHashRecord {
+  /** 40-char lowercase hex info hash */
+  hash: string;
+  /** the ResolveErrorCode that caused it, e.g. "failed" or "blocked" */
+  reason: string;
+  /** hidden until this time (ISO-8601 UTC) */
+  until: string;
+  /** when it was recorded */
+  at: string;
 }
 
 export const EMPTY_SUMMARY: AddonSummaryStats = { installs: 0, searches: 0, plays: 0, errors: 0 };

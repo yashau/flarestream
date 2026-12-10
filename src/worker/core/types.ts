@@ -184,7 +184,7 @@ export interface DebridProvider {
 
 /** Stremio stream object returned by /stream (subset we use). */
 export interface StremioStream {
-  /** left column in Stremio, e.g. "FlareStream\n4K ⚡" */
+  /** left column in Stremio, e.g. "FlareStream ⚡\n2160p DV" */
   name: string;
   /** multi-line details */
   description: string;

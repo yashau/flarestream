@@ -56,11 +56,12 @@ export function detectResolution(region: string): Resolution {
 /** Checked in order: the first rule that hits decides. REMUX before BluRay; pre-release before retail. */
 const SOURCE_RULES: [RegExp, Source][] = [
   [bounded("(?:bd|uhd|blu-?ray)? ?remux|bdremux"), "remux"],
-  [bounded("hd-?cam(?:rip)?|cam-?rip|hq-?cam"), "cam"],
+  [bounded("hd-?cam(?:rip)?|cam-?rip|hq-?cam|workprint"), "cam"],
   [bounded("CAM", ""), "cam"],
   [bounded("tele-?sync|hd-?ts|telecine|hd-?tc|pre-?dvd|pdvd"), "telesync"],
   [bounded("TS|TC", ""), "telesync"],
-  [bounded("(?:dvd|bd|web|hd)-? ?scr(?:eener)?|screener|scr"), "screener"],
+  // R5: early region-5 DVD release, same pre-retail quality class as a screener
+  [bounded("(?:dvd|bd|web|hd)-? ?scr(?:eener)?|screener|scr|(?:dvd-?)?r5"), "screener"],
   [
     bounded("blu-?ray|bd-?rip|br-?rip|bdmv|bd(?:25|50|66|100)|bd|uhd ?bd|hd-?dvd|bd-?iso"),
     "bluray",
