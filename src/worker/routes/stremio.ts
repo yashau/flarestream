@@ -11,6 +11,7 @@ import { pinSince } from "../pack-pin.ts";
 import { searchStreams } from "../pipeline.ts";
 import { apiError, defer, originOf, type C, type ServerCtx } from "./context.ts";
 import { openAddonAccount } from "./debrid-account.ts";
+import { deviceTracker } from "./devices.ts";
 import { MANIFEST_DEDUPE_S, recordEvent, recordEventOnce, touchLastSeen } from "./events.ts";
 import { browseCatalog, browseMeta } from "../browse/dispatch.ts";
 import { buildManifest } from "../browse/manifest.ts";
@@ -44,6 +45,8 @@ function notFound(c: C) {
 
 export function stremioRoutes(sc: ServerCtx) {
   const r = new Hono<HonoEnv>();
+  /** which devices use each addon (devices.ts): every request of a resolved addon counts */
+  const devices = deviceTracker(sc);
 
   r.use("*", async (c, next) => {
     if (c.req.method === "OPTIONS") {
@@ -55,14 +58,19 @@ export function stremioRoutes(sc: ServerCtx) {
     corsHeaders(c.res.headers);
   });
 
-  /** Enabled addon for the :token param, or null (unknown and disabled look the same). */
-  async function load(c: C): Promise<{ addon: AddonRecord; repo: Repo } | null> {
+  /**
+   * Enabled addon for the :token param, or null (unknown and disabled look the same).
+   * `device`: count the request as a device (devices.ts); false for the install page, which
+   * is a browser visit, not a streaming device.
+   */
+  async function load(c: C, device = true): Promise<{ addon: AddonRecord; repo: Repo } | null> {
     const token = c.req.param("token") ?? "";
     if (!TOKEN_RE.test(token)) return null;
     const repo = sc.repo(c.env);
     const addon = await repo.getAddonByToken(token);
     if (!addon || !addon.enabled) return null;
     touchLastSeen(c, sc, repo, addon);
+    if (device) devices.seen(c, repo, addon);
     return { addon, repo };
   }
 
@@ -75,7 +83,7 @@ export function stremioRoutes(sc: ServerCtx) {
   }
 
   const page = async (c: C) => {
-    const found = await load(c);
+    const found = await load(c, false);
     if (!found) return notFound(c);
     const origin = originOf(c);
     const urls = addonUrls(origin, found.addon.token);
@@ -203,7 +211,7 @@ export function stremioRoutes(sc: ServerCtx) {
     return (found && (await browseMeta(c, sc, found))) || notFound(c);
   });
 
-  const play = playHandler(sc, load);
+  const play = playHandler(sc, load, (c, repo, addon) => devices.played(c, repo, addon));
   r.get("/:token/play/:hash/:name?", async (c) => (await play(c)) ?? notFound(c));
 
   return r;

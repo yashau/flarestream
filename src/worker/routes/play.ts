@@ -79,7 +79,10 @@ interface Memo {
 
 export type LoadAddon = (c: C) => Promise<{ addon: AddonRecord; repo: Repo } | null>;
 
-export function playHandler(sc: ServerCtx, load: LoadAddon) {
+/** called once per resolved play (the request that resolved it, not the coalesced repeats) */
+export type OnPlay = (c: C, repo: Repo, addon: AddonRecord) => void;
+
+export function playHandler(sc: ServerCtx, load: LoadAddon, onPlay?: OnPlay) {
   /** per-isolate: one app instance per isolate */
   const memo = new Map<string, Memo>();
 
@@ -131,6 +134,7 @@ export function playHandler(sc: ServerCtx, load: LoadAddon) {
       defer(c, () => shared.put(key, result, PLAY_COALESCE_S));
       recordLibrary(c, sc, repo, addon.debridAccountId, target.infoHash, name, result);
       if (result.status === "ok") {
+        onPlay?.(c, repo, addon);
         const release = result.filename ?? name;
         // the learned database counts plays (no-op for hashes it never saw)
         const playedAt = new Date(sc.now()).toISOString();

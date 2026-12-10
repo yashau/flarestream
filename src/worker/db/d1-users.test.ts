@@ -198,6 +198,9 @@ describe("D1 user store", () => {
       playedAt: T0,
     });
     await repo.setCleanupSetting("mine", { enabled: true, days: 3 });
+    db.exec(
+      `INSERT INTO addon_devices (addon_id, ip, first_seen, last_seen) VALUES ('d1', '192.0.2.1', '${T0}', '${T0}')`,
+    );
     expect(await repo.listUsers()).toContainEqual(
       expect.objectContaining({ id: "u1", counts: { addons: 2, templates: 0, accounts: 1 } }),
     );
@@ -210,6 +213,7 @@ describe("D1 user store", () => {
     for (const t of [
       "events",
       "pack_pins",
+      "addon_devices",
       "library_added",
       "library_cleanup",
       "user_debrid_grants",

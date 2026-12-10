@@ -10,6 +10,7 @@ import { formatCount } from "@/lib/format";
 import { DEFAULT_STATS_DAYS, STATS_RANGES, type StatsRange } from "@/lib/stats";
 import { QueryError } from "../query-error.tsx";
 import { DailyChart } from "./daily-chart.tsx";
+import { DevicesCard } from "./devices-card.tsx";
 import { RecentErrors, RecentPlays } from "./recent-activity.tsx";
 
 /** Five cards: the last spans the row on phones instead of sitting alone. */
@@ -98,6 +99,8 @@ export function OverviewTab({ addonId }: { addonId: string }) {
           </div>
         </div>
       )}
+      {/* all-time (retention-bounded), so outside the range-dependent stats */}
+      <DevicesCard addonId={addonId} />
     </div>
   );
 }

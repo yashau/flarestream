@@ -9,6 +9,7 @@ import type {
   EventKind,
   PlayEvent,
 } from "@shared/api.ts";
+import type { DeviceStore } from "./device-store.ts";
 import type { LearnedStore } from "./learned-store.ts";
 import type { LibraryStore } from "./library-store.ts";
 import type { PackPinStore } from "./pack-pin-store.ts";
@@ -79,7 +80,8 @@ export interface EventInput {
   detail?: string | null;
 }
 
-export interface Repo extends SourceStore, LearnedStore, PackPinStore, LibraryStore, UserStore {
+export interface Repo
+  extends SourceStore, LearnedStore, PackPinStore, LibraryStore, DeviceStore, UserStore {
   listAccounts(): Promise<(AccountRecord & { addonCount: number })[]>;
   getAccount(id: string): Promise<AccountRecord | null>;
   /**
@@ -124,7 +126,7 @@ export interface Repo extends SourceStore, LearnedStore, PackPinStore, LibrarySt
    * addon does not exist or the target account is full / missing.
    */
   updateAddon(rec: AddonRecord): Promise<boolean>;
-  /** also removes its events and pack pins */
+  /** also removes its events, pack pins and devices */
   deleteAddon(id: string): Promise<boolean>;
   touchAddon(id: string, at: string): Promise<void>;
 

@@ -99,6 +99,7 @@ const OWNED_ACCOUNTS = "SELECT id FROM debrid_accounts WHERE owner_user_id = ?1"
 export const DELETE_USER_SQL = [
   `DELETE FROM events WHERE addon_id IN (${OWNED_ADDONS})`,
   `DELETE FROM pack_pins WHERE addon_id IN (${OWNED_ADDONS})`,
+  `DELETE FROM addon_devices WHERE addon_id IN (${OWNED_ADDONS})`,
   "DELETE FROM addons WHERE owner_user_id = ?1",
   "DELETE FROM templates WHERE owner_user_id = ?1",
   `DELETE FROM library_added WHERE account_id IN (${OWNED_ACCOUNTS})`,

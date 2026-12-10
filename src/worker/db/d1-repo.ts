@@ -24,6 +24,7 @@ import {
   type LibraryAddRecord,
   type LibraryCleanupSetting,
 } from "./library-store.ts";
+import { D1DeviceStore, type DeviceSighting } from "./device-store.ts";
 import { D1PackPinStore } from "./pack-pin-store.ts";
 import { D1SourceStore, type SourceRecord } from "./source-store.ts";
 import { BOOTSTRAP_USER_ID, D1UserStore, type ClaimMode, type UserRecord } from "./user-store.ts";
@@ -196,6 +197,7 @@ export class D1Repo implements Repo {
   readonly #pins: D1PackPinStore;
   readonly #library: D1LibraryStore;
   readonly #users: D1UserStore;
+  readonly #devices: D1DeviceStore;
   constructor(db: SqlDatabase) {
     this.#db = db;
     this.#sources = new D1SourceStore(db);
@@ -203,6 +205,7 @@ export class D1Repo implements Repo {
     this.#pins = new D1PackPinStore(db);
     this.#library = new D1LibraryStore(db);
     this.#users = new D1UserStore(db);
+    this.#devices = new D1DeviceStore(db);
   }
 
   listUsers() {
@@ -256,6 +259,16 @@ export class D1Repo implements Repo {
   }
   listCleanupAccounts() {
     return this.#library.listCleanupAccounts();
+  }
+
+  recordDevice(s: DeviceSighting) {
+    return this.#devices.recordDevice(s);
+  }
+  listDevices(addonId: string) {
+    return this.#devices.listDevices(addonId);
+  }
+  deleteDevicesBefore(before: string) {
+    return this.#devices.deleteDevicesBefore(before);
   }
 
   setPackPin(addonId: string, titleId: string, hash: string | null, at: string) {
@@ -551,6 +564,7 @@ export class D1Repo implements Repo {
     // events cascade via FK, but delete explicitly so it also holds where FKs are off
     await this.#db.prepare("DELETE FROM events WHERE addon_id = ?1").bind(id).run();
     await this.#pins.deleteAddonPins(id);
+    await this.#devices.deleteAddonDevices(id);
     const res = await this.#db.prepare("DELETE FROM addons WHERE id = ?1").bind(id).run();
     return res.meta.changes > 0;
   }

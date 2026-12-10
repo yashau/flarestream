@@ -125,6 +125,7 @@ describe("per-user rows", () => {
       ["DELETE", "/api/addons/addon-b"],
       ["POST", "/api/addons/addon-b/rotate-token"],
       ["GET", "/api/addons/addon-b/stats"],
+      ["GET", "/api/addons/addon-b/devices"],
       ["GET", "/api/addons/addon-b/preview?type=movie&id=tt1"],
       ["POST", "/api/addons/addon-b/browse-preview", { type: "movie", catalog: "x" }],
       ["PATCH", "/api/accounts/acc-b", { name: "x" }],
