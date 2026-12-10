@@ -26,11 +26,22 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootLayout() {
   return (
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      enableSystem
+      disableTransitionOnChange
+      // next-themes renders an inline anti-flash script meant for server rendering; in this
+      // client-only SPA it never runs, and React warns about it. Marking it as a data block
+      // keeps React quiet (the provider still applies the theme on mount).
+      scriptProps={{ type: "application/json" }}
+    >
       <TooltipProvider>
         <SidebarProvider>
           <AppSidebar />
-          <SidebarInset>
+          {/* min-w-0: as a flex child it would otherwise grow to its widest content (the
+              addons table) and push the header off screen instead of letting tables scroll */}
+          <SidebarInset className="min-w-0">
             <AppHeader />
             <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 p-4 md:p-6">
               <Outlet />

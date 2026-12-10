@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { fillDailySeries } from "./daily-series.ts";
+import { dayAt, fillDailySeries } from "./daily-series.ts";
 
 const end = new Date("2026-12-10T23:30:00Z");
 
@@ -33,5 +33,15 @@ describe("fillDailySeries", () => {
   it("crosses month boundaries", () => {
     const series = fillDailySeries([], 3, new Date("2026-03-01T00:00:00Z"));
     expect(series.map((d) => d.date)).toEqual(["2026-02-27", "2026-02-28", "2026-03-01"]);
+  });
+});
+
+describe("dayAt", () => {
+  it("maps a pointer x to a day column, clamped to the chart", () => {
+    expect(dayAt(0, 300, 30)).toBe(0);
+    expect(dayAt(15, 300, 30)).toBe(1);
+    expect(dayAt(299, 300, 30)).toBe(29);
+    expect(dayAt(300, 300, 30)).toBe(29);
+    expect(dayAt(-5, 300, 30)).toBe(0);
   });
 });

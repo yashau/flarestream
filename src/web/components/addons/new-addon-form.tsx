@@ -139,7 +139,7 @@ export function NewAddonForm({ accounts, templates, onCreated, onCancel }: NewAd
                 <FieldDescription>
                   Start from a template; you can fine-tune this person's filters afterwards.
                 </FieldDescription>
-                <div className="max-h-72 overflow-y-auto rounded-lg">
+                <div className="rounded-lg sm:max-h-72 sm:overflow-y-auto">
                   <TemplatePicker
                     templates={templates}
                     value={field.state.value}
