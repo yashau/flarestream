@@ -172,5 +172,12 @@ describe("pool cache key", () => {
       filters: { ...DEFAULT_FILTERS, maxResults: 3, maxPerResolution: 1 },
     };
     expect(await poolCacheKey(limits)).toBe(key);
+    // the stream style is applied when serving: changing it reuses the pool
+    for (const format of [
+      { style: "tv" as const },
+      { style: "custom" as const, name: "{tag} {resolution}", description: "{file}" },
+    ]) {
+      expect(await poolCacheKey({ ...base, filters: { ...DEFAULT_FILTERS, format } })).toBe(key);
+    }
   });
 });

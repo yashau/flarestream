@@ -56,8 +56,9 @@ export interface PoolSettings {
 }
 
 export async function poolCacheKey(s: PoolSettings): Promise<string> {
-  // applied per request on the cached pool (stream-pool.ts withLimits): not part of the key
-  const { maxResults: _max, maxPerResolution: _perRes, ...searched } = s.filters;
+  // applied per request on the cached pool (stream-pool.ts withLimits, and the stream text
+  // formatted when serving): not part of the key
+  const { maxResults: _max, maxPerResolution: _perRes, format: _format, ...searched } = s.filters;
   const fingerprint = await sha256Hex(
     JSON.stringify([
       searched,

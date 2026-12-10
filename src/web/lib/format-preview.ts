@@ -234,7 +234,14 @@ export function previewSamples(
     if (reason) return { kind: "dropped", reason };
     const position = shown.indexOf(c);
     if (position === -1) return { kind: "limited" };
-    const stream = formatStream(c, { addonName, playUrl: "", meta, req, debrid });
+    const stream = formatStream(c, {
+      addonName,
+      playUrl: "",
+      meta,
+      req,
+      debrid,
+      format: profile.format,
+    });
     return {
       kind: "shown",
       position: position + 1,
