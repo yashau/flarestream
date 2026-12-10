@@ -101,8 +101,9 @@ owner points them at.
 Playback, cache checks and the library catalog use the debrid account each addon is given. Each
 person's use is subject to that service's terms.
 
-| Service                                | Used for                                                                                                                                                                         |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [TorBox](https://torbox.app)           | cache checks, downloads, library, playback links (`api.torbox.app`); TorBox also lists each file's OpenSubtitles hash, which FlareStream passes to players for subtitle matching |
-| [Real-Debrid](https://real-debrid.com) | cache checks, downloads, library, playback links (`api.real-debrid.com`)                                                                                                         |
-| [Debrid-Link](https://debrid-link.com) | cache checks, downloads, library, playback links (`debrid-link.com/api/v2`)                                                                                                      |
+| Service                                 | Used for                                                                                                                                                                         |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [TorBox](https://torbox.app)            | cache checks, downloads, library, playback links (`api.torbox.app`); TorBox also lists each file's OpenSubtitles hash, which FlareStream passes to players for subtitle matching |
+| [Real-Debrid](https://real-debrid.com)  | cache checks, downloads, library, playback links (`api.real-debrid.com`)                                                                                                         |
+| [Premiumize](https://www.premiumize.me) | cache checks, downloads, playback links (`www.premiumize.me`)                                                                                                                    |
+| [Debrid-Link](https://debrid-link.com)  | cache checks at play time, downloads, library, playback links (`debrid-link.com/api/v2`)                                                                                         |

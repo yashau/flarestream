@@ -80,16 +80,16 @@ person its install link.
 
 ## ✨ Features
 
-|     | Feature                                                                        | Where                                          |
-| --- | ------------------------------------------------------------------------------ | ---------------------------------------------- |
-| ⚡  | TorBox and Debrid-Link (shared by several addons), Real-Debrid (one per addon) | [Debrid](#-debrid-accounts)                    |
-| ⬇️  | Uncached playback that queues the TorBox download                              | [Debrid](#-debrid-accounts)                    |
-| 📺  | Status videos that tell the player why a stream can't play                     | [Debrid](#-debrid-accounts)                    |
-| 🔎  | Torznab, Zilean, other addons and public sites, all at once                    | [Sources](#-torrent-sources)                   |
-| 🎯  | Filters, templates, language rules and stream label styles                     | [Filters](#-filters-templates-and-stream-text) |
-| 🎬  | Home rows, Discover, search and title pages from TMDB and more                 | [Catalogs](#-catalogs-and-metadata)            |
-| 📊  | Installs, plays, errors and devices per addon                                  | [Usage](#-instance-usage-and-devices)          |
-| 👥  | Users with their own addons, templates and accounts                            | [Users](#-users-and-sign-in)                   |
+|     | Feature                                                                                       | Where                                          |
+| --- | --------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| ⚡  | TorBox and Debrid-Link (shared by several addons), Real-Debrid and Premiumize (one per addon) | [Debrid](#-debrid-accounts)                    |
+| ⬇️  | Uncached playback that queues the TorBox, Premiumize or Debrid-Link download                  | [Debrid](#-debrid-accounts)                    |
+| 📺  | Status videos that tell the player why a stream can't play                                    | [Debrid](#-debrid-accounts)                    |
+| 🔎  | Torznab, Zilean, other addons and public sites, all at once                                   | [Sources](#-torrent-sources)                   |
+| 🎯  | Filters, templates, language rules and stream label styles                                    | [Filters](#-filters-templates-and-stream-text) |
+| 🎬  | Home rows, Discover, search and title pages from TMDB and more                                | [Catalogs](#-catalogs-and-metadata)            |
+| 📊  | Installs, plays, errors and devices per addon                                                 | [Usage](#-instance-usage-and-devices)          |
+| 👥  | Users with their own addons, templates and accounts                                           | [Users](#-users-and-sign-in)                   |
 
 ### ⚡ Debrid accounts
 
@@ -99,6 +99,10 @@ Add accounts under **Debrid accounts**, then pick one per addon.
   checked before playing. TorBox's concurrent slots limit uncached downloads, not viewers.
 - **Real-Debrid**: one addon per account. Real-Debrid can't report cache status in advance, so
   its results show as unknown, and it always stays cached-only.
+- **Premiumize**: one addon per account (its terms make an account personal: no sharing of the
+  account, the key or its links). Cache status is checked before playing; with "Cached only"
+  off, a click on an uncached result starts a Premiumize transfer (at most 20 per account and
+  hour), and later clicks show its progress.
 - **Debrid-Link**: one account can be shared by several addons; you set how many. Debrid-Link
   can't report cache status in advance either, so its results show as unknown and playing one
   checks it. With "Cached only" off, an uncached result queues the download (at most 10 per hour
@@ -110,7 +114,7 @@ Check each provider's terms before sharing an account; that decision is yours.
 Each service is one descriptor and one Worker module; adding another is a checklist:
 [docs/adding-a-debrid-provider.md](docs/adding-a-debrid-provider.md).
 
-**Uncached playback (TorBox, Debrid-Link).** With "Cached only" off (the built-in "Everything (TorBox
+**Uncached playback (TorBox, Premiumize, Debrid-Link).** With "Cached only" off (the built-in "Everything (TorBox
 downloads)" template), uncached results are listed after the cached ones and playing one queues
 the download. New downloads are limited to 5 per person per hour, a free TorBox download slot,
 and 60 per hour for the whole account. An addon can also prepare the next episode after one

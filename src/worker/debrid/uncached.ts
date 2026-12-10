@@ -1,9 +1,9 @@
 /**
  * Uncached playback policy (owner decision): when an addon's filters allow uncached results
  * (cachedOnly: false) and its account's service can start downloads on a click
- * (capabilities.uncachedDownloads, today TorBox and Debrid-Link), stream lists also show uncached / unknown
- * results (after the cached ones: engine/rank.ts debridTier) and playing one queues a real
- * download there. Other services (Real-Debrid) stay cached-only: playback never adds
+ * (capabilities.uncachedDownloads, today TorBox, Premiumize and Debrid-Link), stream lists
+ * also show uncached / unknown results (after the cached ones: engine/rank.ts debridTier) and
+ * playing one queues a real download there. Other services (Real-Debrid) stay cached-only: playback never adds
  * uncached torrents.
  */
 import { DEBRID_PROVIDERS, debridInfo, type DebridProviderId } from "@shared/debrid-providers.ts";

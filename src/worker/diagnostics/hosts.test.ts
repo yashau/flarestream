@@ -35,7 +35,7 @@ const NOT_PROVIDERS: Record<string, string> = {
     "Access policy sync (auth/access-sync.ts), opt-in with an API token; its own status route",
   x: "placeholder base for parsing relative URLs",
   // every debrid service's "where to get the API key" page, linked in the admin UI (unless
-  // the page is on the service's checked API host)
+  // the page is on the service's API host, which its health check covers)
   ...Object.fromEntries(
     debridDescriptors()
       .map((d) => [new URL(d.key.url).host, `${d.name} API key page link`])
