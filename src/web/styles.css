@@ -132,6 +132,32 @@
   }
 }
 
+/* dialogs lay out as a grid: let their children shrink so long values truncate inside */
+[data-slot="dialog-content"] > *,
+[data-slot="alert-dialog-content"] > * {
+  min-width: 0;
+}
+
+/* fieldsets default to min-width: min-content, which lets a long value widen the page */
+fieldset {
+  min-width: 0;
+}
+
+/* a long selected value (e.g. an account name) ellipsizes inside the select */
+[data-slot="select-value"] {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* long dialog titles wrap before the close button instead of running under it */
+[data-slot="dialog-content"] > [data-slot="dialog-header"],
+[data-slot="sheet-content"] > [data-slot="sheet-header"] {
+  padding-right: 2.5rem;
+}
+
 /*
  * Touch screens: every control is at least 44 px tall (and icon buttons 44 px wide), per
  * WCAG 2.5.5. The registry components size for mouse use; this raises them only for coarse
@@ -154,7 +180,13 @@
   /* a Button rendered as a menu/sidebar trigger carries the trigger's slot instead */
   [data-slot="button"],
   [data-slot="dropdown-menu-trigger"],
-  [data-slot="sidebar-trigger"] {
+  [data-slot="sidebar-trigger"],
+  [data-slot="dialog-close"],
+  [data-slot="sheet-close"],
+  [data-slot="dialog-trigger"],
+  [data-slot="alert-dialog-trigger"],
+  [data-slot="alert-dialog-action"],
+  [data-slot="alert-dialog-cancel"] {
     min-height: 44px;
     min-width: 44px;
   }
@@ -184,6 +216,6 @@
   /* buttons inside an input (show key, copy) fit its 44 px height */
   [data-slot="input-group"] [data-slot="button"] {
     min-height: 36px;
-    min-width: 36px;
+    min-width: 44px;
   }
 }

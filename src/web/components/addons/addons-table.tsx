@@ -35,8 +35,8 @@ export function AddonsTable({ addons, accounts }: AddonsTableProps) {
 
   return (
     <>
-      {/* phones: one card per person */}
-      <ul className="flex flex-col gap-3 sm:hidden">
+      {/* phones and tablets: one card per person; the table needs a wide screen */}
+      <ul className="grid gap-3 sm:grid-cols-2 lg:hidden">
         {addons.map((addon) => (
           <li
             key={addon.id}
@@ -77,7 +77,9 @@ export function AddonsTable({ addons, accounts }: AddonsTableProps) {
             </dl>
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
-                Seen {formatRelativeTime(addon.lastSeenAt, now)}
+                {addon.lastSeenAt
+                  ? `Seen ${formatRelativeTime(addon.lastSeenAt, now)}`
+                  : "Not used yet"}
               </span>
               {/* above the card-wide link */}
               <div className="relative z-10 flex items-center gap-1">
@@ -88,7 +90,7 @@ export function AddonsTable({ addons, accounts }: AddonsTableProps) {
           </li>
         ))}
       </ul>
-      <div className="hidden rounded-xl border sm:block">
+      <div className="hidden rounded-xl border lg:block">
         <Table>
           <TableHeader>
             <TableRow>
