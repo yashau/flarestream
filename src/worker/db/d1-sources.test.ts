@@ -1,7 +1,7 @@
 /**
  * Sources and learned hashes on the real SQL (migration 0006) through the SQLite adapter.
  */
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { D1Repo } from "./d1-repo.ts";
 import { LEARNED_RETENTION_CHUNK, type LearnedEntry } from "./learned-store.ts";
 import type { SourceRecord } from "./source-store.ts";
@@ -73,13 +73,24 @@ describe("D1 sources", () => {
     expect(await repo.getSource("s1")).toMatchObject({ name: "J3", lastTest: test });
   });
 
-  it("skips rows of kinds this build doesn't know", async () => {
-    db.exec(
-      `INSERT INTO sources (id, kind, name, created_at, updated_at) VALUES ('x', 'retired-kind', 'old', '${T0}', '${T0}')`,
-    );
-    await repo.insertSource(src());
-    expect((await repo.listSources()).map((s) => s.id)).toEqual(["s1"]);
-    expect(await repo.getSource("x")).toBeNull();
+  it("skips rows of kinds this build doesn't know, with a warning", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      db.exec(
+        `INSERT INTO sources (id, kind, name, config, secret_enc, created_at, updated_at)
+         VALUES ('x', 'retired-kind', 'old', '{"url":"https://old.example"}', 'enc-old', '${T0}', '${T0}')`,
+      );
+      await repo.insertSource(src());
+      expect((await repo.listSources()).map((s) => s.id)).toEqual(["s1"]);
+      expect(await repo.getSource("x")).toBeNull();
+      expect(warn).toHaveBeenCalledWith(
+        'sources: skipping source x of unknown kind "retired-kind"',
+      );
+      // never the config or the secret
+      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/old\.example|enc-old/);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
@@ -93,7 +104,7 @@ function entry(i: number, over: Partial<LearnedEntry> = {}): LearnedEntry {
     source: "webdl",
     codec: "avc",
     group: null,
-    origins: ["Prowlarr"],
+    origins: ["Jackett"],
     matches: [{ mediaKey: "imdb:tt0903747", season: 1, episode: i }],
     ...over,
   };
@@ -121,7 +132,7 @@ describe("D1 learned hashes", () => {
       limit: 10,
     });
     expect(found.map((h) => h.infoHash).sort()).toEqual([hash(2), hash(9)]);
-    expect(found[0]).toMatchObject({ origins: ["Prowlarr"], plays: 0, torboxCachedAt: null });
+    expect(found[0]).toMatchObject({ origins: ["Jackett"], plays: 0, torboxCachedAt: null });
     expect(await repo.searchLearned({ mediaKeys: [], season: 1, episodes: [1], limit: 5 })).toEqual(
       [],
     );
