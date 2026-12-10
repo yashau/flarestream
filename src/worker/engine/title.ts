@@ -119,7 +119,7 @@ const LEAD_BRACKET = /^\s*(?:\[([^\]]*)\]|【([^】]*)】)\s*/;
 
 const GROUP_RE = /-([^\s\-.[\]()]{2,})(?:\s*\[[^\]]*\])*\s*$/;
 const NOT_A_GROUP =
-  /^(?:dl|rip|hd|ma|x|subs?|esub|dub(?:bed)?|audio|\d{3,4}[pi]|[xh]26[45]|hevc|avc|aac|ac3|dts|sdh|hdr|dv|web|cam|ts|sample)$/i;
+  /^(?:dl|rip|hd|ma|x|subs?|esub|dub(?:bed)?|audio|\d{3,4}[pi]|[xh]26[45]|hevc|avc|aac|ac3|dts|sdh|hdr|dv|web|cam|ts|sample|\d+)$/i;
 
 function firstIndex(re: RegExp, s: string, from: number): number {
   re.lastIndex = from;
