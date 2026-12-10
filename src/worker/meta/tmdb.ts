@@ -7,7 +7,7 @@
  */
 import type { MediaRequest, MediaType } from "../core/types.ts";
 import { fetchJson, HttpError } from "../lib/http.ts";
-import { parseYear, uniqueTitles, type MetaFragment } from "./fragment.ts";
+import { parseRuntime, parseYear, uniqueTitles, type MetaFragment } from "./fragment.ts";
 
 export const TMDB_BASE = "https://api.themoviedb.org/3";
 /** Countries whose alternative titles we treat as English aliases. */
@@ -53,6 +53,15 @@ interface DetailsResponse {
   /** ISO 639-1 ("ja"); TMDB uses "xx" for no language */
   original_language?: string;
   genres?: { id?: number; name?: string }[];
+  /** movies: minutes */
+  runtime?: number | null;
+  /** TV: typical episode minutes (often empty for newer shows) */
+  episode_run_time?: number[];
+  last_episode_to_air?: TmdbEpisodeRef | null;
+}
+
+interface TmdbEpisodeRef {
+  runtime?: number | null;
 }
 
 /** TMDB's Animation genre id (the same for movies and TV). */
@@ -157,6 +166,10 @@ export function detailsToFragment(type: MediaType, d: DetailsResponse): MetaFrag
   const lang = d.original_language?.trim().toLowerCase();
   if (lang && /^[a-z]{2}$/.test(lang) && lang !== "xx") fragment.originalLanguage = lang;
   if (d.genres?.some((g) => g.id === TMDB_ANIMATION_GENRE)) fragment.animation = true;
+  const runtime = parseRuntime(
+    type === "movie" ? d.runtime : (d.episode_run_time?.[0] ?? d.last_episode_to_air?.runtime),
+  );
+  if (runtime !== null) fragment.runtimeMinutes = runtime;
   if (type === "series" && d.seasons?.length) {
     const counts: Record<number, number> = {};
     for (const s of d.seasons) {

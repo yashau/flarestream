@@ -8,7 +8,7 @@
  */
 import type { MediaType } from "../core/types.ts";
 import { fetchJson, HttpError } from "../lib/http.ts";
-import { parseYear, type MetaFragment } from "./fragment.ts";
+import { parseRuntime, parseYear, type MetaFragment } from "./fragment.ts";
 
 /** Swappable IMDb-id lookup (title/year/type, optionally episode counts). */
 export interface ImdbProvider {
@@ -35,6 +35,8 @@ interface CinemetaResponse {
     name?: string;
     year?: string | number;
     releaseInfo?: string;
+    /** "148 min" */
+    runtime?: string;
     videos?: { season?: number; episode?: number; number?: number }[];
   } | null;
 }
@@ -62,6 +64,8 @@ export function createCinemetaProvider(opts: { timeoutMs?: number } = {}): ImdbP
         aliases: [],
         year: parseYear(meta.year ?? meta.releaseInfo),
       };
+      const runtime = parseRuntime(meta.runtime);
+      if (runtime !== null) fragment.runtimeMinutes = runtime;
       if (type === "series" && meta.videos?.length) {
         const perSeason = new Map<number, Set<number>>();
         for (const v of meta.videos) {

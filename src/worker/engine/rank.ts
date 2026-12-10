@@ -118,6 +118,24 @@ export function playableSize(
   return size / (Math.max(1, p.seasons.length) * DEFAULT_EPISODES_PER_SEASON);
 }
 
+/**
+ * Estimated video bitrate in Mb/s (10⁶ bits per second, as players show it): the size of what
+ * will play over the title's runtime (a typical episode's for series). Null when either is
+ * unknown. `estimate` allows a default episode count for packs (ranking only).
+ */
+export function bitrateMbps(
+  c: Candidate,
+  meta: MediaMeta,
+  isMovie: boolean,
+  estimate: boolean,
+): number | null {
+  const minutes = meta.runtimeMinutes;
+  if (!minutes || minutes <= 0) return null;
+  const size = playableSize(c, meta, isMovie, estimate);
+  if (size === null || size <= 0) return null;
+  return (size * 8) / (minutes * 60) / 1e6;
+}
+
 export function languageScore(languages: string[], preferred: string[]): number {
   if (preferred.length === 0) return 0;
   const named = languages.filter((l) => l !== "multi");
@@ -158,6 +176,8 @@ export function scorers(
     language: (c) => languageScore(rankingLanguages(c, meta), profile.preferredLanguages),
     group: (c) => groupScore(c, profile),
     regex: (c) => regexScore(c, profile),
+    // unknown runtime: every release scores 0, so the key changes nothing (neutral)
+    bitrate: (c) => bitrateMbps(c, meta, isMovie, true) ?? 0,
   };
 }
 

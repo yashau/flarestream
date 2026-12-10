@@ -40,6 +40,33 @@ describe("filterProfileSchema", () => {
   });
 });
 
+describe("size per resolution and bitrate", () => {
+  const parse = (patch: object) => filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, ...patch });
+
+  it("accepts per-resolution bounds and a bitrate range", () => {
+    const p = {
+      ...DEFAULT_FILTERS,
+      sizeByResolution: {
+        "2160p": { movie: { min: 15, max: 80 } },
+        "720p": { episode: { min: null, max: 1.5 } },
+      },
+      bitrateMbps: { min: 3, max: null },
+      sort: ["cached", "bitrate"],
+    };
+    expect(filterProfileSchema.parse(p)).toEqual(p);
+  });
+
+  it("rejects unknown resolutions and negative bounds", () => {
+    expect(parse({ sizeByResolution: { "4320p": { movie: { min: 1, max: 2 } } } }).success).toBe(
+      false,
+    );
+    expect(parse({ sizeByResolution: { "1080p": { movie: { min: -1, max: 2 } } } }).success).toBe(
+      false,
+    );
+    expect(parse({ bitrateMbps: { min: -1, max: null } }).success).toBe(false);
+  });
+});
+
 describe("release-name rules", () => {
   const parse = (patch: object) => filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, ...patch });
 

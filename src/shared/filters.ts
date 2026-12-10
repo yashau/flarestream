@@ -71,6 +71,8 @@ export const SORT_KEYS = [
   "group",
   /** preferRegex order (added automatically above the quality keys when absent) */
   "regex",
+  /** estimated bitrate (size ÷ runtime), higher first */
+  "bitrate",
 ] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 
@@ -120,6 +122,20 @@ export const regexPatternSchema = z
   });
 const patternList = z.array(regexPatternSchema).max(MAX_PATTERNS);
 
+/** A min/max pair; null = unbounded on that side. */
+export const rangeSchema = z.object({
+  min: z.number().min(0).nullable(),
+  max: z.number().min(0).nullable(),
+});
+export type Range = z.infer<typeof rangeSchema>;
+
+/** Size bounds for one resolution (GB): movies, and single episodes (as for episodeSizeGb). */
+export const resolutionSizeSchema = z.object({
+  movie: rangeSchema.optional(),
+  episode: rangeSchema.optional(),
+});
+export type ResolutionSize = z.infer<typeof resolutionSizeSchema>;
+
 export const MAX_GROUPS = 50;
 /** A release-group name as parsed from release names (no spaces at either end). */
 export const releaseGroupSchema = z.string().trim().min(1).max(64);
@@ -136,8 +152,8 @@ export const filterProfileSchema = z.object({
   /** Prefer HDR/DV over SDR at equal resolution (ignored when sdr-only). */
   preferHdr: z.boolean(),
   /** Size bounds in GB; null = unbounded. Episode bounds apply to single-episode releases. */
-  movieSizeGb: z.object({ min: z.number().min(0).nullable(), max: z.number().min(0).nullable() }),
-  episodeSizeGb: z.object({ min: z.number().min(0).nullable(), max: z.number().min(0).nullable() }),
+  movieSizeGb: rangeSchema,
+  episodeSizeGb: rangeSchema,
   seasonPacks: z.enum(SEASON_PACK_MODES),
   /** Only show results the debrid service already has cached (where checkable). */
   cachedOnly: z.boolean(),
@@ -196,6 +212,16 @@ export const filterProfileSchema = z.object({
    */
   preferGroups: groupList.optional(),
   excludeGroups: groupList.optional(),
+  /**
+   * Extra size bounds (GB) per resolution, on top of movieSizeGb / episodeSizeGb: e.g. 4K
+   * movies 15–80 GB, 1080p movies 4–20 GB. Absent resolution or bound = unbounded.
+   */
+  sizeByResolution: z.partialRecord(z.enum(RESOLUTIONS), resolutionSizeSchema).optional(),
+  /**
+   * Bitrate bounds in Mb/s, estimated from the playable size and the runtime in the title's
+   * metadata. Releases whose bitrate can't be estimated (no runtime or size) are kept.
+   */
+  bitrateMbps: rangeSchema.optional(),
 });
 export type FilterProfile = z.infer<typeof filterProfileSchema>;
 

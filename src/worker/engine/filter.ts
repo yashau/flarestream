@@ -10,13 +10,14 @@ import type {
 } from "../core/types.ts";
 import type { FilterProfile, HdrMode, VisualTag } from "@shared/filters.ts";
 import { matchesRequest } from "./match.ts";
-import { BYTES_PER_GB, playableSize, rankCandidates } from "./rank.ts";
+import { rankCandidates } from "./rank.ts";
 import {
   languageDropReason,
   releaseLanguages,
   type LanguageDropReason,
 } from "./release-languages.ts";
 import { nameDropReason, type NameDropReason } from "./name-rules.ts";
+import { sizeRuleDropReason } from "./size-rules.ts";
 import { dvLayer } from "./tags.ts";
 
 /** Re-check title/season coverage here so the server can't show a wrong release by accident. */
@@ -40,13 +41,6 @@ function hdrAllowed(p: ParsedRelease, mode: HdrMode): boolean {
   }
 }
 
-function withinBounds(sizeBytes: number, bounds: { min: number | null; max: number | null }) {
-  const gb = sizeBytes / BYTES_PER_GB;
-  if (bounds.min !== null && gb < bounds.min) return false;
-  if (bounds.max !== null && gb > bounds.max) return false;
-  return true;
-}
-
 function haystack(c: Candidate): string {
   return `${c.result.title} ${c.file?.name ?? ""}`.toLowerCase();
 }
@@ -63,6 +57,7 @@ export type DropReason =
   | "uncached"
   | "season-pack"
   | "size"
+  | "bitrate"
   | "seeders"
   | "excluded-keyword"
   | "missing-keyword"
@@ -92,10 +87,8 @@ export function ruleDropReason(
   if (profile.cachedOnly && c.cached === false && !c.inLibrary) return "uncached";
   if (!isMovie && profile.seasonPacks === "exclude" && p.isPack) return "season-pack";
 
-  const size = playableSize(c, meta, isMovie, false);
-  if (size !== null && !withinBounds(size, isMovie ? profile.movieSizeGb : profile.episodeSizeGb)) {
-    return "size";
-  }
+  const sized = sizeRuleDropReason(c, profile, meta, isMovie);
+  if (sized) return sized;
 
   const seeders = c.result.seeders;
   const seedsMatter = !(SEEDERS_IGNORED_WHEN_CACHED && (c.cached === true || c.inLibrary));

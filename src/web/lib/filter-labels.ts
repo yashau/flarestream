@@ -144,4 +144,9 @@ export const SORT_KEY_INFO: Record<SortKey, Explained> = {
     title: "Preferred patterns",
     description: "Names matching the preferred patterns, in the order listed.",
   },
+  bitrate: {
+    title: "Bitrate",
+    description:
+      "Higher estimated bitrate first (size ÷ running time). No effect when the running time is unknown.",
+  },
 };

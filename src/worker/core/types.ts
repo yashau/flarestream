@@ -71,6 +71,11 @@ export interface MediaMeta {
   originalLanguage?: string | null;
   /** TMDB files the title under Animation (with a Japanese original language: anime) */
   animation?: boolean;
+  /**
+   * Running time in minutes: the movie's, or a typical episode's for a series (for bitrate
+   * estimates); absent = unknown
+   */
+  runtimeMinutes?: number | null;
 }
 
 export interface MetaProvider {
