@@ -149,7 +149,16 @@ only see a hint.
 - **Zilean**: your own Zilean instance (its URL, plus an API key if it has one).
 - **TorBox search**: TorBox's search API. It uses the addon's TorBox key, so it needs a paid
   TorBox plan. Give the source its own TorBox key if some addons use Real-Debrid.
+- **YTS**: films only, looked up by IMDb id through YTS's JSON API.
+- **EZTV**: TV only, the requested episode and its season packs, looked up by IMDb id
+  through EZTV's JSON API.
+- **The Pirate Bay**: films and TV from its video categories, through its JSON search API, by
+  IMDb id first and then by title.
 - **DMM hash lists**: see below.
+
+YTS, EZTV and The Pirate Bay are public sites that need no account. Each source's base URL
+can point at a mirror. **They may block datacenter IP addresses, including Cloudflare's**, so
+expect them to fail from a Worker at times.
 
 Results are merged by info hash (also read from magnet links), keeping the most seeders, a
 known size and the most informative title. Releases with the same title and exact size under

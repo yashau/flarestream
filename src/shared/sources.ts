@@ -17,6 +17,9 @@ export const SOURCE_KINDS = [
   "dmm",
   "nyaa",
   "seadex",
+  "yts",
+  "eztv",
+  "tpb",
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
@@ -108,6 +111,23 @@ export const SOURCE_CONFIG_SCHEMAS = {
     url: httpUrl.optional().describe("SeaDex URL (default https://seadex.moe)"),
     timeoutMs,
   }),
+  /** YTS films through its JSON list API, by IMDb id (url default YTS_DEFAULT_URL) */
+  yts: z.object({
+    url: httpUrl
+      .optional()
+      .describe("YTS API URL or a mirror (default https://movies-api.accel.li)"),
+    timeoutMs,
+  }),
+  /** EZTV TV episodes through its JSON API, by IMDb id (url default EZTV_DEFAULT_URL) */
+  eztv: z.object({
+    url: httpUrl.optional().describe("EZTV URL or a mirror (default https://eztvx.to)"),
+    timeoutMs,
+  }),
+  /** The Pirate Bay through its JSON search API (url default TPB_DEFAULT_URL) */
+  tpb: z.object({
+    url: httpUrl.optional().describe("Pirate Bay API URL or a mirror (default https://apibay.org)"),
+    timeoutMs,
+  }),
 } satisfies Record<SourceKind, z.ZodType>;
 
 export const NYAA_DEFAULT_URL = "https://nyaa.si";
@@ -115,6 +135,12 @@ export const NYAA_DEFAULT_URL = "https://nyaa.si";
 export const NYAA_DEFAULT_CATEGORIES: readonly string[] = ["1_2"];
 /** releases.moe, the former host, redirects here */
 export const SEADEX_DEFAULT_URL = "https://seadex.moe";
+/** the API base the YTS API page documents (the yts.* site domains redirect around) */
+export const YTS_DEFAULT_URL = "https://movies-api.accel.li";
+/** the host the EZTV API page documents (eztv.re redirects here) */
+export const EZTV_DEFAULT_URL = "https://eztvx.to";
+/** the JSON API the Pirate Bay site itself calls */
+export const TPB_DEFAULT_URL = "https://apibay.org";
 
 export type SourceConfigOf<K extends SourceKind> = z.infer<(typeof SOURCE_CONFIG_SCHEMAS)[K]>;
 export type SourceConfig = SourceConfigOf<SourceKind>;
@@ -194,6 +220,30 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     label: "SeaDex (best anime releases)",
     description:
       "Offers SeaDex's recommended public releases of an anime and ranks their groups first.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  yts: {
+    label: "YTS (films)",
+    description:
+      "Searches YTS films by IMDb id; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  eztv: {
+    label: "EZTV (TV)",
+    description:
+      "Searches EZTV TV episodes and season packs by IMDb id; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  tpb: {
+    label: "The Pirate Bay",
+    description:
+      "Searches The Pirate Bay's video categories by IMDb id, then by title; no account. A public site that may block Cloudflare IP addresses.",
     secret: "none",
     secretLabel: "",
     creatable: true,
