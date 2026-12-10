@@ -52,6 +52,7 @@ export function summarizeFilters(f: FilterProfile): string[] {
   if (episode) parts.push(episode);
 
   if (f.hideUnreleased) parts.push("Hides unreleased");
+  if (f.precacheNext) parts.push("Prepares next episode");
 
   const perRes = Object.keys(f.sizeByResolution ?? {}).length;
   if (perRes > 0)

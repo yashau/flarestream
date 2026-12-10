@@ -24,6 +24,7 @@ import { queuesUncached, UNCACHED_ADDS_PER_PERSON_PER_HOUR } from "../debrid/unc
 import type { AddonRecord, FailedHashRecord, Repo } from "../db/repo.ts";
 import { edgeJson } from "../lib/edge-cache.ts";
 import { pinAfterPlay } from "../pack-pin.ts";
+import { precacheNext } from "../precache-next.ts";
 import { errorMessage, redact } from "../lib/env.ts";
 import { defer, originOf, type C, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
@@ -138,6 +139,26 @@ export function playHandler(sc: ServerCtx, load: LoadAddon) {
           const pin = pinAfterPlay(sc.deps.engine.parseRelease(name), target.infoHash);
           const show = fields.imdbId;
           if (pin !== undefined) defer(c, () => repo.setPackPin(addon.id, show, pin, playedAt));
+        }
+        // opt-in: get the next episode ready on the debrid service (precache-next.ts)
+        if (addon.filters.precacheNext && fields.imdbId && season !== null && episode !== null) {
+          const titleId = fields.imdbId;
+          defer(c, () =>
+            precacheNext({
+              addon,
+              repo,
+              env: c.env,
+              deps: sc.deps,
+              origin,
+              now: () => sc.now(),
+              background: (work) => defer(c, work),
+              titleId,
+              season,
+              episode,
+              release: name,
+              underPersonCap: () => underPersonCap(sc, repo, addon),
+            }),
+          );
         }
         recordEventOnce(
           c,

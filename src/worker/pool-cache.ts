@@ -103,6 +103,8 @@ export const FILTER_FIELD_USE: Record<keyof FilterProfile, "search" | "serve" | 
   // capped while ranking the pool (engine applyFilters), not when serving
   maxPerLanguage: "search",
   hideUnreleased: "search",
+  // acts after a play (precache-next.ts), never on what a search returns
+  precacheNext: "serve",
   libraryCatalog: "catalog",
   // catalogs and meta pages (browse/dispatch.ts)
   browse: "catalog",
