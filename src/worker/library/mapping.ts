@@ -22,7 +22,8 @@ export const MAP_SUBREQUESTS_PER_PAGE = 40;
 export const MAX_FETCHES_PER_LOOKUP = 5;
 /** lookups in flight at once (Workers allow 6 open connections) */
 export const MAP_CONCURRENCY = 4;
-const STORE_VERSION = "v1";
+/** key prefix of the mapping tables: bump its version when Mapping changes (cache-shapes.test.ts) */
+export const MAPPING_CACHE_PREFIX = "libmap:v1:";
 
 export interface Mapping {
   /** null: no IMDb id (unmapped, or TMDB knows the title without one) */
@@ -48,7 +49,7 @@ export function mappingStore(
   accountHash: string,
   type: MediaType,
 ): MappingStore {
-  const key = `libmap:${STORE_VERSION}:${type}:${accountHash}`;
+  const key = `${MAPPING_CACHE_PREFIX}${type}:${accountHash}`;
   return {
     load: async () => (await cache.get<MappingTable>(key)) ?? {},
     save: (table) => cache.put(key, table, MAPPING_STORE_TTL_S),

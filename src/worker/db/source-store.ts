@@ -171,6 +171,8 @@ export class D1SourceStore implements SourceStore {
 
 export class MemorySourceStore implements SourceStore {
   sources = new Map<string, SourceRecord>();
+  /** bumped on every insert, delete and edit, like migration 0012's sources_revision */
+  revision = 0;
 
   async listSources() {
     return [...this.sources.values()]
@@ -189,6 +191,7 @@ export class MemorySourceStore implements SourceStore {
   async insertSource(r: SourceRecord) {
     if (this.sources.has(r.id)) throw new Error("UNIQUE constraint failed: sources.id");
     this.sources.set(r.id, structuredClone(r));
+    this.revision++;
   }
   async updateSource(r: SourceRecord) {
     const prev = this.sources.get(r.id);
@@ -199,10 +202,13 @@ export class MemorySourceStore implements SourceStore {
       createdAt: prev.createdAt,
       lastTest: prev.lastTest ?? null,
     });
+    this.revision++;
     return true;
   }
   async deleteSource(id: string) {
-    return this.sources.delete(id);
+    const deleted = this.sources.delete(id);
+    if (deleted) this.revision++;
+    return deleted;
   }
   async setSourceLastTest(id: string, test: SourceLastTest) {
     const prev = this.sources.get(id);

@@ -132,11 +132,18 @@ const toAddon = (r: AddonRow): AddonRecord => ({
 });
 
 /**
- * Changes whenever a source is added (count, newest updated_at), edited (every update sets
- * updated_at) or removed (count): AddonRecord.sourcesStamp, read in the addon's own query.
+ * AddonRecord.sourcesStamp, read in the addon's own query: the sources' count and newest edit,
+ * and the revision counter migration 0012's triggers bump on every insert, delete and edit
+ * a search sees (so it moves even when updated_at does not).
  */
 export const SOURCES_STAMP_SQL =
+  "(SELECT COUNT(*) || '|' || COALESCE(MAX(updated_at), '') || '|' || " +
+  "(SELECT n FROM sources_revision WHERE id = 1) FROM sources) AS sources_stamp";
+/** until migration 0012 is applied (it runs after a deploy): count and newest edit only */
+const SOURCES_STAMP_SQL_BEFORE_0012 =
   "(SELECT COUNT(*) || '|' || COALESCE(MAX(updated_at), '') FROM sources) AS sources_stamp";
+const missingRevision = (err: unknown) =>
+  /no such table: sources_revision/.test(err instanceof Error ? err.message : String(err));
 
 const ADDON_COLS =
   "id, token, name, recipient, note, enabled, debrid_account_id, template_id, filters, created_at, updated_at, last_seen_at";
@@ -325,10 +332,16 @@ export class D1Repo implements Repo {
   }
 
   async getAddonByToken(token: string) {
-    const r = await this.#db
-      .prepare(`SELECT ${ADDON_COLS}, ${SOURCES_STAMP_SQL} FROM addons WHERE token = ?1`)
-      .bind(token)
-      .first<AddonRow>();
+    const read = (stamp: string) =>
+      this.#db
+        .prepare(`SELECT ${ADDON_COLS}, ${stamp} FROM addons WHERE token = ?1`)
+        .bind(token)
+        .first<AddonRow>();
+    const r = await read(SOURCES_STAMP_SQL).catch((err: unknown) => {
+      // a deploy ahead of its migration must not fail every stream request
+      if (missingRevision(err)) return read(SOURCES_STAMP_SQL_BEFORE_0012);
+      throw err;
+    });
     return r ? toAddon(r) : null;
   }
 

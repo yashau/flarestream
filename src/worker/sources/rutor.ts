@@ -23,6 +23,9 @@ import { readDisplaySize, sizeFields } from "./size.ts";
 import { dedupeResults, searchTitle } from "./source-helpers.ts";
 import { fulfilledOrThrow } from "./unique.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const RUTOR_CACHE_PREFIX = "rutor:v1:";
+
 /** most searches one request makes */
 export const RUTOR_MAX_QUERIES = 3;
 /** answers are cached this long */
@@ -149,7 +152,7 @@ export const createRutorSource: SourceFactory<"rutor"> = (config, _secret, ctx, 
   const cooldown = sourceCooldown(ctx, spec.name, new URL(base).host);
 
   async function search(q: string, signal: AbortSignal): Promise<RutorRow[]> {
-    const key = `rutor:v1:${(await sha256Hex(`${base}|${q}`)).slice(0, 32)}`;
+    const key = `${RUTOR_CACHE_PREFIX}${(await sha256Hex(`${base}|${q}`)).slice(0, 32)}`;
     const cached = await ctx.cache.get<RutorRow[]>(key, { results: true });
     if (cached) return cached;
     const html = await cooldown.run(() =>
