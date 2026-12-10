@@ -84,6 +84,12 @@ export interface SourceResult {
   magnet: string | null;
   /** URL that yields a magnet redirect or a .torrent file (used only when infoHash is null) */
   downloadUrl: string | null;
+  /**
+   * Cache status the source itself reported (e.g. TorBox search with check_cache), for the
+   * debrid service whose key it used; absent = not reported. The debrid availability check
+   * stays authoritative.
+   */
+  cached?: boolean;
 }
 
 export interface SourceProvider {

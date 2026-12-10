@@ -60,6 +60,8 @@ export interface HttpOptions {
   retryUnsafe?: boolean;
   /** human label used in error messages, e.g. "TMDB" */
   label?: string;
+  /** fetch implementation (default: the global fetch); lets callers inject one */
+  fetch?: typeof fetch;
   /** extra strings scrubbed from any message we build (defence in depth) */
   secrets?: string[];
 }
@@ -186,7 +188,7 @@ export async function fetchWithRetry(
     let res: Response | null = null;
     let failure: HttpError;
     try {
-      res = await fetch(url, {
+      res = await (opts.fetch ?? fetch)(url, {
         method,
         headers: opts.headers,
         body: opts.body,
