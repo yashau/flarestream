@@ -22,6 +22,13 @@ describe("provider tables", () => {
     expect(() => buildTables(MODULES)).not.toThrow();
   });
 
+  it("runs the TMDB finish first, then artwork, then ratings", () => {
+    const names = buildTables(MODULES).enrichers.map((e) => e.name);
+    const order = ["tmdb-finalize", "art", "ratings"].map((n) => names.indexOf(n));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
   it("maps claimed ids to their provider", () => {
     const t = buildTables({ ...none, tmdb: claiming("fs.tmdb.trending", "fs.search") });
     expect([...t.catalogs.keys()]).toEqual(["fs.tmdb.trending", "fs.search"]);
