@@ -7,7 +7,7 @@
  */
 import type { MediaType } from "../core/types.ts";
 import { fetchJson, HttpError } from "../lib/http.ts";
-import { normalizeTitle } from "../sources/merge.ts";
+import { foldTitle } from "../library/names.ts";
 import { parseYear } from "./fragment.ts";
 import { detectTmdbAuthMode, TMDB_BASE } from "./tmdb.ts";
 
@@ -48,16 +48,33 @@ export function pickHit(
   title: string,
   year: number | null,
 ): SearchHit | null {
-  const want = normalizeTitle(title);
+  const want = foldTitle(title);
   const list = hits.filter((h) => typeof h.id === "number").slice(0, CONSIDER);
   const named = list.find((h) =>
-    [h.title, h.name, h.original_title, h.original_name].some(
-      (t) => t && normalizeTitle(t) === want,
-    ),
+    [h.title, h.name, h.original_title, h.original_name].some((t) => t && foldTitle(t) === want),
   );
   if (named) return named;
   if (year === null) return null;
   return list.find((h) => parseYear(h.release_date ?? h.first_air_date) === year) ?? null;
+}
+
+/**
+ * TMDB matches localized titles in the search language: names in Chinese or Cyrillic script
+ * are searched in that language ("侠探杰克" finds Reacher only in zh-CN).
+ */
+export function searchLanguage(title: string): string {
+  if (/[\p{Script=Han}]/u.test(title)) return "zh-CN";
+  if (/[\p{Script=Cyrillic}]/u.test(title)) return "ru-RU";
+  return "en-US";
+}
+
+/** the hit's name; its original name when the localized one has no Latin letters */
+function displayName(hit: SearchHit, searched: string): string {
+  const local = (hit.title ?? hit.name ?? "").trim();
+  const original = (hit.original_title ?? hit.original_name ?? "").trim();
+  if (local && /[A-Za-z]/.test(local)) return local;
+  if (original && /[A-Za-z]/.test(original)) return original;
+  return local || original || searched;
 }
 
 export function createTmdbSearch(
@@ -92,7 +109,7 @@ export function createTmdbSearch(
     const params: Record<string, string> = {
       query: title,
       include_adult: "false",
-      language: "en-US",
+      language: searchLanguage(title),
     };
     if (year !== null) params[type === "movie" ? "year" : "first_air_date_year"] = String(year);
     const body = await get<{ results?: SearchHit[] }>(
@@ -117,7 +134,7 @@ export function createTmdbSearch(
       return {
         tmdbId: hit.id,
         imdbId: imdb && /^tt\d{1,10}$/.test(imdb) ? imdb : null,
-        name: (hit.title ?? hit.name ?? title).trim() || title,
+        name: displayName(hit, title),
         year: parseYear(hit.release_date ?? hit.first_air_date),
         poster: hit.poster_path ? `${TMDB_POSTER_BASE}${hit.poster_path}` : null,
       };

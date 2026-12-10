@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { DebridError } from "../debrid/common.ts";
 import { HttpError } from "../lib/http.ts";
-import { libraryCacheKey, loadLibrary, titleMatches } from "./debrid-library.ts";
+import { libraryCacheKey, loadLibrary, titleMatches, videoFacts } from "./debrid-library.ts";
 import { json, mockFetch } from "./fetch-mock.ts";
 import { SOURCE_FACTORIES } from "./registry.ts";
 import { SERIES_META, SERIES_REQ, spec, testSourceCtx } from "./test-ctx.ts";
@@ -206,6 +206,57 @@ describe("debrid library source", () => {
     ).search(SERIES_META, SERIES_REQ, AbortSignal.timeout(5000));
     expect(calls).toHaveLength(2);
     expect(await ctx.cache.get(await libraryCacheKey("torbox", KEY))).toEqual(tb);
+  });
+
+  it("reads TorBox file lists: video count, largest video, episode names", () => {
+    expect(
+      videoFacts([
+        {
+          name: "Show/Show.S01E01.mkv",
+          short_name: "Show.S01E01.mkv",
+          size: 5,
+          mimetype: "video/x-matroska",
+        },
+        { name: "Show/Show.S01E02.mkv", short_name: "Show.S01E02.mkv", size: 9, mimetype: "" },
+        { name: "Show/readme.txt", short_name: "readme.txt", size: 99, mimetype: "text/plain" },
+      ]),
+    ).toEqual({ videos: 2, largestVideo: "Show.S01E02.mkv", episodic: true });
+    expect(
+      videoFacts([
+        { name: "proxmox-ve_9.2-1.iso", size: 1e9, mimetype: "application/x-iso9660-image" },
+      ]),
+    ).toEqual({ videos: 0, largestVideo: null, episodic: false });
+    expect(videoFacts(undefined)).toEqual({});
+  });
+
+  it("never offers a torrent with no video file as a stream", async () => {
+    mockFetch(() =>
+      json({
+        success: true,
+        data: [
+          {
+            hash: H1,
+            name: "Breaking.Bad.S01.ISO",
+            download_finished: true,
+            download_present: true,
+            files: [{ name: "bb.iso", size: 9, mimetype: "application/x-iso9660-image" }],
+          },
+          {
+            hash: H2,
+            name: "Breaking.Bad.S01.1080p",
+            download_finished: true,
+            download_present: true,
+            files: [{ name: "Breaking.Bad.S01E02.mkv", size: 9 }],
+          },
+        ],
+      }),
+    );
+    const out = await make({ provider: "torbox", apiKey: KEY }).search(
+      SERIES_META,
+      SERIES_REQ,
+      AbortSignal.timeout(5000),
+    );
+    expect(out.map((r) => r.infoHash)).toEqual([H2]);
   });
 
   it("returns nothing without a debrid account", async () => {

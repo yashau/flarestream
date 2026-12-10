@@ -8,6 +8,7 @@ import type { MediaType, ParsedRelease } from "../core/types.ts";
 import type { TitleMatch } from "../meta/tmdb-search.ts";
 import type { LibraryItem } from "../sources/debrid-library.ts";
 import { FSLIB_PREFIX, groupLibrary, matchesQuery, type LibraryGroup } from "./groups.ts";
+import { foldTitle } from "./names.ts";
 import {
   knownMapping,
   mapGroups,
@@ -48,6 +49,35 @@ function itemOf(group: LibraryGroup, table: MappingTable, now: number): CatalogI
   };
 }
 
+/**
+ * Groups whose title a mapped group of the same type already carries (its parsed title or
+ * its TMDB name) take that mapping, so one title never shows twice ("Neagley" next to
+ * tt…). Movies only when the years agree (or one is unknown). Returns how many took one.
+ */
+export function adoptByTitle(
+  groups: readonly LibraryGroup[],
+  table: MappingTable,
+  now: number,
+): number {
+  const byTitle = new Map<string, Mapping>();
+  for (const g of groups) {
+    const m = knownMapping(g, table, now);
+    if (!m || m === "miss" || !m.imdbId) continue;
+    for (const t of [g.title, m.name]) if (t) byTitle.set(`${g.type}:${foldTitle(t)}`, m);
+  }
+  let adopted = 0;
+  for (const g of groups) {
+    const known = knownMapping(g, table, now);
+    if (known && known !== "miss" && known.imdbId) continue;
+    const m = byTitle.get(`${g.type}:${foldTitle(g.title)}`);
+    if (!m) continue;
+    if (g.type === "movie" && g.year !== null && m.year !== null && g.year !== m.year) continue;
+    for (const e of g.entries) table[e.item.hash] = m;
+    adopted++;
+  }
+  return adopted;
+}
+
 /** one item per id, at the position of its newest group */
 function merge(items: readonly CatalogItem[]): CatalogItem[] {
   const byId = new Map<string, CatalogItem>();
@@ -59,7 +89,7 @@ function merge(items: readonly CatalogItem[]): CatalogItem[] {
   return [...byId.values()];
 }
 
-function preview(it: CatalogItem, type: MediaType): MetaPreview {
+function preview(it: CatalogItem, type: MediaType, placeholder?: string): MetaPreview {
   const first = it.groups[0] as LibraryGroup;
   const torrents = it.groups.reduce((n, g) => n + g.entries.length, 0);
   const year = it.mapping?.year ?? first.year;
@@ -70,7 +100,8 @@ function preview(it: CatalogItem, type: MediaType): MetaPreview {
     posterShape: "poster",
     description: `In your debrid library (${torrents} ${torrents === 1 ? "torrent" : "torrents"})`,
   };
-  if (it.mapping?.poster) out.poster = it.mapping.poster;
+  const poster = it.mapping?.poster ?? placeholder;
+  if (poster) out.poster = poster;
   if (year !== null) out.releaseInfo = String(year);
   return out;
 }
@@ -81,6 +112,8 @@ export interface CatalogDeps {
   match: (group: LibraryGroup) => Promise<TitleMatch | null>;
   budget: { used(): number; max: number };
   now: number;
+  /** poster for items with none from TMDB/Kitsu (absolute URL); absent = no poster */
+  placeholderPoster?: string;
 }
 
 export interface CatalogPage {
@@ -97,6 +130,7 @@ export async function catalogPage(
 ): Promise<CatalogPage> {
   const groups = groupLibrary(items, deps.parse).filter((g) => g.type === type);
   const table = await deps.store.load();
+  let adopted = adoptByTitle(groups, table, deps.now);
   let list = merge(groups.map((g) => itemOf(g, table, deps.now)));
   const q = extra.search?.trim();
   if (q) {
@@ -113,11 +147,12 @@ export async function catalogPage(
     { match: deps.match, budget: deps.budget, now: deps.now },
   );
   let shown = page;
-  if (lookups > 0) {
+  if (lookups > 0) adopted += adoptByTitle(groups, table, deps.now);
+  if (lookups > 0 || adopted > 0) {
     await deps.store.save(pruneTable(table, new Set(items.map((i) => i.hash))));
     shown = merge(page.flatMap((it) => it.groups.map((g) => itemOf(g, table, deps.now))));
   }
-  return { metas: shown.map((it) => preview(it, type)), lookups };
+  return { metas: shown.map((it) => preview(it, type, deps.placeholderPoster)), lookups };
 }
 
 /** Stremio's catalog extra path segment ("search=foo&skip=100") */
