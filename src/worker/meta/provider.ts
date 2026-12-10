@@ -13,10 +13,14 @@ export const META_CACHE_TTL_SECONDS = 7 * 24 * 3600;
 /** when a source errored, keep the partial result for less time so it is retried soon */
 export const META_PARTIAL_TTL_SECONDS = 6 * 3600;
 export const META_MISS_TTL_SECONDS = 3600;
-/** v2: meta carries localTitles (TMDB translations); v3: originalLanguage and animation */
-const CACHE_VERSION = "v3";
+/**
+ * v2: meta carries localTitles (TMDB translations); v3: originalLanguage and animation;
+ * v4: release / air dates (freshness.ts). The stored shape is pinned by cache-shapes.test.ts.
+ */
+export const META_CACHE_VERSION = "v4";
 
-type CacheEntry = { hit: ResolvedMeta } | { miss: true };
+export type MetaCacheEntry = { hit: ResolvedMeta } | { miss: true };
+type CacheEntry = MetaCacheEntry;
 
 export interface MetaProviderConfig {
   tmdbKey: string;
@@ -53,7 +57,7 @@ function baseId(req: MediaRequest): string | null {
 }
 
 export function createMetaProviderFrom(sources: MetaSources, ns?: KVNamespace): MetaProvider {
-  const kv = createKvCache(ns, `meta:${CACHE_VERSION}:`);
+  const kv = createKvCache(ns, `meta:${META_CACHE_VERSION}:`);
 
   async function compute(
     req: MediaRequest,

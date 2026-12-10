@@ -19,7 +19,15 @@ export interface MetaFragment {
   originalLanguage?: string | null;
   /** listed under Animation */
   animation?: boolean;
+  /** release / air dates (YYYY-MM-DD), see MediaMeta */
+  releaseDate?: string | null;
+  digitalReleaseDate?: string | null;
+  lastAirDate?: string | null;
+  nextAirDate?: string | null;
 }
+
+/** the dated fields copied from the first fragment that has them */
+const DATE_FIELDS = ["releaseDate", "digitalReleaseDate", "lastAirDate", "nextAirDate"] as const;
 
 /** Cached, request-independent meta (absolute numbers are resolved per request). */
 export interface ResolvedMeta {
@@ -98,6 +106,10 @@ export function mergeFragments(fragments: MetaFragment[]): ResolvedMeta | null {
   const original = pick("originalLanguage");
   if (original) meta.originalLanguage = original;
   if (all.some((f) => f.animation === true)) meta.animation = true;
+  for (const field of DATE_FIELDS) {
+    const date = pick(field);
+    if (date) meta[field] = date;
+  }
   const abs = all.find(
     (f) => f.absoluteByEpisode && Object.keys(f.absoluteByEpisode).length > 0,
   )?.absoluteByEpisode;

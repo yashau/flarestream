@@ -48,6 +48,12 @@ export interface AddonRecord {
   createdAt: string;
   updatedAt: string;
   lastSeenAt: string | null;
+  /**
+   * Read with the addon by getAddonByToken only (no extra query): changes whenever a
+   * configured source is added, edited (config, secret, enabled, order) or removed, so the
+   * stream-pool cache key (pool-cache.ts) moves on. Never written.
+   */
+  sourcesStamp?: string | null;
 }
 
 export interface EventInput {

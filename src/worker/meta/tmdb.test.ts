@@ -82,9 +82,10 @@ describe("TMDB client", () => {
     expect(calls[0]?.url.searchParams.get("external_source")).toBe("imdb_id");
     expect(calls[0]?.headers.get("authorization")).toBeNull();
     expect(calls[1]?.url.searchParams.get("append_to_response")).toBe(
-      "alternative_titles,external_ids,translations",
+      "alternative_titles,external_ids,translations,release_dates",
     );
     expect(f).toEqual({
+      releaseDate: "1994-09-23",
       source: "tmdb",
       type: "movie",
       imdbId: "tt0111161",
@@ -151,6 +152,50 @@ describe("TMDB client", () => {
       .catch((e: unknown) => e)) as Error;
     expect(err.message).toBe("TMDB rejected the API key (401)");
     expect(err.message).not.toContain(V3);
+  });
+});
+
+describe("detailsToFragment: release and air dates (freshness)", () => {
+  it("movies: the first release and the earliest digital release (type 4) in any country", () => {
+    const f = detailsToFragment("movie", {
+      ...movieDetails,
+      release_date: "2026-10-30",
+      release_dates: {
+        results: [
+          {
+            iso_3166_1: "US",
+            release_dates: [
+              { release_date: "2026-10-30T00:00:00.000Z", type: 3 },
+              { release_date: "2026-12-01T00:00:00.000Z", type: 4 },
+            ],
+          },
+          {
+            iso_3166_1: "GB",
+            release_dates: [{ release_date: "2026-11-28T00:00:00.000Z", type: 4 }],
+          },
+        ],
+      },
+    });
+    expect(f).toMatchObject({ releaseDate: "2026-10-30", digitalReleaseDate: "2026-11-28" });
+  });
+
+  it("series: the last aired and the next announced episode; tv lookups don't ask for release_dates", async () => {
+    const f = detailsToFragment("series", {
+      ...tvDetails,
+      last_air_date: "2026-12-04",
+      next_episode_to_air: { air_date: "2026-12-11" },
+    });
+    expect(f).toMatchObject({ lastAirDate: "2026-12-04", nextAirDate: "2026-12-11" });
+    expect(
+      detailsToFragment("series", { ...tvDetails, next_episode_to_air: null }),
+    ).not.toHaveProperty("nextAirDate");
+    const calls = mockFetch((req) =>
+      req.url.pathname === "/3/tv/1396" ? json(tvDetails) : notFound(req),
+    );
+    await createTmdbClient(V3).lookup(must(parseMediaRequest("series", "tmdb:1396:1:1")));
+    expect(calls[0]?.url.searchParams.get("append_to_response")).toBe(
+      "alternative_titles,external_ids,translations",
+    );
   });
 });
 

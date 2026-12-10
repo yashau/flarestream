@@ -67,6 +67,8 @@ interface AddonRow {
   created_at: string;
   updated_at: string;
   last_seen_at: string | null;
+  /** getAddonByToken only */
+  sources_stamp?: string | null;
 }
 
 interface SummaryRow {
@@ -126,7 +128,15 @@ const toAddon = (r: AddonRow): AddonRecord => ({
   createdAt: r.created_at,
   updatedAt: r.updated_at,
   lastSeenAt: r.last_seen_at,
+  ...(r.sources_stamp !== undefined ? { sourcesStamp: r.sources_stamp } : {}),
 });
+
+/**
+ * Changes whenever a source is added (count, newest updated_at), edited (every update sets
+ * updated_at) or removed (count): AddonRecord.sourcesStamp, read in the addon's own query.
+ */
+export const SOURCES_STAMP_SQL =
+  "(SELECT COUNT(*) || '|' || COALESCE(MAX(updated_at), '') FROM sources) AS sources_stamp";
 
 const ADDON_COLS =
   "id, token, name, recipient, note, enabled, debrid_account_id, template_id, filters, created_at, updated_at, last_seen_at";
@@ -316,7 +326,7 @@ export class D1Repo implements Repo {
 
   async getAddonByToken(token: string) {
     const r = await this.#db
-      .prepare(`SELECT ${ADDON_COLS} FROM addons WHERE token = ?1`)
+      .prepare(`SELECT ${ADDON_COLS}, ${SOURCES_STAMP_SQL} FROM addons WHERE token = ?1`)
       .bind(token)
       .first<AddonRow>();
     return r ? toAddon(r) : null;

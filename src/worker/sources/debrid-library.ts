@@ -129,7 +129,7 @@ export const createDebridLibrarySource: SourceFactory<"debrid-library"> = (
     const account = ctx.debrid;
     if (!account) return [];
     const key = `library:${account.provider}:${(await sha256Hex(account.apiKey)).slice(0, 32)}`;
-    let items = await ctx.cache.get<LibraryItem[]>(key);
+    let items = await ctx.cache.get<LibraryItem[]>(key, { results: true });
     if (!items) {
       items = await fetchLibrary(account.provider, account.apiKey, {
         fetch: ctx.fetch,

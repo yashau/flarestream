@@ -71,6 +71,14 @@ export interface MediaMeta {
   originalLanguage?: string | null;
   /** TMDB files the title under Animation (with a Japanese original language: anime) */
   animation?: boolean;
+  /** movies: first release date (YYYY-MM-DD); with the dates below it sets freshness.ts */
+  releaseDate?: string | null;
+  /** movies: earliest digital release date (YYYY-MM-DD), when known */
+  digitalReleaseDate?: string | null;
+  /** series: air date (YYYY-MM-DD) of the latest aired episode, when known */
+  lastAirDate?: string | null;
+  /** series: air date (YYYY-MM-DD) of the next announced episode, when known */
+  nextAirDate?: string | null;
 }
 
 export interface MetaProvider {
@@ -161,7 +169,12 @@ export interface SourceSpec {
 
 /** Small JSON cache handed to sources (KV underneath, best-effort, shares the connection pool). */
 export interface SourceCache {
-  get<T>(key: string): Promise<T | null>;
+  /**
+   * `results`: the entry holds a source's search answer, which a search uses only while it is
+   * younger than its freshness bound (freshness.ts sourceMaxAgeS); other entries (capabilities,
+   * cooldowns, hints) live for their full TTL.
+   */
+  get<T>(key: string, opts?: { results?: boolean }): Promise<T | null>;
   put<T>(key: string, value: T, ttlSeconds: number): Promise<void>;
 }
 

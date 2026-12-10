@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import type { Availability, StremioStream } from "../core/types.ts";
 import { DebridError } from "../debrid/common.ts";
+import { FRESHNESS } from "../freshness.ts";
 import { STATUS_VIDEOS } from "./status.ts";
 import { API_KEY, harness, seedAccount, seedAddon, TEST_ORIGIN } from "./test-fakes.ts";
 
@@ -123,6 +124,7 @@ describe("status rows in the stream list", () => {
     const { body, res } = await streams(h, addon.token);
     expect(body.streams.length).toBeGreaterThan(0);
     expect(body.streams.every((s) => !s.url.includes("/status/"))).toBe(true);
-    expect(res.headers.get("Cache-Control")).toContain("max-age=600");
+    // the list's own caching (a cold title: SAMPLE_META has no recent dates), not the status row's
+    expect(res.headers.get("Cache-Control")).toContain(`max-age=${FRESHNESS.cold.clientMaxAgeS}`);
   });
 });

@@ -1,6 +1,8 @@
 /**
  * TMDB (api.themoviedb.org/3) client: ids → title, aliases, year, season episode counts,
- * original language and whether it is animation.
+ * original language, whether it is animation, and the release / air dates that make a title
+ * "hot" (freshness.ts): movies append release_dates (type 4 = digital), TV details carry
+ * last_air_date and next_episode_to_air.
  * Verified against developer.themoviedb.org: GET /3/find/{external_id}?external_source=
  * imdb_id|tvdb_id returns movie_results / tv_results; movie alternative titles come as
  * `titles[]`, TV alternative titles as `results[]` (both {iso_3166_1, title, type}).
@@ -53,6 +55,29 @@ interface DetailsResponse {
   /** ISO 639-1 ("ja"); TMDB uses "xx" for no language */
   original_language?: string;
   genres?: { id?: number; name?: string }[];
+  /** movies, with append_to_response=release_dates */
+  release_dates?: {
+    results?: { iso_3166_1?: string; release_dates?: { release_date?: string; type?: number }[] }[];
+  };
+  last_air_date?: string | null;
+  next_episode_to_air?: { air_date?: string | null } | null;
+}
+
+/** TMDB release type of a digital (VOD / streaming) release */
+export const TMDB_DIGITAL_RELEASE = 4;
+
+const day = (v: string | null | undefined): string | null =>
+  typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null;
+
+/** earliest digital release date in any country (YYYY-MM-DD), or null */
+export function digitalReleaseOf(d: DetailsResponse): string | null {
+  const dates = (d.release_dates?.results ?? [])
+    .flatMap((r) => r.release_dates ?? [])
+    .filter((r) => r.type === TMDB_DIGITAL_RELEASE)
+    .map((r) => day(r.release_date))
+    .filter((v): v is string => v !== null)
+    .sort();
+  return dates[0] ?? null;
 }
 
 /** TMDB's Animation genre id (the same for movies and TV). */
@@ -110,7 +135,7 @@ export function createTmdbClient(apiKey: string, opts: { timeoutMs?: number } = 
       const path = req.type === "movie" ? `/movie/${id}` : `/tv/${id}`;
       const d = await get<DetailsResponse>(path, {
         language: "en-US",
-        append_to_response: "alternative_titles,external_ids,translations",
+        append_to_response: `alternative_titles,external_ids,translations${req.type === "movie" ? ",release_dates" : ""}`,
       });
       if (!d) return null;
       return detailsToFragment(req.type, d);
@@ -157,6 +182,17 @@ export function detailsToFragment(type: MediaType, d: DetailsResponse): MetaFrag
   const lang = d.original_language?.trim().toLowerCase();
   if (lang && /^[a-z]{2}$/.test(lang) && lang !== "xx") fragment.originalLanguage = lang;
   if (d.genres?.some((g) => g.id === TMDB_ANIMATION_GENRE)) fragment.animation = true;
+  if (type === "movie") {
+    const released = day(d.release_date);
+    if (released) fragment.releaseDate = released;
+    const digital = digitalReleaseOf(d);
+    if (digital) fragment.digitalReleaseDate = digital;
+  } else {
+    const last = day(d.last_air_date);
+    if (last) fragment.lastAirDate = last;
+    const next = day(d.next_episode_to_air?.air_date);
+    if (next) fragment.nextAirDate = next;
+  }
   if (type === "series" && d.seasons?.length) {
     const counts: Record<number, number> = {};
     for (const s of d.seasons) {
