@@ -6,6 +6,7 @@ import {
   type AddonRecord,
   type TemplateRecord,
 } from "../db/repo.ts";
+import { isRootOwned } from "./root-accounts.ts";
 import { addonUrls } from "./urls.ts";
 
 export function accountDto(
@@ -24,6 +25,7 @@ export function accountDto(
     ownerUserId: a.ownerUserId,
     ...(extra.owner ? { owner: extra.owner } : {}),
     grantedTo: extra.grantedTo ?? [],
+    rootOwned: isRootOwned(a),
   };
 }
 

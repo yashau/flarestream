@@ -1,12 +1,13 @@
 /**
  * Who owns what, read once per admin-API request: owner refs on DTOs, which accounts a user
- * may use (own + granted, same rule as Repo.getUsableAccount), and the per-user scoping of
- * lookups by id (a row the caller may not see is a 404, so ids are not probed).
+ * may use (own + granted, or every account for the root admin: the same rule as
+ * Repo.getUsableAccount), and the per-user scoping of lookups by id (a row the caller may not
+ * see is a 404, so ids are not probed).
  */
 import type { OwnerRef, UsableAccount } from "@shared/api.ts";
 import { canAccess } from "../auth/users.ts";
 import type { AccountRecord, AddonRecord, Repo, TemplateRecord } from "../db/repo.ts";
-import type { UserRecord } from "../db/user-store.ts";
+import { BOOTSTRAP_USER_ID, type UserRecord } from "../db/user-store.ts";
 import type { C } from "./context.ts";
 
 export interface Ownership {
@@ -38,9 +39,11 @@ export function usableAccounts(o: Ownership, userId: string): UsableAccount[] {
   const user = o.users.get(userId);
   if (!user || user.disabled) return [];
   const out: UsableAccount[] = [];
+  // the root admin may use every account, without grants (owner decision)
+  const root = userId === BOOTSTRAP_USER_ID;
   for (const a of o.accounts) {
     const own = a.ownerUserId === userId;
-    if (!own && !(o.grantedTo.get(a.id) ?? []).includes(userId)) continue;
+    if (!own && !root && !(o.grantedTo.get(a.id) ?? []).includes(userId)) continue;
     out.push({
       id: a.id,
       name: a.name,
