@@ -76,6 +76,30 @@ export interface AnimeIdResolver {
   byTvdb(tvdbId: number, opts?: LookupOptions): Promise<AnimeEntry[]>;
 }
 
+/** The resolver plus lookups by MyAnimeList and AniList id (index only, no Kitsu call). */
+export interface AnimeIdIndex extends AnimeIdResolver {
+  /** ids of the entry with this MyAnimeList id (kitsuId null: the index has no Kitsu ids) */
+  byMal(malId: number, opts?: LookupOptions): Promise<AnimeIds | null>;
+  /** ids of the entry with this AniList id (kitsuId null) */
+  byAnilist(anilistId: number, opts?: LookupOptions): Promise<AnimeIds | null>;
+}
+
+/** AnimeIds of a dataset entry found by its MyAnimeList / AniList id. */
+export function idsOfEntry(e: AnimeEntry, known: { malId?: number; anilistId?: number }): AnimeIds {
+  return {
+    kitsuId: null,
+    anidbId: e.anidb,
+    malId: known.malId ?? e.mal[0] ?? null,
+    anilistId: known.anilistId ?? e.anilist[0] ?? null,
+    tvdbId: e.tvdb,
+    tvdbSeason: e.season,
+    episodeOffset: e.offset,
+    imdbId: e.imdb,
+    tmdbMovieId: e.tmdbMovie,
+    tmdbShowId: e.tmdbShow,
+  };
+}
+
 export interface AnimeIdDeps {
   /** where the index and Kitsu answers live (keys get the ANIME_IDS_PREFIX prefix) */
   store?: AnimeIdStore;
@@ -215,7 +239,7 @@ export function parseKitsuMappings(data: unknown): KitsuMapping {
 
 export type BuiltMarker = { at: number };
 
-export function createAnimeIdResolver(deps: AnimeIdDeps = {}): AnimeIdResolver {
+export function createAnimeIdResolver(deps: AnimeIdDeps = {}): AnimeIdIndex {
   const store = deps.store;
   const kv: AnimeIdStore = {
     get: async <T>(key: string) => (store ? store.get<T>(ANIME_IDS_PREFIX + key) : null),
@@ -331,5 +355,13 @@ export function createAnimeIdResolver(deps: AnimeIdDeps = {}): AnimeIdResolver {
       };
     },
     byTvdb: (tvdbId, opts) => lookup(`t${tvdbId}`, opts),
+    async byMal(malId, opts) {
+      const e = (await lookup(`m${malId}`, opts))[0];
+      return e ? idsOfEntry(e, { malId }) : null;
+    },
+    async byAnilist(anilistId, opts) {
+      const e = (await lookup(`l${anilistId}`, opts))[0];
+      return e ? idsOfEntry(e, { anilistId }) : null;
+    },
   };
 }

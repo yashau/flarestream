@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vite-plus/test";
+import { buildVideos, type VideoSource } from "./videos.ts";
+
+const NOW = Date.parse("2026-12-10T12:00:00Z");
+
+const src = (over: Partial<VideoSource>): VideoSource => ({
+  baseId: "kitsu:7",
+  count: 3,
+  kitsu: [],
+  streaming: [],
+  startDate: "2026-10-01",
+  endDate: null,
+  next: null,
+  special: false,
+  absoluteOffset: null,
+  now: NOW,
+  ...over,
+});
+
+describe("anime episode list", () => {
+  it("numbers episodes within the entry with stream ids, Kitsu details first", () => {
+    const v = buildVideos(
+      src({
+        kitsu: [{ number: 2, title: "Two", overview: "o", airdate: "2026-10-09", length: 24 }],
+        streaming: [
+          { title: "Episode 1 - One", thumbnail: "https://t.example/1.jpg" },
+          { title: "Episode 2 - Not this", thumbnail: "https://t.example/2.jpg" },
+        ],
+      }),
+    );
+    expect(v).toEqual([
+      {
+        id: "kitsu:7:1",
+        title: "One",
+        season: 1,
+        episode: 1,
+        released: "2026-10-01T00:00:00.000Z",
+        thumbnail: "https://t.example/1.jpg",
+      },
+      {
+        id: "kitsu:7:2",
+        title: "Two",
+        season: 1,
+        episode: 2,
+        released: "2026-10-09T00:00:00.000Z",
+        overview: "o",
+        thumbnail: "https://t.example/2.jpg",
+        runtime: "24 min",
+      },
+      {
+        id: "kitsu:7:3",
+        title: "Episode 3",
+        season: 1,
+        episode: 3,
+        released: "2026-10-15T00:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("lists the next airing episode as unavailable and never dates aired ones later than now", () => {
+    const v = buildVideos(
+      src({
+        count: 20,
+        next: { episode: 21, airingAt: NOW / 1000 + 3600 },
+        startDate: "2026-09-01",
+      }),
+    );
+    expect(v).toHaveLength(21);
+    expect(v[20]).toMatchObject({ id: "kitsu:7:21", available: false });
+    expect(v.slice(0, 20).every((e) => Date.parse(e.released ?? "") <= NOW)).toBe(true);
+    expect(v[19]).not.toHaveProperty("available");
+  });
+
+  it("puts specials in season 0 and shows absolute numbers of split entries", () => {
+    expect(buildVideos(src({ special: true, count: 1 }))[0]?.season).toBe(0);
+    const abs = buildVideos(src({ absoluteOffset: 24, count: 2, baseId: "mal:9" }));
+    expect(abs.map((e) => [e.id, e.title])).toEqual([
+      ["mal:9:1", "Episode 1 (#25)"],
+      ["mal:9:2", "Episode 2 (#26)"],
+    ]);
+  });
+
+  it("falls back to Kitsu's episode count when the total is unknown", () => {
+    expect(buildVideos(src({ count: 0, kitsu: [{ number: 1 }, { number: 2 }] }))).toHaveLength(2);
+    expect(buildVideos(src({ count: 0 }))).toEqual([]);
+  });
+});

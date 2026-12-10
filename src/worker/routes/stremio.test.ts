@@ -253,6 +253,25 @@ describe("stream route", () => {
     expect(h.integ.search).toHaveBeenCalledTimes(1);
   });
 
+  it("hands mal: and anilist: ids to the anime mapper too", async () => {
+    const h = harness();
+    const addon = await seedAddon(h.repo);
+    const seen: MediaRequest[] = [];
+    h.integ.factories.parseMediaRequest = parseMediaRequest;
+    h.integ.factories.resolveKitsu = async (req) => {
+      seen.push(req);
+      return { ...req, imdbId: "tt0903747", tvdbId: 81189, season: 1, episode: 2 };
+    };
+    await h.call(`/u/${addon.token}/stream/series/mal:1225:2.json`, {}, O);
+    await h.call(`/u/${addon.token}/stream/movie/anilist:199.json`, {}, O);
+    expect(seen.map((r) => [r.rawId, r.kitsuId, r.anime?.malId, r.anime?.anilistId])).toEqual([
+      ["mal:1225:2", null, 1225, null],
+      ["anilist:199", null, null, 199],
+    ]);
+    await h.call(`/u/${addon.token}/stream/series/tt0903747:1:2.json`, {}, O);
+    expect(seen).toHaveLength(2);
+  });
+
   it("accepts tmdb ids and url-encoded colons", async () => {
     const h = harness();
     const addon = await seedAddon(h.repo);

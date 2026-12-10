@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { MediaMeta, MediaRequest } from "../core/types.ts";
-import type { AnimeIdResolver, AnimeIds } from "./ids.ts";
+import { parseMediaRequest } from "../meta/request.ts";
+import type { AnimeIdIndex, AnimeIds } from "./ids.ts";
 import { resolveKitsuRequest } from "./request.ts";
 
 const base: AnimeIds = {
@@ -28,9 +29,14 @@ const kitsuReq = (episode: number | null): MediaRequest => ({
 });
 
 function deps(ids: Partial<AnimeIds> | null, counts?: Record<number, number>) {
-  const resolver: AnimeIdResolver = {
-    byKitsu: vi.fn(async () => (ids ? { ...base, ...ids } : null)),
+  const found = async () => (ids ? { ...base, ...ids, kitsuId: null } : null);
+  const byKitsu = vi.fn(async () => (ids ? { ...base, ...ids } : null));
+  const byMal = vi.fn(found);
+  const resolver: AnimeIdIndex = {
+    byKitsu,
     byTvdb: vi.fn(async () => []),
+    byMal,
+    byAnilist: vi.fn(found),
   };
   const resolve = vi.fn(async (): Promise<MediaMeta> => ({
     type: "series",
@@ -41,7 +47,7 @@ function deps(ids: Partial<AnimeIds> | null, counts?: Record<number, number>) {
     year: 2013,
     seasonEpisodeCounts: counts,
   }));
-  return { ids: resolver, meta: { resolve }, resolve };
+  return { ids: resolver, meta: { resolve }, resolve, byKitsu, byMal };
 }
 
 describe("resolveKitsuRequest", () => {
@@ -94,6 +100,32 @@ describe("resolveKitsuRequest", () => {
         deps({ tvdbId: null, imdbId: null, tmdbShowId: null }),
       ),
     ).toBeNull();
+  });
+
+  it("maps mal: and anilist: requests through the index like kitsu ones", async () => {
+    const d = deps({ tvdbSeason: 3, episodeOffset: 10 }, { 1: 25, 2: 12, 3: 22 });
+    const mal = parseMediaRequest("series", "mal:1225:2") as MediaRequest;
+    expect(await resolveKitsuRequest(mal, d)).toEqual({
+      type: "series",
+      rawId: "mal:1225:2",
+      imdbId: "tt2560140",
+      tmdbId: 1429,
+      tvdbId: 70973,
+      kitsuId: null,
+      season: 3,
+      episode: 12,
+      anime: { anilistId: 1225, malId: 1225, anidbId: 3, absoluteEpisode: 49 },
+    });
+    expect(d.byMal).toHaveBeenCalledWith(1225, expect.anything());
+    expect(d.byKitsu).not.toHaveBeenCalled();
+    const movie = parseMediaRequest("movie", "anilist:99") as MediaRequest;
+    expect(await resolveKitsuRequest(movie, deps({ tmdbMovieId: 5 }))).toMatchObject({
+      type: "movie",
+      imdbId: "tt2560140",
+      tmdbId: 5,
+      kitsuId: null,
+    });
+    expect(await resolveKitsuRequest(movie, deps(null))).toBeNull();
   });
 
   it("leaves other requests alone", async () => {
