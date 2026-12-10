@@ -159,6 +159,28 @@ fieldset {
 }
 
 /*
+ * Scroll gutter: reserve the scrollbar's width on every vertical scroller, so content does not
+ * shift sideways when a scrollbar appears or disappears (a page grows past the viewport, a
+ * dialog's content becomes scrollable, a preview loads). The page scrolls on <html> (the
+ * sidebar inset is not a scroll container). Dialogs that can scroll set `overflow-y-auto` at
+ * their call sites; on the content slots without overflow this is a no-op. `.scroll-gutter` is
+ * for in-page scroll regions. When a dialog opens, Base UI's scroll lock sees the stable gutter
+ * on <html> and only sets `overflow: hidden` (no padding compensation), so nothing doubles up.
+ * Only for fine pointers: touch devices draw overlay scrollbars that take no space anyway.
+ * Not applied to select / dropdown popups: they are sized to their anchor and never change
+ * scrollability while open, so a gutter would only leave an empty strip inside every menu.
+ */
+@media (pointer: fine) {
+  html,
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="sheet-content"],
+  .scroll-gutter {
+    scrollbar-gutter: stable;
+  }
+}
+
+/*
  * Touch screens: every control is at least 44 px tall (and icon buttons 44 px wide), per
  * WCAG 2.5.5. The registry components size for mouse use; this raises them only for coarse
  * pointers, by component slot, without editing them. Unlayered on purpose so it wins over the
