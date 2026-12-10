@@ -21,17 +21,44 @@ import { MemoryRepo } from "../db/memory-repo.ts";
 import type { AccountRecord, AddonRecord } from "../db/repo.ts";
 import type { AppDeps } from "../deps.ts";
 import { bytesToBase64, encryptSecret } from "../lib/crypto.ts";
+import type { EdgeCache } from "../lib/edge-cache.ts";
 import type { AppEnv } from "../lib/env.ts";
 
 export class MemoryKv {
   store = new Map<string, { value: string; ttl: number | undefined }>();
+  puts = 0;
   async get(key: string, type?: "text" | "json"): Promise<unknown> {
     const hit = this.store.get(key);
     if (!hit) return null;
     return type === "json" ? JSON.parse(hit.value) : hit.value;
   }
   async put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void> {
+    this.puts++;
     this.store.set(key, { value, ttl: opts?.expirationTtl });
+  }
+}
+
+/** Cache API stand-in: honours `max-age` against the harness clock. */
+export class MemoryEdgeCache implements EdgeCache {
+  store = new Map<string, { body: string; headers: [string, string][]; expires: number }>();
+  puts = 0;
+  readonly #now: () => number;
+  constructor(now: () => number) {
+    this.#now = now;
+  }
+  async match(request: Request): Promise<Response | undefined> {
+    const hit = this.store.get(request.url);
+    if (!hit || hit.expires <= this.#now()) return undefined;
+    return new Response(hit.body, { headers: hit.headers });
+  }
+  async put(request: Request, response: Response): Promise<void> {
+    this.puts++;
+    const maxAge = /max-age=(\d+)/.exec(response.headers.get("cache-control") ?? "")?.[1];
+    this.store.set(request.url, {
+      body: await response.text(),
+      headers: [...response.headers.entries()],
+      expires: this.#now() + Number(maxAge ?? 0) * 1000,
+    });
   }
 }
 
@@ -66,6 +93,7 @@ export function parseMediaRequest(type: string, rawId: string): MediaRequest | n
     rawId,
     imdbId: m[1]?.startsWith("tt") ? m[1] : null,
     tmdbId: m[2] ? Number(m[2]) : null,
+    tvdbId: m[3] ? Number(m[3]) : null,
     season: m[4] ? Number(m[4]) : null,
     episode: m[5] ? Number(m[5]) : null,
   };
@@ -134,6 +162,8 @@ export interface FakeIntegrations {
   resolve: ReturnType<typeof vi.fn<() => Promise<ResolveResult>>>;
   test: ReturnType<typeof vi.fn<() => Promise<{ ok: boolean; detail: string }>>>;
   debridKeys: string[];
+  /** every config createMetaProvider was called with */
+  metaConfigs: Parameters<IntegrationFactories["createMetaProvider"]>[0][];
 }
 
 export function fakeIntegrations(): FakeIntegrations {
@@ -159,9 +189,13 @@ export function fakeIntegrations(): FakeIntegrations {
   }));
   const test = vi.fn(async () => ({ ok: true, detail: "pro plan" }));
   const debridKeys: string[] = [];
+  const metaConfigs: Parameters<IntegrationFactories["createMetaProvider"]>[0][] = [];
   const factories: IntegrationFactories = {
     parseMediaRequest,
-    createMetaProvider: () => ({ resolve: resolveMeta }),
+    createMetaProvider: (cfg) => {
+      metaConfigs.push(cfg);
+      return { resolve: resolveMeta };
+    },
     createProwlarrSource: () => ({ id: "prowlarr", search }),
     resolveInfoHashes: async (results) =>
       results.map((r) => (r.infoHash ? r : { ...r, infoHash: HASH_B })),
@@ -170,7 +204,7 @@ export function fakeIntegrations(): FakeIntegrations {
       return { id: provider, checkAvailability: availability, resolve, test };
     },
   };
-  return { factories, resolveMeta, search, availability, resolve, test, debridKeys };
+  return { factories, resolveMeta, search, availability, resolve, test, debridKeys, metaConfigs };
 }
 
 export function makeExecCtx() {
@@ -180,10 +214,20 @@ export function makeExecCtx() {
     passThroughOnException: () => {},
     props: {},
   };
-  return { ctx, flush: () => Promise.all(pending) };
+  /** waits for background work, including work scheduled by background work */
+  const flush = async () => {
+    let seen = -1;
+    while (seen !== pending.length) {
+      seen = pending.length;
+      await Promise.all(pending);
+    }
+  };
+  return { ctx, flush };
 }
 
-export function harness(opts: { deps?: Partial<AppDeps>; env?: Partial<AppEnv> } = {}) {
+export function harness(
+  opts: { deps?: Partial<AppDeps>; env?: Partial<AppEnv>; edgeCache?: boolean } = {},
+) {
   const repo = new MemoryRepo();
   const integ = fakeIntegrations();
   const deps: AppDeps = {
@@ -193,7 +237,14 @@ export function harness(opts: { deps?: Partial<AppDeps>; env?: Partial<AppEnv> }
     ...opts.deps,
   };
   let now = T0;
-  const app = createApp(deps, { repo: () => repo, now: () => now });
+  const edge = new MemoryEdgeCache(() => now);
+  const build = () =>
+    createApp(deps, {
+      repo: () => repo,
+      now: () => now,
+      edgeCache: () => (opts.edgeCache === false ? null : edge),
+    });
+  let app = build();
   const env = makeEnv({ ACCESS_TEAM_DOMAIN: "", ...opts.env });
   const exec = makeExecCtx();
   /** requests go to localhost so the dev Access bypass applies to /api/* */
@@ -211,12 +262,17 @@ export function harness(opts: { deps?: Partial<AppDeps>; env?: Partial<AppEnv> }
     app,
     repo,
     env,
+    edge,
     integ,
     deps,
     call,
     json,
     setNow: (ms: number) => {
       now = ms;
+    },
+    /** a fresh app instance (new isolate: empty in-memory state) over the same repo/KV/cache */
+    newIsolate: () => {
+      app = build();
     },
   };
 }

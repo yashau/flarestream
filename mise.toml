@@ -21,5 +21,10 @@ run = "pnpm run check"
 [tasks.build]
 run = "pnpm exec cf build"
 
+[tasks.status-videos]
+description = "Regenerate public/status/*.mp4 (bump the -vN suffix in the script when changing them)"
+tools = { "conda:ffmpeg" = "8.0.1" } # conda-forge build with libx264; installed only for this task
+run = "node scripts/make-status-videos.mjs"
+
 [tasks.deploy]
 run = "pnpm exec cf deploy"

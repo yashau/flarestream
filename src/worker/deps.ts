@@ -7,6 +7,7 @@ import type { EngineApi, IntegrationFactories } from "./core/types.ts";
 import type { Repo } from "./db/repo.ts";
 import type { AppEnv } from "./lib/env.ts";
 import type { FetchLike } from "./auth/access.ts";
+import type { EdgeCache } from "./lib/edge-cache.ts";
 
 export interface AppDeps {
   engine: EngineApi;
@@ -23,4 +24,6 @@ export interface AppOptions {
   jwksFetch?: FetchLike;
   /** clock (ms since epoch); default Date.now */
   now?: () => number;
+  /** Cache API used for short-lived markers; default caches.default */
+  edgeCache?: () => EdgeCache | null;
 }

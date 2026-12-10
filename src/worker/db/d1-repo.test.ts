@@ -5,7 +5,7 @@
  */
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { D1Repo, type SqlDatabase, type SqlStatement } from "./d1-repo.ts";
+import { D1Repo, RETENTION_CHUNK, type SqlDatabase, type SqlStatement } from "./d1-repo.ts";
 import type { AddonRecord } from "./repo.ts";
 
 interface NodeStmt {
@@ -285,5 +285,21 @@ describe("D1Repo account capacity", () => {
     expect((await migrated.getAccount("solo"))?.maxAddons).toBe(1);
     const extra = addon({ id: "d", token: "td", debridAccountId: "shared" });
     expect(await migrated.insertAddon(extra)).toBe(false);
+  });
+});
+
+describe("D1Repo event retention", () => {
+  it("deletes events before the cutoff in chunks and keeps newer ones", async () => {
+    await repo.insertAddon(addon());
+    const old = RETENTION_CHUNK + 2; // forces a second chunk
+    for (let i = 0; i < old; i++) {
+      await repo.insertEvent({ addonId: "ad1", kind: "search", at: "2026-01-01T00:00:00.000Z" });
+    }
+    await repo.insertEvent({ addonId: "ad1", kind: "play", at: "2026-06-01T00:00:00.000Z" });
+    await repo.insertEvent({ addonId: "ad1", kind: "search", at: "2026-12-01T00:00:00.000Z" });
+    expect(await repo.deleteEventsBefore("2026-06-01T00:00:00.000Z")).toBe(old);
+    const left = await repo.summaryStats("2000-01-01T00:00:00.000Z", "ad1");
+    expect(left.get("ad1")).toEqual({ installs: 0, searches: 1, plays: 1, errors: 0 });
+    expect(await repo.deleteEventsBefore("2026-06-01T00:00:00.000Z")).toBe(0);
   });
 });

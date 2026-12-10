@@ -13,7 +13,7 @@ import type {
   SourceProvider,
   SourceResult,
 } from "../core/types.ts";
-import { fetchJson, HttpError } from "../lib/http.ts";
+import { fetchJson, HttpError, MAX_OUTBOUND_CONNECTIONS, settledWithLimit } from "../lib/http.ts";
 import { infoHashFromMagnet, normalizeInfoHash } from "./infohash.ts";
 import { prowlarrBase, prowlarrHeaders, prowlarrSecrets } from "./prowlarr-http.ts";
 
@@ -167,7 +167,9 @@ export function createProwlarrSource(cfg: ProwlarrConfig): SourceProvider {
     id: "prowlarr",
     async search(meta, req, signal) {
       const queries = buildProwlarrQueries(meta, req);
-      const settled = await Promise.allSettled(queries.map((q) => run(q, signal)));
+      const settled = await settledWithLimit(queries, MAX_OUTBOUND_CONNECTIONS, (q) =>
+        run(q, signal),
+      );
       const ok = settled.filter((s) => s.status === "fulfilled");
       if (ok.length === 0) {
         const failed = settled.find((s) => s.status === "rejected");

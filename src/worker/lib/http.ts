@@ -64,6 +64,35 @@ export interface HttpOptions {
   secrets?: string[];
 }
 
+/**
+ * Most fetches one stream request may have in flight. Workers allow 6 simultaneous
+ * connections per invocation (fetch, KV and Cache API calls all count); one is kept free
+ * for the request's own bookkeeping. Every fan-out in the pipeline is capped at this.
+ */
+export const MAX_OUTBOUND_CONNECTIONS = 5;
+
+/** Promise.allSettled over `items` with at most `limit` calls of `fn` running at once. */
+export async function settledWithLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  const out: PromiseSettledResult<R>[] = Array.from({ length: items.length });
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      try {
+        out[i] = { status: "fulfilled", value: await fn(items[i] as T) };
+      } catch (reason) {
+        out[i] = { status: "rejected", reason };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));
+  return out;
+}
+
 const IDEMPOTENT = new Set(["GET", "HEAD", "OPTIONS", "PUT", "DELETE"]);
 const RETRY_STATUS = new Set([429, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
 

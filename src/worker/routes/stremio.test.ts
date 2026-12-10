@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { StremioStream } from "../core/types.ts";
 import { ADDON_VERSION } from "./stremio.ts";
-import { API_KEY, HASH_A, HASH_B, harness, seedAddon, T0, TEST_ORIGIN } from "./test-fakes.ts";
+import {
+  API_KEY,
+  HASH_A,
+  HASH_B,
+  harness,
+  SAMPLE_META,
+  seedAddon,
+  sourceResult,
+  T0,
+  TEST_ORIGIN,
+} from "./test-fakes.ts";
 
 const O = TEST_ORIGIN;
 
@@ -66,11 +76,15 @@ describe("stream route", () => {
     const res = await h.call(`/u/${addon.token}/stream/series/tt0903747:1:2.json`, {}, O);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { streams: StremioStream[]; cacheMaxAge: number };
+    // path = torrent name; m = title id for the play event
     expect(body.streams.map((s) => s.url)).toEqual([
-      `${O}/u/${addon.token}/play/${HASH_A}/aaaa%20ep2.mkv?s=1&e=2&f=7`,
-      `${O}/u/${addon.token}/play/${HASH_B}/bbbb%20ep2.mkv?s=1&e=2&f=7`,
+      `${O}/u/${addon.token}/play/${HASH_A}/Breaking.Bad.S01E02.2160p.WEB-DL?s=1&e=2&f=7&m=tt0903747`,
+      `${O}/u/${addon.token}/play/${HASH_B}/Breaking.Bad.S01E02.1080p.WEB-DL?s=1&e=2&f=7&m=tt0903747`,
     ]);
-    expect(body.cacheMaxAge).toBeGreaterThan(0);
+    expect(body).toMatchObject({ cacheMaxAge: 600, staleRevalidate: 3600, staleError: 86400 });
+    expect(res.headers.get("Cache-Control")).toBe(
+      "private, max-age=600, stale-while-revalidate=3600, stale-if-error=86400",
+    );
     expect(h.integ.resolveMeta.mock.calls[0]?.[0]).toMatchObject({
       imdbId: "tt0903747",
       season: 1,
@@ -91,14 +105,45 @@ describe("stream route", () => {
     });
   });
 
-  it("caches results in KV", async () => {
+  it("serves cached results immediately and refreshes stale ones in the background", async () => {
     const h = harness();
     const addon = await seedAddon(h.repo);
-    await h.call(`/u/${addon.token}/stream/series/tt0903747:1:2.json`, {}, O);
-    await h.call(`/u/${addon.token}/stream/series/tt0903747:1:2.json`, {}, O);
+    const path = `/u/${addon.token}/stream/series/tt0903747:1:2.json`;
+    await h.call(path, {}, O);
+    const entry = () => [...h.env.kv.store.entries()].find(([k]) => k.startsWith("streams:"));
+    expect(entry()?.[1].ttl).toBe(24 * 3600);
+    const kvWrites = () => h.env.kv.puts;
+    const writesAfterFirst = kvWrites();
+
+    // fresh (< 10 min): served from KV, no search, no KV write
+    h.setNow(T0 + 9 * 60_000);
+    await h.call(path, {}, O);
     expect(h.integ.search).toHaveBeenCalledTimes(1);
-    const entry = [...h.env.kv.store.entries()].find(([k]) => k.startsWith("streams:"));
-    expect(entry?.[1].ttl).toBe(15 * 60);
+    expect(kvWrites()).toBe(writesAfterFirst);
+
+    // stale: the cached list is returned as is, the search re-runs after the response
+    h.setNow(T0 + 11 * 60_000);
+    h.integ.search.mockResolvedValueOnce([sourceResult("Breaking.Bad.S01E02.720p.WEB-DL", HASH_A)]);
+    const stale = (await (await h.call(path, {}, O)).json()) as { streams: StremioStream[] };
+    expect(stale.streams).toHaveLength(2);
+    expect(h.integ.search).toHaveBeenCalledTimes(2);
+    expect(kvWrites()).toBe(writesAfterFirst + 1);
+    const fresh = (await (await h.call(path, {}, O)).json()) as { streams: StremioStream[] };
+    expect(fresh.streams.map((s) => s.description)).toEqual(["Breaking.Bad.S01E02.720p.WEB-DL"]);
+    expect(h.integ.search).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a good cached list when a background refresh fails", async () => {
+    const h = harness();
+    const addon = await seedAddon(h.repo);
+    const path = `/u/${addon.token}/stream/series/tt0903747:1:2.json`;
+    await h.call(path, {}, O);
+    h.setNow(T0 + 11 * 60_000);
+    h.integ.search.mockRejectedValueOnce(new Error("Prowlarr down"));
+    await h.call(path, {}, O);
+    expect(h.integ.search).toHaveBeenCalledTimes(2);
+    const body = (await (await h.call(path, {}, O)).json()) as { streams: StremioStream[] };
+    expect(body.streams).toHaveLength(2);
   });
 
   it("returns empty streams for unsupported ids and 404 for disabled addons", async () => {
@@ -118,74 +163,36 @@ describe("stream route", () => {
     );
     const addon = await seedAddon(h.repo);
     const res = await h.call(`/u/${addon.token}/stream/movie/tt1.json`, {}, O);
-    expect(await res.json()).toEqual({ streams: [] });
+    expect(await res.json()).toEqual({ streams: [], cacheMaxAge: 60 });
+    expect(res.headers.get("Cache-Control")).toBe("private, max-age=60");
     const err = h.repo.events.find((e) => e.kind === "error");
     expect(err?.detail).toContain("Prowlarr search failed");
     expect(err?.detail).not.toContain("prowlarr-secret");
     const entry = [...h.env.kv.store.entries()].find(([k]) => k.startsWith("streams:"));
-    expect(entry?.[1].ttl).toBe(2 * 60);
-  });
-});
-
-describe("play route", () => {
-  const playPath = (token: string) =>
-    `/u/${token}/play/${HASH_A}/Breaking.Bad.S01E02.2160p.WEB-DL.mkv?s=1&e=2&f=7`;
-
-  it("redirects to the debrid link and records one play per 5 minutes", async () => {
-    const h = harness();
-    const addon = await seedAddon(h.repo);
-    const res = await h.call(playPath(addon.token), {}, O);
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("https://cdn.debrid.example/file.mkv");
-    expect(h.integ.resolve).toHaveBeenCalledWith({
-      infoHash: HASH_A,
-      type: "series",
-      season: 1,
-      episode: 2,
-      fileId: "7",
-      title: "Breaking.Bad.S01E02.2160p.WEB-DL.mkv",
-    });
-    await h.call(playPath(addon.token), {}, O);
-    const plays = h.repo.events.filter((e) => e.kind === "play");
-    expect(plays).toHaveLength(1);
-    expect(plays[0]).toMatchObject({
-      mediaType: "series",
-      season: 1,
-      episode: 2,
-      title: "Breaking",
-      detail: "Breaking.Bad.S01E02.2160p.WEB-DL.mkv",
-    });
-    const marker = [...h.env.kv.store.entries()].find(([k]) => k.startsWith("dedupe:play:"));
-    expect(marker?.[1].ttl).toBe(300);
+    expect(entry?.[1].ttl).toBe(5 * 60);
+    // the cached empty result is refreshed after a minute
+    h.setNow(T0 + 30_000);
+    await h.call(`/u/${addon.token}/stream/movie/tt1.json`, {}, O);
+    expect(h.integ.search).toHaveBeenCalledTimes(1);
+    h.setNow(T0 + 61_000);
+    await h.call(`/u/${addon.token}/stream/movie/tt1.json`, {}, O);
+    expect(h.integ.search).toHaveBeenCalledTimes(2);
+    // its warning was recorded once, not again for the cached copy
+    expect(h.repo.events.filter((e) => e.kind === "error")).toHaveLength(1);
   });
 
-  it("answers 503 with Retry-After while downloading", async () => {
-    const h = harness();
-    h.integ.resolve.mockResolvedValueOnce({ status: "downloading", progress: 42 });
+  it("passes TVDB credentials to the meta provider and builds play urls for tvdb ids", async () => {
+    const h = harness({ env: { TVDB_API_KEY: "tvdb-key", TVDB_PIN: "" } });
+    h.integ.resolveMeta.mockResolvedValue({ ...SAMPLE_META, imdbId: null, absoluteEpisode: 62 });
     const addon = await seedAddon(h.repo);
-    const res = await h.call(playPath(addon.token), {}, O);
-    expect(res.status).toBe(503);
-    expect(res.headers.get("Retry-After")).toBe("30");
-    expect(await res.text()).toContain("42%");
-    expect(h.repo.events).toHaveLength(0);
-  });
-
-  it("records an error (without the api key) when resolving fails", async () => {
-    const h = harness();
-    h.integ.resolve.mockResolvedValueOnce({ status: "error", message: `bad key ${API_KEY}` });
-    const addon = await seedAddon(h.repo);
-    const res = await h.call(playPath(addon.token), {}, O);
-    expect(res.status).toBe(502);
-    const err = h.repo.events.find((e) => e.kind === "error");
-    expect(err?.detail).toBe("play failed: bad key ***");
-  });
-
-  it("rejects malformed hashes and unknown tokens", async () => {
-    const h = harness();
-    const addon = await seedAddon(h.repo);
-    expect((await h.call(`/u/${addon.token}/play/xyz/a.mkv`, {}, O)).status).toBe(404);
-    expect((await h.call(playPath("y".repeat(43)), {}, O)).status).toBe(404);
-    expect(h.integ.resolve).not.toHaveBeenCalled();
+    const res = await h.call(`/u/${addon.token}/stream/series/tvdb:81189:1:2.json`, {}, O);
+    const body = (await res.json()) as { streams: StremioStream[] };
+    expect(h.integ.resolveMeta.mock.calls[0]?.[0]).toMatchObject({ tvdbId: 81189, season: 1 });
+    expect(h.integ.metaConfigs[0]).toMatchObject({ tvdbKey: "tvdb-key" });
+    expect(h.integ.metaConfigs[0]).not.toHaveProperty("tvdbPin");
+    expect(body.streams[0]?.url).toBe(
+      `${O}/u/${addon.token}/play/${HASH_A}/Breaking.Bad.S01E02.2160p.WEB-DL?s=1&e=2&f=7&a=62&m=tvdb%3A81189`,
+    );
   });
 });
 

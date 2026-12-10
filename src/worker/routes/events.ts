@@ -2,7 +2,8 @@
  * Usage tracking for the public addon routes (all writes happen in waitUntil).
  */
 import type { AddonRecord, EventInput, Repo } from "../db/repo.ts";
-import { defer, isoNow, type C, type ServerCtx } from "./context.ts";
+import { edgeJson } from "../lib/edge-cache.ts";
+import { defer, isoNow, originOf, type C, type ServerCtx } from "./context.ts";
 
 /** repeated plays of the same addon + hash within this window count once */
 export const PLAY_DEDUPE_S = 5 * 60;
@@ -19,8 +20,9 @@ export function recordEvent(c: C, sc: ServerCtx, repo: Repo, addon: AddonRecord,
 }
 
 /**
- * Record unless an event with the same dedupe key was recorded within `windowS` (KV marker).
- * KV is eventually consistent, so this is best-effort, which is fine for stats.
+ * Record unless an event with the same dedupe key was recorded within `windowS`.
+ * The marker lives in the Cache API (per datacenter, visible immediately, no KV write
+ * quota); it is best-effort, which is fine for stats.
  */
 export function recordEventOnce(
   c: C,
@@ -32,10 +34,10 @@ export function recordEventOnce(
   windowS: number,
 ) {
   const at = isoNow(sc);
-  const key = `dedupe:${dedupeKey}`;
+  const markers = edgeJson(sc.edgeCache(), originOf(c), "dedupe");
   defer(c, async () => {
-    if ((await c.env.CACHE.get(key)) !== null) return;
-    await c.env.CACHE.put(key, "1", { expirationTtl: Math.max(60, windowS) });
+    if ((await markers.get(dedupeKey)) !== null) return;
+    await markers.put(dedupeKey, 1, windowS);
     await repo.insertEvent({ ...ev, addonId: addon.id, at });
   });
 }

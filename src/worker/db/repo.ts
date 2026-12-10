@@ -108,6 +108,8 @@ export interface Repo {
   dailyStats(addonId: string, since: string): Promise<DailyStat[]>;
   recentPlays(addonId: string, limit: number): Promise<PlayEvent[]>;
   recentErrors(addonId: string, limit: number): Promise<{ at: string; detail: string }[]>;
+  /** retention: deletes events with `at` before `before`; returns how many were deleted */
+  deleteEventsBefore(before: string): Promise<number>;
 }
 
 export const EMPTY_SUMMARY: AddonSummaryStats = { installs: 0, searches: 0, plays: 0, errors: 0 };

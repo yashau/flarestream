@@ -425,4 +425,22 @@ export class D1Repo implements Repo {
       .all<{ at: string; detail: string | null }>();
     return results.map((r) => ({ at: r.at, detail: r.detail ?? "" }));
   }
+
+  async deleteEventsBefore(before: string) {
+    // bounded chunks (events_at index) so one run never holds a long write transaction
+    let total = 0;
+    for (let i = 0; i < RETENTION_MAX_CHUNKS; i++) {
+      const res = await this.#db
+        .prepare("DELETE FROM events WHERE id IN (SELECT id FROM events WHERE at < ?1 LIMIT ?2)")
+        .bind(before, RETENTION_CHUNK)
+        .run();
+      total += res.meta.changes;
+      if (res.meta.changes < RETENTION_CHUNK) break;
+    }
+    return total;
+  }
 }
+
+/** rows deleted per retention statement, and the most statements per run (next run continues) */
+export const RETENTION_CHUNK = 5_000;
+const RETENTION_MAX_CHUNKS = 40;

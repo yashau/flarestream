@@ -6,6 +6,7 @@ import type { InstanceInfo, IntegrationStatus } from "@shared/api.ts";
 import type { MediaMeta, MediaRequest } from "../core/types.ts";
 import {
   errorMessage,
+  metaConfig,
   prowlarrConfig,
   redact,
   tmdbKey,
@@ -26,6 +27,16 @@ const PROBE_REQ: MediaRequest = {
   tmdbId: 278,
   season: null,
   episode: null,
+};
+/** Breaking Bad S01E01 by TheTVDB id */
+export const TVDB_PROBE_REQ: MediaRequest = {
+  type: "series",
+  rawId: "tvdb:81189:1:1",
+  imdbId: null,
+  tmdbId: null,
+  tvdbId: 81189,
+  season: 1,
+  episode: 1,
 };
 const PROBE_META: MediaMeta = {
   type: "movie",
@@ -86,10 +97,23 @@ export function instanceRoutes(sc: ServerCtx) {
       if (!meta) throw new Error("no metadata returned for a well-known title");
       return `resolved "${meta.title}"`;
     };
-    const [tmdb, imdb, prowlarr] = await Promise.all([
+    const [tmdb, imdb, tvdb, prowlarr] = await Promise.all([
       probe(env, info.integrations.tmdb, () => resolveWith(tmdbKey(env) ?? "")),
       // keyless path: no TMDB key, so the provider must fall back to IMDb/Cinemeta
       probe(env, info.integrations.imdb, async () => `${IMDB_DETAIL}: ${await resolveWith("")}`),
+      // TVDB only: a tvdb: id with no TMDB key can only be resolved through TheTVDB
+      probe(env, info.integrations.tvdb, async () => {
+        const { tvdbKey: key, tvdbPin: pin } = metaConfig(env);
+        const meta = await integrations
+          .createMetaProvider({
+            tmdbKey: "",
+            ...(key ? { tvdbKey: key } : {}),
+            ...(pin ? { tvdbPin: pin } : {}),
+          })
+          .resolve(TVDB_PROBE_REQ);
+        if (!meta) throw new Error("no metadata returned for a well-known series");
+        return `resolved "${meta.title}"`;
+      }),
       probe(env, info.integrations.prowlarr, async (signal) => {
         const cfg = prowlarrConfig(env);
         if (!cfg) throw new Error("not configured");
@@ -99,10 +123,6 @@ export function instanceRoutes(sc: ServerCtx) {
         return `${results.length} results for "${PROBE_META.title}"`;
       }),
     ]);
-    // TODO(lead): probe TVDB once createMetaProvider accepts tvdbKey/tvdbPin.
-    const tvdb = info.integrations.tvdb.configured
-      ? { ...info.integrations.tvdb, detail: "configured (probe not available yet)" }
-      : info.integrations.tvdb;
     const res: InstanceInfo = { ...info, integrations: { tmdb, imdb, tvdb, prowlarr } };
     return c.json(res);
   });

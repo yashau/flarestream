@@ -60,13 +60,22 @@ export function tvdbPin(env: AppEnv): string | undefined {
   return nonEmpty(env.TVDB_PIN);
 }
 
-/**
- * Meta provider config from the instance secrets.
- * TODO(lead): when IntegrationFactories.createMetaProvider gains `tvdbKey`/`tvdbPin`, pass
- * `tvdbKey: tvdbKey(env), tvdbPin: tvdbPin(env)` here (only place that builds the config).
- */
-export function metaConfig(env: AppEnv): { tmdbKey: string; cache: KVNamespace } {
-  return { tmdbKey: tmdbKey(env) ?? "", cache: env.CACHE };
+export interface MetaConfig {
+  tmdbKey: string;
+  /** undefined when the secret is unset or empty */
+  tvdbKey?: string;
+  tvdbPin?: string;
+  cache: KVNamespace;
+}
+
+/** Meta provider config from the instance secrets (the only place that builds it). */
+export function metaConfig(env: AppEnv): MetaConfig {
+  const cfg: MetaConfig = { tmdbKey: tmdbKey(env) ?? "", cache: env.CACHE };
+  const key = tvdbKey(env);
+  const pin = tvdbPin(env);
+  if (key) cfg.tvdbKey = key;
+  if (key && pin) cfg.tvdbPin = pin;
+  return cfg;
 }
 const SECRET_NAMES = [
   "ACCESS_AUD",

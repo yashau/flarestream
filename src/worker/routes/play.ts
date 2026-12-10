@@ -1,0 +1,200 @@
+/**
+ * GET /u/:token/play/:hash/:name — resolve a stream to a debrid link on click.
+ *
+ * - Always answers 307 (method-preserving, never cached): to the debrid link, or to one
+ *   of our short status videos (public/status/) so the player shows a readable message
+ *   instead of a generic error.
+ * - Players hit this URL several times per click (HEAD, range probes, retries). Requests
+ *   for the same addon + hash + file + episode + client IP within PLAY_COALESCE_S share
+ *   one resolve and record one play event:
+ *     1. a per-isolate map holds the in-flight / recent result (covers concurrent requests
+ *        on one isolate, and works where the Cache API is a no-op, e.g. workers.dev);
+ *     2. the Cache API holds the result for the datacenter (covers other isolates).
+ *   KV is not used: it is eventually consistent (a marker written now may be invisible
+ *   for up to a minute), its minimum TTL is 60 s, and every write spends the daily quota.
+ */
+import type { PlayTarget, ResolveErrorCode, ResolveResult } from "../core/types.ts";
+import type { AddonRecord, Repo } from "../db/repo.ts";
+import { edgeJson } from "../lib/edge-cache.ts";
+import { errorMessage, redact } from "../lib/env.ts";
+import { defer, originOf, type C, type ServerCtx } from "./context.ts";
+import { openAccount } from "./debrid-account.ts";
+import { PLAY_DEDUPE_S, recordEvent, recordEventOnce } from "./events.ts";
+
+/** repeated requests for the same play target within this window share one resolve */
+export const PLAY_COALESCE_S = 45;
+/**
+ * Whether a click may start a real (uncached) download on the debrid service. The owner has
+ * not decided this yet; until then playback is cached-only.
+ */
+export const ALLOW_UNCACHED_PLAYBACK: boolean = false;
+
+/** Static status videos (scripts/make-status-videos.mjs). Bump the -vN suffix when changed. */
+export const STATUS_VIDEOS = {
+  downloading: "/status/downloading-v1.mp4",
+  unavailable: "/status/unavailable-v1.mp4",
+  busy: "/status/busy-v1.mp4",
+  error: "/status/error-v1.mp4",
+} as const;
+export type StatusVideo = keyof typeof STATUS_VIDEOS;
+
+const HASH_RE = /^[0-9a-fA-F]{40}$/;
+const TITLE_ID_RE = /^(tt\d{1,10}|tmdb:\d{1,10}|tvdb:\d{1,10})$/;
+const AIR_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MEMO_MAX = 500;
+
+/** Which status video explains a non-ok result. */
+export function statusVideoFor(result: Exclude<ResolveResult, { status: "ok" }>): StatusVideo {
+  if (result.status === "downloading") return "downloading";
+  const byCode: Partial<Record<ResolveErrorCode, StatusVideo>> = {
+    not_cached: "unavailable",
+    no_file: "unavailable",
+    blocked: "unavailable",
+    uncached_limit: "busy",
+    account_limit: "busy",
+    rate_limited: "busy",
+  };
+  return (result.code && byCode[result.code]) || "error";
+}
+
+function intParam(v: string | undefined): number | null {
+  if (v === undefined || !/^\d{1,5}$/.test(v)) return null;
+  return Number(v);
+}
+
+interface Memo {
+  expires: number;
+  result: Promise<ResolveResult>;
+}
+
+export type LoadAddon = (c: C) => Promise<{ addon: AddonRecord; repo: Repo } | null>;
+
+export function playHandler(sc: ServerCtx, load: LoadAddon) {
+  /** per-isolate: one app instance per isolate */
+  const memo = new Map<string, Memo>();
+
+  function remember(key: string, result: Promise<ResolveResult>) {
+    const now = sc.now();
+    if (memo.size >= MEMO_MAX) {
+      for (const [k, m] of memo) if (m.expires <= now) memo.delete(k);
+      if (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value ?? "");
+    }
+    memo.set(key, { expires: now + PLAY_COALESCE_S * 1000, result });
+  }
+
+  return async (c: C) => {
+    const found = await load(c);
+    if (!found) return null;
+    const { addon, repo } = found;
+    const hash = c.req.param("hash") ?? "";
+    if (!HASH_RE.test(hash)) return null;
+    const name = c.req.param("name") ?? null;
+    const season = intParam(c.req.query("s"));
+    const episode = intParam(c.req.query("e"));
+    const titleId = c.req.query("m");
+    const airDate = c.req.query("d");
+    const clientIp = c.req.header("CF-Connecting-IP")?.trim() || null;
+    const target: PlayTarget = {
+      infoHash: hash.toLowerCase(),
+      type: season !== null && episode !== null ? "series" : "movie",
+      season,
+      episode,
+      fileId: c.req.query("f") || null,
+      title: name,
+      absoluteEpisode: intParam(c.req.query("a")),
+      airDate: airDate && AIR_DATE_RE.test(airDate) ? airDate : null,
+      clientIp,
+      ...(ALLOW_UNCACHED_PLAYBACK ? { allowUncached: true } : {}),
+    };
+    const fields = {
+      mediaType: target.type,
+      season,
+      episode,
+      imdbId: titleId && TITLE_ID_RE.test(titleId) ? titleId : null,
+    };
+    const origin = originOf(c);
+    const key = [addon.id, target.infoHash, target.fileId ?? "", season, episode, clientIp].join(
+      "|",
+    );
+    const shared = edgeJson(sc.edgeCache(), origin, "play");
+
+    const recordOutcome = (result: ResolveResult) => {
+      defer(c, () => shared.put(key, result, PLAY_COALESCE_S));
+      if (result.status === "ok") {
+        const release = result.filename ?? name;
+        recordEventOnce(
+          c,
+          sc,
+          repo,
+          addon,
+          {
+            ...fields,
+            kind: "play",
+            title: release ? sc.deps.engine.parseRelease(release).title || null : null,
+            detail: release,
+          },
+          // episode included so distinct episodes of one season pack count separately
+          `play:${addon.id}:${target.infoHash}:${season ?? ""}:${episode ?? ""}`,
+          PLAY_DEDUPE_S,
+        );
+      } else if (result.status === "error") {
+        recordEvent(c, sc, repo, addon, { ...fields, kind: "error", detail: result.message });
+      }
+    };
+
+    let result: ResolveResult;
+    const recent = memo.get(key);
+    if (recent && recent.expires > sc.now()) {
+      result = await recent.result;
+    } else {
+      // registered before any await, so concurrent requests on this isolate join this one
+      const lead = (async () => {
+        const known = await shared.get<ResolveResult>(key);
+        if (known) return { result: known, fresh: false };
+        return { result: await resolveTarget(c, sc, repo, addon, target), fresh: true };
+      })();
+      remember(
+        key,
+        lead.then((l) => l.result),
+      );
+      const { result: outcome, fresh } = await lead;
+      result = outcome;
+      // only the request that actually resolved shares the outcome and records the event
+      if (fresh) recordOutcome(outcome);
+    }
+
+    c.header("Cache-Control", "no-store");
+    if (result.status === "ok") return c.redirect(result.url, 307);
+    return c.redirect(`${origin}${STATUS_VIDEOS[statusVideoFor(result)]}`, 307);
+  };
+}
+
+/** Never throws; error messages are redacted. */
+async function resolveTarget(
+  c: C,
+  sc: ServerCtx,
+  repo: Repo,
+  addon: AddonRecord,
+  target: PlayTarget,
+): Promise<ResolveResult> {
+  const opened = await openAccount(c.env, repo, addon.debridAccountId);
+  if (!opened.ok) return { status: "error", message: opened.message };
+  const { account } = opened;
+  try {
+    const debrid = sc.deps.integrations.createDebridProvider(account.provider, account.apiKey, {
+      selectFile: (files, t) => sc.deps.engine.selectFile(files, t),
+      cache: c.env.CACHE,
+    });
+    const result = await debrid.resolve(target);
+    if (result.status !== "error") return result;
+    return {
+      ...result,
+      message: redact(`play failed: ${result.message}`, c.env, [account.apiKey]),
+    };
+  } catch (err) {
+    return {
+      status: "error",
+      message: redact(`play failed: ${errorMessage(err)}`, c.env, [account.apiKey]),
+    };
+  }
+}

@@ -2,6 +2,18 @@
  * Stream search pipeline for one addon + request:
  *   meta -> Prowlarr -> parse/match -> pre-filter -> resolve hashes -> debrid availability
  *   -> pick file -> final filter/rank -> format, cached in KV.
+ *
+ * Outbound connections: a Worker invocation may hold 6 connections at once (fetch, KV and
+ * Cache API calls all count). The stages run strictly one after another, and each stage
+ * caps its own fan-out at MAX_OUTBOUND_CONNECTIONS (5, lib/http.ts): meta lookups are
+ * sequential, Prowlarr runs at most 5 queries at once, hash resolution 5 workers, TorBox
+ * availability 3 batches. So one search never has more than 5 fetches in flight, which
+ * leaves a connection free for the request's own KV/Cache API bookkeeping.
+ * (pipeline-concurrency.test.ts checks this against the real integrations.)
+ *
+ * Caching: results are kept in KV for up to STREAM_KV_TTL_S and served immediately; when
+ * an entry is older than its refresh threshold the search re-runs in the background
+ * (waitUntil), so clients with short timeouts (Nuvio auto-play) always get a fast answer.
  */
 import type { DebridProviderId, PreviewStream } from "@shared/api.ts";
 import type { FilterProfile } from "@shared/filters.ts";
@@ -26,10 +38,15 @@ export const HASH_BUDGET_MS = 5_000;
 export const HASH_RESOLVE_LIMIT = 40;
 /** generous cap for the first (cheap) filter pass */
 export const PREFILTER_MAX_RESULTS = 100;
-export const CACHE_TTL_S = 15 * 60;
-/** empty or partially failed results are cached briefly (KV minimum TTL is 60 s) */
-export const EMPTY_CACHE_TTL_S = 2 * 60;
-const CACHE_VERSION = 1;
+/** a complete, non-empty cached result is refreshed in the background after this age */
+export const STREAM_REFRESH_AFTER_S = 10 * 60;
+/** empty or partially failed results are refreshed sooner */
+export const EMPTY_REFRESH_AFTER_S = 60;
+/** how long a complete result may be served (stale) from KV */
+export const STREAM_KV_TTL_S = 24 * 3600;
+/** how long an empty / partial result may be served from KV (KV minimum TTL is 60 s) */
+export const EMPTY_KV_TTL_S = 5 * 60;
+const CACHE_VERSION = 2;
 
 export interface SearchInput {
   addon: AddonRecord;
@@ -42,6 +59,10 @@ export interface SearchInput {
   signal?: AbortSignal;
   /** read/write the KV cache (default true; the admin preview bypasses it) */
   useCache?: boolean;
+  /** clock, ms (default Date.now) */
+  now?: () => number;
+  /** schedules work after the response (waitUntil); without it stale entries are not refreshed */
+  background?: (work: () => Promise<unknown>) => void;
 }
 
 export interface SearchOutput {
@@ -53,6 +74,8 @@ export interface SearchOutput {
   /** non-fatal problems, already redacted (recorded as error events by the routes) */
   warnings: string[];
   fromCache: boolean;
+  /** true when a cached result was served and a background refresh was scheduled */
+  refreshing: boolean;
 }
 
 function withBudget(signal: AbortSignal | undefined, ms: number): AbortSignal {
@@ -60,19 +83,46 @@ function withBudget(signal: AbortSignal | undefined, ms: number): AbortSignal {
   return signal ? AbortSignal.any([signal, t]) : t;
 }
 
+/** Query parameters of a play URL (short names keep the URLs short). */
+export interface PlayParams {
+  /** season / episode of the request */
+  s: number | null;
+  e: number | null;
+  /** debrid file id hint */
+  f?: string | null;
+  /** absolute episode number (anime) */
+  a?: number | null;
+  /** air date YYYY-MM-DD (daily shows) */
+  d?: string | null;
+  /** title id recorded with the play event: IMDb id, else the request's base id (tmdb:/tvdb:) */
+  m?: string | null;
+}
+
+/** /u/<token>/play/<hash>/<torrent name>?s=&e=&f=&a=&d=&m= */
 export function playUrl(
   origin: string,
   token: string,
   infoHash: string,
-  filename: string,
-  q: { s: number | null; e: number | null; f: string | null | undefined },
+  torrentName: string,
+  q: PlayParams,
 ): string {
   const params = new URLSearchParams();
   if (q.s !== null) params.set("s", String(q.s));
   if (q.e !== null) params.set("e", String(q.e));
   if (q.f) params.set("f", q.f);
+  if (q.a != null) params.set("a", String(q.a));
+  if (q.d) params.set("d", q.d);
+  if (q.m) params.set("m", q.m);
   const qs = params.toString();
-  return `${origin}/u/${token}/play/${infoHash}/${encodeURIComponent(filename)}${qs ? `?${qs}` : ""}`;
+  return `${origin}/u/${token}/play/${infoHash}/${encodeURIComponent(torrentName)}${qs ? `?${qs}` : ""}`;
+}
+
+/** "tt123", else "tmdb:5" / "tvdb:7" without the season/episode suffix */
+export function titleId(req: MediaRequest, meta: MediaMeta | null): string | null {
+  if (req.imdbId ?? meta?.imdbId) return req.imdbId ?? meta?.imdbId ?? null;
+  if (req.tmdbId) return `tmdb:${req.tmdbId}`;
+  if (req.tvdbId) return `tvdb:${req.tvdbId}`;
+  return null;
 }
 
 export async function cacheKey(input: SearchInput): Promise<string> {
@@ -83,30 +133,65 @@ export async function cacheKey(input: SearchInput): Promise<string> {
   return `streams:${addon.id}:${fingerprint.slice(0, 16)}:${req.type}:${req.rawId}`;
 }
 
-type CachedOutput = Omit<SearchOutput, "fromCache">;
+type CachedOutput = Omit<SearchOutput, "fromCache" | "refreshing">;
+interface CacheEntry {
+  /** when the result was computed, ms */
+  at: number;
+  out: CachedOutput;
+}
+
+const degraded = (out: CachedOutput) => out.streams.length === 0 || out.warnings.length > 0;
+
+/** keys being refreshed in this isolate (one background refresh per key at a time) */
+const refreshing = new Set<string>();
 
 export async function searchStreams(input: SearchInput): Promise<SearchOutput> {
-  const { env, useCache = true } = input;
+  const { env, useCache = true, background } = input;
+  const now = input.now ?? Date.now;
   const key = useCache ? await cacheKey(input) : null;
-  if (key) {
-    try {
-      const hit = await env.CACHE.get<CachedOutput>(key, "json");
-      if (hit) return { ...hit, fromCache: true };
-    } catch {
-      // cache read failures are not fatal
-    }
+  if (!key) return { ...(await runPipeline(input)), fromCache: false, refreshing: false };
+
+  let hit: CacheEntry | null = null;
+  try {
+    hit = await env.CACHE.get<CacheEntry>(key, "json");
+  } catch {
+    // cache read failures are not fatal
   }
-  const out = await runPipeline(input);
-  if (key) {
-    const ttl =
-      out.streams.length === 0 || out.warnings.length > 0 ? EMPTY_CACHE_TTL_S : CACHE_TTL_S;
+  const store = async (out: CachedOutput, previous: CacheEntry | null) => {
+    // a degraded refresh never replaces a good result (stale-if-error)
+    if (previous && degraded(out) && !degraded(previous.out)) return;
+    const entry: CacheEntry = { at: now(), out };
     try {
-      await env.CACHE.put(key, JSON.stringify(out), { expirationTtl: ttl });
+      await env.CACHE.put(key, JSON.stringify(entry), {
+        expirationTtl: degraded(out) ? EMPTY_KV_TTL_S : STREAM_KV_TTL_S,
+      });
     } catch {
       // ignore: caching is an optimisation
     }
+  };
+
+  if (hit?.out) {
+    const entry = hit;
+    const ageS = (now() - entry.at) / 1000;
+    const limit = degraded(entry.out) ? EMPTY_REFRESH_AFTER_S : STREAM_REFRESH_AFTER_S;
+    const stale = !(ageS < limit);
+    if (stale && background && !refreshing.has(key)) {
+      refreshing.add(key);
+      background(async () => {
+        try {
+          // the client request is over: no caller signal for the refresh
+          await store(await runPipeline({ ...input, signal: undefined }), entry);
+        } finally {
+          refreshing.delete(key);
+        }
+      });
+      return { ...entry.out, fromCache: true, refreshing: true };
+    }
+    return { ...entry.out, fromCache: true, refreshing: false };
   }
-  return { ...out, fromCache: false };
+  const out = await runPipeline(input);
+  await store(out, null);
+  return { ...out, fromCache: false, refreshing: false };
 }
 
 async function runPipeline(input: SearchInput): Promise<CachedOutput> {
@@ -214,6 +299,8 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
           season: req.season,
           episode: req.episode,
           title: c.result.title,
+          absoluteEpisode: meta.absoluteEpisode ?? null,
+          airDate: meta.airDate ?? null,
         });
         if (file) c.file = file;
       }
@@ -226,12 +313,15 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   const final = engine.applyFilters(candidates, addon.filters, req, meta);
   const streams: StremioStream[] = [];
   const previewRows: PreviewStream[] = [];
+  const m = titleId(req, meta);
   for (const c of final) {
-    const filename = c.file?.name ?? c.result.title;
-    const url = playUrl(origin, addon.token, c.infoHash, filename, {
+    const url = playUrl(origin, addon.token, c.infoHash, c.result.title, {
       s: req.season,
       e: req.episode,
       f: c.file?.id,
+      a: meta.absoluteEpisode ?? null,
+      d: meta.airDate ?? null,
+      m,
     });
     const stream = engine.formatStream(c, { addonName: addon.name, playUrl: url, meta, req });
     streams.push(stream);

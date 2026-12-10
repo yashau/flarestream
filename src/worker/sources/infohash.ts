@@ -3,12 +3,12 @@
  *   magnet (xt=urn:btih: hex or base32) → downloadUrl (magnet redirect or .torrent body).
  */
 import type { ProwlarrConfig, SourceResult } from "../core/types.ts";
-import { fetchWithRetry } from "../lib/http.ts";
+import { fetchWithRetry, MAX_OUTBOUND_CONNECTIONS } from "../lib/http.ts";
 import { torrentInfoHash } from "./bencode.ts";
 import { prowlarrHeaders } from "./prowlarr-http.ts";
 
 /** Workers allow 6 simultaneous outbound connections per request: keep one free. */
-export const RESOLVE_CONCURRENCY = 5;
+export const RESOLVE_CONCURRENCY = MAX_OUTBOUND_CONNECTIONS;
 export const RESOLVE_ITEM_TIMEOUT_MS = 8000;
 /** .torrent files above this are refused (metadata for huge packs is still far below) */
 export const MAX_TORRENT_BYTES = 8 * 1024 * 1024;
