@@ -20,3 +20,9 @@ export function fillDailySeries(daily: DailyStat[], days: number, end: Date): Da
   }
   return series;
 }
+
+/** Which of `days` equal-width columns is under `x` px of a `width` px chart (clamped). */
+export function dayAt(x: number, width: number, days: number): number {
+  const i = Math.floor((x / width) * days);
+  return Math.min(days - 1, Math.max(0, i));
+}

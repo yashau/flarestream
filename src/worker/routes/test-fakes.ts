@@ -18,6 +18,7 @@ import type {
   SourceResult,
 } from "../core/types.ts";
 import { MemoryRepo } from "../db/memory-repo.ts";
+import { createSource } from "../sources/registry.ts";
 import type { AccountRecord, AddonRecord } from "../db/repo.ts";
 import type { AppDeps } from "../deps.ts";
 import { bytesToBase64, encryptSecret } from "../lib/crypto.ts";
@@ -197,7 +198,9 @@ export function fakeIntegrations(): FakeIntegrations {
       return { resolve: resolveMeta };
     },
     createProwlarrSource: () => ({ id: "prowlarr", search }),
-    createSource: (spec) => ({ id: spec.id, search }),
+    // the learned source runs for real (over the memory repo); every other source is `search`
+    createSource: (spec, ctx) =>
+      spec.kind === "learned" ? createSource(spec, ctx) : { id: spec.id, search },
     resolveInfoHashes: async (results) =>
       results.map((r) => (r.infoHash ? r : { ...r, infoHash: HASH_B })),
     createDebridProvider: (provider, apiKey): DebridProvider => {

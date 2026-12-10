@@ -7,5 +7,8 @@
     "jsx": "react-jsx",
     "types": ["vite/client"]
   },
-  "include": ["src/web", "src/shared"]
+  // The filter editor's live preview runs the Worker's pure engine (parser, rules, formatter)
+  // in the browser; it has no I/O and only Web APIs.
+  "include": ["src/web", "src/shared", "src/worker/engine", "src/worker/core/types.ts"],
+  "exclude": ["src/worker/**/*.test.ts", "src/worker/engine/testing.ts"]
 }

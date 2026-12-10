@@ -31,17 +31,21 @@ export function AddonDetailHeader({ addon }: { addon: Addon }) {
       </Breadcrumb>
       <PageHeader
         title={
-          <span className="flex items-center gap-2">
-            {addon.recipient}
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0 break-words">{addon.recipient}</span>
             <AddonStatusBadge enabled={addon.enabled} />
           </span>
         }
         description={
           <>
-            {addon.name} · last seen{" "}
-            <span title={addon.lastSeenAt ? formatDateTime(addon.lastSeenAt) : undefined}>
-              {formatRelativeTime(addon.lastSeenAt)}
-            </span>
+            {addon.name} ·{" "}
+            {addon.lastSeenAt ? (
+              <span title={formatDateTime(addon.lastSeenAt)}>
+                last seen {formatRelativeTime(addon.lastSeenAt)}
+              </span>
+            ) : (
+              "not used yet"
+            )}
           </>
         }
         actions={

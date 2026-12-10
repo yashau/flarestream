@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
+import type { FilterProfile } from "@shared/filters.ts";
 import type { MediaMeta } from "../core/types.ts";
-import { applyFilters } from "./filter.ts";
+import { applyFilters, ruleDropReason } from "./filter.ts";
 import {
   candidate,
   episodeReq,
@@ -374,5 +375,36 @@ describe("applyFilters: limits", () => {
       `${M}.2160p.WEB-B`,
       `${M}.1080p.WEB-D`,
     ]);
+  });
+});
+
+describe("ruleDropReason", () => {
+  const reason = (
+    title: string,
+    over: Partial<FilterProfile> = {},
+    opts: Parameters<typeof candidate>[1] = {},
+  ) => ruleDropReason(candidate(title, opts), profile(over), movieReq, movieMeta);
+
+  it("names the first rule that drops a release", () => {
+    expect(reason(`${M}.1080p.BluRay.x264`)).toBeNull();
+    expect(reason(`${M}.Trailer.1080p.WEB-DL`)).toBe("extra");
+    expect(reason(`${M}.480p.WEB-DL.x264`, { resolutions: ["1080p"] })).toBe("resolution");
+    expect(reason(`${M}.1080p.CAM.x264`, { excludeSources: ["cam"] })).toBe("source");
+    expect(reason(`${M}.2160p.WEB-DL.DV.x265`, { hdrMode: "no-dv" })).toBe("hdr");
+    expect(reason(`${M}.1080p.WEB-DL.x264`, { cachedOnly: true }, { cached: false })).toBe(
+      "uncached",
+    );
+    expect(
+      reason(`${M}.1080p.WEB-DL.x264`, { movieSizeGb: { min: null, max: 1 } }, { sizeGb: 5 }),
+    ).toBe("size");
+    expect(reason(`${M}.1080p.WEB-DL.x264`, { minSeeders: 5 }, { cached: null, seeders: 1 })).toBe(
+      "seeders",
+    );
+    expect(reason(`${M}.1080p.WEB-DL.x264`, { excludeKeywords: ["web-dl"] })).toBe(
+      "excluded-keyword",
+    );
+    expect(reason(`${M}.1080p.WEB-DL.x264`, { requireKeywords: ["remux"] })).toBe(
+      "missing-keyword",
+    );
   });
 });

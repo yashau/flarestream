@@ -193,3 +193,16 @@ export async function runDmmImport(opts: DmmImportOptions): Promise<DmmImportSta
   stats.remaining = await store.countPending();
   return stats;
 }
+
+/**
+ * The scheduled importer: one bounded run, summarised in the log. A run that could not even
+ * learn the repo's head commit throws, so the import cron reports it as failed.
+ */
+export async function importDmm(opts: DmmImportOptions): Promise<void> {
+  const s = await runDmmImport(opts);
+  if (!s.commit) throw new Error(s.stopped ?? "no commit");
+  const stop = s.stopped ? `, stopped: ${s.stopped}` : "";
+  console.log(
+    `dmm: ${s.pages} lists, ${s.inserted}/${s.entries} new hashes, ${s.remaining} pending${stop}`,
+  );
+}

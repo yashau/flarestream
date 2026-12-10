@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { mockFetch, type RecordedRequest } from "../fetch-mock.ts";
 import { createSource } from "../registry.ts";
 import { movieMeta, movieReq, seriesMeta, seriesReq, signal, spec } from "../source-testing.ts";
-import { DMM_REFRESH_MS, listRefs, runDmmImport } from "./ingest.ts";
+import { DMM_REFRESH_MS, importDmm, listRefs, runDmmImport } from "./ingest.ts";
 import { hashlistPage } from "./lz-encode.ts";
 import { createHashlistLookup } from "./source.ts";
 import { migratedDb } from "./sqlite-testing.ts";
@@ -243,6 +243,31 @@ describe("runDmmImport", () => {
     expect(res.stopped).toMatch(/^refresh failed: GitHub GET api\.github\.com/);
     expect(res.stopped).not.toContain(TOKEN);
     expect(res.pages).toBe(0);
+  });
+});
+
+describe("importDmm (the scheduled importer)", () => {
+  it("logs a one-line summary of a run", async () => {
+    const t = await migratedDb();
+    mockFetch(github(repo()));
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await importDmm({ db: t.db, fetch: globalThis.fetch, maxPages: 2 });
+    expect(log).toHaveBeenCalledWith(
+      // lists 1 and 2 share hash 3
+      "dmm: 2 lists, 5/6 new hashes, 1 pending, stopped: page budget",
+    );
+    log.mockRestore();
+  });
+
+  it("throws when the first refresh fails, without the token in the message", async () => {
+    const t = await migratedDb();
+    mockFetch(() => new Response("rate limited", { status: 403 }));
+    const err = await importDmm({ db: t.db, fetch: globalThis.fetch, githubToken: TOKEN }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect(String(err)).toMatch(/refresh failed: GitHub/);
+    expect(String(err)).not.toContain(TOKEN);
   });
 });
 

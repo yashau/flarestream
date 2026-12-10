@@ -1,5 +1,6 @@
 import type { DailyStat } from "@shared/api.ts";
-import { useState } from "react";
+import { useState, type PointerEvent } from "react";
+import { dayAt } from "@/lib/daily-series";
 
 const dayFormat = new Intl.DateTimeFormat("en", {
   month: "short",
@@ -24,6 +25,11 @@ export function DailyChart({ series }: { series: DailyStat[] }) {
   const shown = active === null ? null : series[active];
   const first = series[0];
   const last = series[series.length - 1];
+  const pick = (e: PointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    if (box.width === 0 || series.length === 0) return;
+    setActive(dayAt(e.clientX - box.left, box.width, series.length));
+  };
 
   return (
     <figure className="flex flex-col gap-2">
@@ -37,22 +43,25 @@ export function DailyChart({ series }: { series: DailyStat[] }) {
           </span>
         </div>
         <span className="h-4 tabular-nums" aria-live="polite">
-          {shown ? describe(shown) : "Hover or tap a day"}
+          {shown ? describe(shown) : "Hover, tap or slide across the days"}
         </span>
       </div>
       <div
         role="img"
         aria-label={`Daily activity: ${totalSearches} searches and ${totalPlays} plays over ${series.length} days`}
-        className="flex h-40 items-end gap-px"
-        onPointerLeave={() => setActive(null)}
+        className="flex h-40 touch-pan-y items-end gap-px"
+        // pointer position picks the day, so a finger can slide across thin bars on a phone
+        onPointerDown={pick}
+        onPointerMove={pick}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") setActive(null);
+        }}
       >
         {series.map((day, i) => (
           <div
             key={day.date}
             className="flex h-full min-w-0 flex-1 items-end justify-center gap-px rounded-sm data-active:bg-muted"
             data-active={active === i ? "" : undefined}
-            onPointerEnter={() => setActive(i)}
-            onClick={() => setActive(i)}
             title={describe(day)}
           >
             <div

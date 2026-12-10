@@ -52,14 +52,14 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
   return (
     <Item variant="outline" className="flex-wrap">
       <ItemContent className="min-w-48">
-        <ItemTitle>
-          {account.name}
+        <ItemTitle className="break-words">{account.name}</ItemTitle>
+        <div className="flex flex-wrap gap-1.5">
           <Badge variant="secondary">{PROVIDER_LABELS[account.provider]}</Badge>
           <Badge variant={full ? "outline" : "secondary"}>
             {usageLabel(account)}
             {full && account.provider === "torbox" && " · full"}
           </Badge>
-        </ItemTitle>
+        </div>
         <ItemDescription>
           Key ••••{account.keyHint} ·{" "}
           <span title={formatDateTime(account.createdAt)}>

@@ -149,6 +149,9 @@ export function playHandler(sc: ServerCtx, load: LoadAddon) {
       defer(c, () => shared.put(key, result, PLAY_COALESCE_S));
       if (result.status === "ok") {
         const release = result.filename ?? name;
+        // the learned database counts plays (no-op for hashes it never saw)
+        const playedAt = new Date(sc.now()).toISOString();
+        defer(c, () => repo.recordLearnedPlay(target.infoHash, playedAt));
         recordEventOnce(
           c,
           sc,

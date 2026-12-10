@@ -1,19 +1,12 @@
 import { DEFAULT_FILTERS, HDR_MODES, VISUAL_TAGS } from "@shared/filters.ts";
 import { useId } from "react";
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from "@/components/ui/field";
-import { Switch } from "@/components/ui/switch";
+import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { HDR_MODE_INFO, VISUAL_LABELS } from "@/lib/filter-labels";
 import { withFieldGroup } from "@/lib/form";
 import { ChoiceCards } from "./choice-cards.tsx";
 import { FilterSection } from "./filter-section.tsx";
 import { OptionToggles } from "./option-toggles.tsx";
+import { SwitchRow } from "../switch-row.tsx";
 
 export const HdrSection = withFieldGroup({
   defaultValues: DEFAULT_FILTERS,
@@ -46,22 +39,18 @@ export const HdrSection = withFieldGroup({
           {(hdrMode) => (
             <group.Field name="preferHdr">
               {(field) => (
-                <Field orientation="horizontal" data-disabled={hdrMode === "sdr-only"}>
-                  <FieldContent>
-                    <FieldLabel htmlFor={`${id}-prefer`}>Prefer HDR</FieldLabel>
-                    <FieldDescription>
-                      {hdrMode === "sdr-only"
-                        ? "Not used with SDR only."
-                        : "At the same resolution, rank HDR and Dolby Vision above SDR."}
-                    </FieldDescription>
-                  </FieldContent>
-                  <Switch
-                    id={`${id}-prefer`}
-                    checked={field.state.value}
-                    disabled={hdrMode === "sdr-only"}
-                    onCheckedChange={(checked) => field.handleChange(checked)}
-                  />
-                </Field>
+                <SwitchRow
+                  id={`${id}-prefer`}
+                  title="Prefer HDR"
+                  description={
+                    hdrMode === "sdr-only"
+                      ? "Not used with SDR only."
+                      : "At the same resolution, rank HDR and Dolby Vision above SDR."
+                  }
+                  checked={field.state.value}
+                  disabled={hdrMode === "sdr-only"}
+                  onCheckedChange={(checked) => field.handleChange(checked)}
+                />
               )}
             </group.Field>
           )}

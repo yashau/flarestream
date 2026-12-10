@@ -31,6 +31,30 @@ export function canAssign(account: Capacity & { id: string }, currentAccountId?:
   return account.id === currentAccountId || !isFull(account);
 }
 
+export interface AccountChoice {
+  title: string;
+  /** Provider label, or null when the account's name already says it. */
+  provider: string | null;
+  usage: string;
+  disabled: boolean;
+}
+
+/** What an account-picker row shows. */
+export function accountChoice(
+  account: Capacity & { id: string; name: string },
+  currentAccountId?: string,
+): AccountChoice {
+  const label = PROVIDER_LABELS[account.provider];
+  const disabled = !canAssign(account, currentAccountId);
+  const usage = usageLabel(account);
+  return {
+    title: account.name,
+    provider: account.name.toLowerCase().includes(label.toLowerCase()) ? null : label,
+    usage: disabled && account.provider === "torbox" ? `Full · ${usage}` : usage,
+    disabled,
+  };
+}
+
 /** First account with room, or null when none (the form then defaults to "their own key"). */
 export function firstAvailableAccount<T extends Capacity & { id: string }>(
   accounts: T[],

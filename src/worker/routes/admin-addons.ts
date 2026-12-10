@@ -23,6 +23,7 @@ import {
 import { apiError, isoNow, originOf, parseBody, type C, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
 import { addonDto } from "./dto.ts";
+import { sourceSummary } from "../sources/run.ts";
 
 export const STATS_DEFAULT_DAYS = 30;
 export const STATS_MAX_DAYS = 365;
@@ -235,6 +236,8 @@ export function addonRoutes(sc: ServerCtx) {
       signal: c.req.raw.signal,
       useCache: false,
       failedHashes: (hashes) => repo.failedHashes(hashes, new Date(sc.now()).toISOString()),
+      repo,
+      now: () => sc.now(),
     });
     const res: PreviewResult = {
       id,
@@ -242,7 +245,11 @@ export function addonRoutes(sc: ServerCtx) {
       tookMs: Math.max(0, sc.now() - started),
       totalFound: out.totalFound,
       streams: out.previewRows,
-      warnings: out.warnings,
+      // per-source counts first ("learned 12, Prowlarr 30, …"), then the problems
+      warnings: [
+        ...(out.sourceRuns?.length ? [`sources: ${sourceSummary(out.sourceRuns)}`] : []),
+        ...out.warnings,
+      ],
     };
     return c.json(res);
   });
