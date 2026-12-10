@@ -297,7 +297,11 @@ export interface IntegrationFactories {
     tvdbPin?: string;
     cache?: KVNamespace;
   }): MetaProvider;
-  createProwlarrSource(cfg: ProwlarrConfig): SourceProvider;
+  createProwlarrSource(
+    cfg: ProwlarrConfig,
+    /** id: provider id; fetch: the search's pooled fetch; timeoutMs per request */
+    opts?: { id?: string; fetch?: typeof fetch; timeoutMs?: number },
+  ): SourceProvider;
   /** any configured source, through the registry (src/worker/sources/registry.ts); throws on bad config */
   createSource(spec: SourceSpec, ctx: SourceContext): SourceProvider;
   /** fill infoHash from magnet / downloadUrl (.torrent or magnet redirect); drops unresolvable; bounded concurrency */

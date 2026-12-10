@@ -16,6 +16,7 @@ import type {
 import { fetchJson, HttpError, MAX_OUTBOUND_CONNECTIONS, settledWithLimit } from "../lib/http.ts";
 import { infoHashFromMagnet, normalizeInfoHash } from "./infohash.ts";
 import { prowlarrBase, prowlarrHeaders, prowlarrSecrets } from "./prowlarr-http.ts";
+import type { SourceFactory } from "./registry.ts";
 
 export const PROWLARR_SEARCH_TIMEOUT_MS = 15_000;
 /** per-query result cap passed to Prowlarr */
@@ -129,7 +130,19 @@ export function dedupeResults(results: SourceResult[]): SourceResult[] {
   return [...byKey.values()];
 }
 
-export function createProwlarrSource(cfg: ProwlarrConfig): SourceProvider {
+export interface ProwlarrSourceOptions {
+  /** provider id (default "prowlarr") */
+  id?: string;
+  /** e.g. the search's pooled fetch (default: global fetch) */
+  fetch?: typeof fetch;
+  /** per-request timeout (default PROWLARR_SEARCH_TIMEOUT_MS) */
+  timeoutMs?: number;
+}
+
+export function createProwlarrSource(
+  cfg: ProwlarrConfig,
+  opts: ProwlarrSourceOptions = {},
+): SourceProvider {
   const base = prowlarrBase(cfg);
   const headers = prowlarrHeaders(cfg);
   const secrets = prowlarrSecrets(cfg);
@@ -145,7 +158,8 @@ export function createProwlarrSource(cfg: ProwlarrConfig): SourceProvider {
         signal,
         label: "Prowlarr",
         secrets,
-        timeoutMs: PROWLARR_SEARCH_TIMEOUT_MS,
+        timeoutMs: opts.timeoutMs ?? PROWLARR_SEARCH_TIMEOUT_MS,
+        fetch: opts.fetch,
         retries: 1,
       });
       if (!Array.isArray(data)) return [];
@@ -164,7 +178,7 @@ export function createProwlarrSource(cfg: ProwlarrConfig): SourceProvider {
   }
 
   return {
-    id: "prowlarr",
+    id: opts.id ?? "prowlarr",
     async search(meta, req, signal) {
       const queries = buildProwlarrQueries(meta, req);
       const settled = await settledWithLimit(queries, MAX_OUTBOUND_CONNECTIONS, (q) =>
@@ -180,3 +194,17 @@ export function createProwlarrSource(cfg: ProwlarrConfig): SourceProvider {
     },
   };
 }
+
+/** a Prowlarr configured in D1 (/api/sources): url in the config, API key as the secret */
+export const createConfiguredProwlarrSource: SourceFactory<"prowlarr"> = (
+  config,
+  secret,
+  ctx,
+  spec,
+) => {
+  if (!secret) throw new Error(`${spec.name}: no API key configured`);
+  return createProwlarrSource(
+    { url: config.url, apiKey: secret },
+    { id: spec.id, fetch: ctx.fetch, timeoutMs: config.timeoutMs },
+  );
+};
