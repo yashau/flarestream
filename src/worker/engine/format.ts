@@ -1,142 +1,44 @@
 /**
- * Stremio stream formatting: compact left column (addon + resolution + cache glyph) and a
- * multi-line description: release, quality, audio + audio/subtitle languages, size/seeders/
- * origin, pack note.
+ * Stremio stream formatting. The name (left column) and description come from the addon's
+ * stream style (FilterProfile.format: a ready-made style or custom templates, see
+ * src/shared/stream-format.ts) filled with the stream's facts (stream-fields.ts). Default:
+ * "[TB⚡] FlareStream" over "2160p DV", then release, quality, audio + languages,
+ * size/seeders/origin and pack lines. Formatting runs when serving, never in the pool.
  */
+import {
+  PRESET_TEMPLATES,
+  parseStreamTemplate,
+  templatesFor,
+  type StreamTemplates,
+} from "@shared/stream-format.ts";
+import { VISUAL_TAGS } from "@shared/filters.ts";
+import { finishText, renderTemplate, type TemplateNode } from "@shared/stream-template.ts";
 import type {
   Candidate,
   FormatContext,
-  MediaMeta,
   MediaType,
   ParsedRelease,
   StremioStream,
 } from "../core/types.ts";
-import type { AudioTag, Codec, Resolution, Source, VisualTag } from "@shared/filters.ts";
-import { VISUAL_TAGS } from "@shared/filters.ts";
-import { BYTES_PER_GB } from "./rank.ts";
-import { releaseLanguages } from "./release-languages.ts";
+import { streamFields } from "./stream-fields.ts";
 import { basename } from "./text.ts";
 
-export const CACHE_GLYPH = { library: "📚", cached: "⚡", uncached: "⏳", unknown: "⏳" } as const;
+export {
+  CACHE_GLYPH,
+  CACHE_TEXT,
+  cacheState,
+  formatBytes,
+  LIBRARY_NOTE,
+  languageLabels,
+  SERVICE_SHORT,
+  serviceTag,
+  visualLabel,
+  type CacheState,
+} from "./stream-fields.ts";
 
-/** description line of a torrent already in the person's debrid account */
-export const LIBRARY_NOTE = "📚 In your library";
-
-const RESOLUTION_LABEL: Record<Resolution, string> = {
-  "2160p": "2160p",
-  "1440p": "1440p",
-  "1080p": "1080p",
-  "720p": "720p",
-  "576p": "576p",
-  "480p": "480p",
-  unknown: "SD?",
-};
-
-const SOURCE_LABEL: Record<Source, string> = {
-  remux: "BluRay REMUX",
-  bluray: "BluRay",
-  webdl: "WEB-DL",
-  webrip: "WEBRip",
-  hdtv: "HDTV",
-  dvd: "DVD",
-  screener: "SCR",
-  telesync: "TS",
-  cam: "CAM",
-  unknown: "",
-};
-
-const CODEC_LABEL: Record<Codec, string> = {
-  av1: "AV1",
-  hevc: "HEVC",
-  avc: "AVC",
-  vc1: "VC-1",
-  mpeg2: "MPEG-2",
-  xvid: "XviD",
-  unknown: "",
-};
-
-const VISUAL_LABEL: Record<VisualTag, string> = {
-  dv: "DV",
-  hdr10plus: "HDR10+",
-  hdr10: "HDR10",
-  hdr: "HDR",
-  hlg: "HLG",
-  "10bit": "10bit",
-  "3d": "3D",
-};
-
-const AUDIO_LABEL: Record<AudioTag, string> = {
-  atmos: "Atmos",
-  truehd: "TrueHD",
-  dtsx: "DTS:X",
-  dtshdma: "DTS-HD MA",
-  dts: "DTS",
-  ddp: "DD+",
-  dd: "DD",
-  aac: "AAC",
-  flac: "FLAC",
-  opus: "Opus",
-  mp3: "MP3",
-};
-
-export function formatBytes(bytes: number): string {
-  const gb = bytes / BYTES_PER_GB;
-  if (gb >= 1) return `${gb.toFixed(gb >= 10 ? 1 : 2)} GB`;
-  return `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
-}
-
-function span(nums: number[]): string {
-  const first = nums[0];
-  const last = nums[nums.length - 1];
-  if (first === undefined || last === undefined) return "";
-  const contiguous = nums.every((n, i) => n === first + i);
-  if (nums.length === 1) return String(first);
-  return contiguous ? `${first}–${last}` : nums.join(", ");
-}
-
-function packNote(c: Candidate): string | null {
-  const p = c.parsed;
-  if (p.isComplete && p.seasons.length === 0) return "📦 Complete series";
-  if (p.isPack && p.seasons.length > 1) {
-    return `📦 Seasons ${span(p.seasons)} pack${p.isComplete ? " (complete)" : ""}`;
-  }
-  if (p.isPack && p.seasons.length === 1) return `📦 Season ${span(p.seasons)} pack`;
-  if (p.episodes.length > 1) return `📦 Episodes ${span(p.episodes)}`;
-  return null;
-}
-
-function cacheGlyph(c: Pick<Candidate, "cached" | "inLibrary">): string {
-  if (c.inLibrary) return CACHE_GLYPH.library;
-  if (c.cached === true) return CACHE_GLYPH.cached;
-  return c.cached === false ? CACHE_GLYPH.uncached : CACHE_GLYPH.unknown;
-}
-
-/** Strongest HDR marker for the short name: DV, else HDR10+, else HDR (HDR10/HDR/HLG). */
-function hdrMarker(visual: readonly VisualTag[]): string {
-  if (visual.includes("dv")) return "DV";
-  if (visual.includes("hdr10plus")) return "HDR10+";
-  if (visual.some((t) => t === "hdr10" || t === "hdr" || t === "hlg")) return "HDR";
-  return "";
-}
-
-/**
- * Left column in Stremio: "FlareStream ⚡\n2160p DV". 📚 = already in the person's debrid
- * account; ⚡ = cached; ⏳ = not cached or unknown (Real-Debrid can't tell before playing).
- */
-export function shortName(c: Candidate, addonName: string): string {
-  const quality = [RESOLUTION_LABEL[c.parsed.resolution], hdrMarker(c.parsed.visual)];
-  return `${addonName} ${cacheGlyph(c)}\n${quality.filter(Boolean).join(" ")}`;
-}
-
-/**
- * Visual tags in display order, joined with " · " so a DV-only release ("DV") reads clearly
- * differently from a DV release with an HDR fallback layer ("DV · HDR10").
- */
-export function visualLabel(visual: readonly VisualTag[]): string {
-  return VISUAL_TAGS.filter((t) => visual.includes(t))
-    .map((t) => VISUAL_LABEL[t])
-    .join(" · ");
-}
+/** caps on what a template can produce (Stremio shows plain text; keep it bounded) */
+export const NAME_LIMITS = { lines: 4, chars: 200 } as const;
+export const DESCRIPTION_LIMITS = { lines: 30, chars: 2000 } as const;
 
 /**
  * When to set behaviorHints.notWebReady (tells Stremio Web to play through its streaming
@@ -198,56 +100,45 @@ export function bingeGroup(c: Candidate, type: MediaType = "series"): string {
   return group ? `${key}|${group}` : key;
 }
 
-/**
- * Resolved audio languages ("JA", "PT / EN / MULTI"; an untagged release shows the title's
- * original language) and subtitle languages ("EN"), upper-case codes joined with " / ".
- */
-export function languageLabels(c: Candidate, meta: MediaMeta): { audio: string; subs: string } {
-  const langs = releaseLanguages(c, meta);
-  const label = (codes: string[]) => codes.map((l) => l.toUpperCase()).join(" / ");
-  return {
-    // MULTI only where the name says so; "RUS / EN" already reads as two tracks
-    audio: label([...langs.audio, ...(c.parsed.languages.includes("multi") ? ["multi"] : [])]),
-    subs: label(langs.subtitles),
-  };
+interface Parsed {
+  name: TemplateNode[];
+  description: TemplateNode[];
+}
+
+/** parsed templates by source text (a handful of styles per Worker; bounded anyway) */
+const parsedCache = new Map<string, Parsed | null>();
+const PARSED_CACHE_MAX = 64;
+
+function parseBoth(t: StreamTemplates): Parsed | null {
+  const key = `${t.name}\u0000${t.description}`;
+  const hit = parsedCache.get(key);
+  if (hit !== undefined) return hit;
+  const name = parseStreamTemplate(t.name);
+  const description = parseStreamTemplate(t.description);
+  const parsed =
+    name.ok && description.ok ? { name: name.nodes, description: description.nodes } : null;
+  if (parsedCache.size >= PARSED_CACHE_MAX) parsedCache.clear();
+  parsedCache.set(key, parsed);
+  return parsed;
+}
+
+/** the style's parsed templates; a custom template that doesn't parse falls back to Default */
+function templates(ctx: FormatContext): Parsed {
+  return parseBoth(templatesFor(ctx.format)) ?? (parseBoth(PRESET_TEMPLATES.default) as Parsed);
 }
 
 export function formatStream(candidate: Candidate, ctx: FormatContext): StremioStream {
-  const p = candidate.parsed;
   const file = candidate.file;
-
-  const quality = [
-    p.resolution === "unknown" ? "" : p.resolution,
-    SOURCE_LABEL[p.source],
-    CODEC_LABEL[p.codec],
-    visualLabel(p.visual),
-  ].filter(Boolean);
-
-  const audio = [...p.audio.map((a) => AUDIO_LABEL[a]), p.channels ?? ""].filter(Boolean).join(" ");
-  const { audio: audioLangs, subs } = languageLabels(candidate, ctx.meta);
-  const audioLine = [
-    audio ? `🔊 ${audio}` : "",
-    audioLangs ? `🌐 ${audioLangs}` : "",
-    subs ? `💬 ${subs}` : "",
-  ].filter(Boolean);
-
-  const size = file?.sizeBytes ?? candidate.result.sizeBytes;
-  const stats = [
-    size !== null ? `💾 ${formatBytes(size)}` : "",
-    candidate.result.seeders !== null ? `👤 ${candidate.result.seeders}` : "",
-    candidate.result.origin ? `🔎 ${candidate.result.origin}` : "",
-    // which configured sources returned it (shows what each source contributes)
-    candidate.result.origins?.length ? `📡 ${candidate.result.origins.join(", ")}` : "",
-  ].filter(Boolean);
-
-  const lines = [
-    file ? basename(file.name) : candidate.result.title,
-    quality.join(" • "),
-    audioLine.join(" • "),
-    stats.join(" • "),
-    packNote(candidate) ?? "",
-    candidate.inLibrary ? LIBRARY_NOTE : "",
-  ].filter(Boolean);
+  const values = streamFields(candidate, ctx);
+  const t = templates(ctx);
+  const name =
+    finishText(renderTemplate(t.name, values), NAME_LIMITS.lines, NAME_LIMITS.chars) ||
+    values.addon;
+  const description = finishText(
+    renderTemplate(t.description, values),
+    DESCRIPTION_LIMITS.lines,
+    DESCRIPTION_LIMITS.chars,
+  );
 
   const filename = file ? basename(file.name) : candidate.result.title;
   const behaviorHints: NonNullable<StremioStream["behaviorHints"]> = {
@@ -255,12 +146,9 @@ export function formatStream(candidate: Candidate, ctx: FormatContext): StremioS
     filename,
   };
   if (file) behaviorHints.videoSize = file.sizeBytes;
+  // the hash of the very file that plays, so subtitle addons can match subtitles exactly
+  if (file?.videoHash) behaviorHints.videoHash = file.videoHash;
   if (notWebReady(candidate, NOT_WEB_READY_POLICY)) behaviorHints.notWebReady = true;
 
-  return {
-    name: shortName(candidate, ctx.addonName),
-    description: lines.join("\n"),
-    url: ctx.playUrl,
-    behaviorHints,
-  };
+  return { name, description, url: ctx.playUrl, behaviorHints };
 }

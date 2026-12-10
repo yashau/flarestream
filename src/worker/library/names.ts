@@ -57,9 +57,10 @@ export function nameForParsing(item: LibraryItem): string | null {
     .trim();
 }
 
-const LATIN_WORD = /^[A-Za-z0-9'’&:!,.-]+$/;
+// Latin script includes accented letters ("Légendes" is not another script)
+const LATIN_WORD = /^[\p{Script=Latin}\p{M}0-9'’&:!,.-]+$/u;
 const HAS_LETTER = /\p{L}/u;
-const NON_LATIN_LETTER = /[^\P{L}A-Za-z]/u;
+const NON_LATIN_LETTER = /(?=\p{L})\P{Script=Latin}/u;
 
 /**
  * The English part of a mixed-script title (the longest run of Latin words with at least two

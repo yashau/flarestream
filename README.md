@@ -150,7 +150,8 @@ only see a hint.
   Cloudflare IP addresses**, so expect some to fail from a Worker.
 - **Debrid library** (built in, always on): what is already in the playing addon's own
   TorBox or Real-Debrid account, matched by title (one listing request per account, cached
-  for two minutes). Any result whose hash is in the account is listed first, marked 📚.
+  for two minutes). Any result whose hash is in the account is listed first, counts as
+  cached (⚡) and says "📚 In your library" in its description.
 - **Zilean**: your own Zilean instance (its URL, plus an API key if it has one).
 - **TorBox search**: TorBox's search API. It uses the addon's TorBox key, so it needs a paid
   TorBox plan. Give the source its own TorBox key if some addons use Real-Debrid.
@@ -201,9 +202,28 @@ can limit which sources it uses (`filters.sources`); learned hashes and the debr
 are always included.
 
 Whatever an addon's sort order, what its debrid account can play now comes first: torrents
-already in the TorBox / Real-Debrid account (📚, known from the built-in Debrid library's
-listing), then cached ones (⚡), then the rest (⏳). The addon's sort orders each of those
-groups.
+already in the TorBox / Real-Debrid account (known from the built-in Debrid library's
+listing), then cached ones, then the rest. The addon's sort orders each of those groups.
+
+Each stream's name starts with the debrid service and what it can do with the release:
+`[TB⚡]` / `[RD⚡]` cached (or already in the account), `[TB⬇️]` / `[RD⬇️]` not cached
+(playing it starts a download), `[TB❓]` / `[RD❓]` cache status unknown (Real-Debrid can't
+tell before playing). Then the addon's name and the quality, e.g. `[TB⚡] FlareStream` over
+`2160p DV`. Status and error rows keep their own labels.
+
+### Stream text styles
+
+Each addon or template picks how its streams read ("Stream text" in the filter editor, with
+a live preview): **Default** (the layout above), **Compact**, **TV-safe** (plain text, no
+emoji, for TVs and players that show emoji badly), **Detailed**, or **Custom** templates for
+the name and the description. Templates use placeholders for every stream fact (`{tag}`,
+`{service}`, `{cache}`, `{resolution}`, `{hdr}`, `{source}`, `{codec}`, `{visual}`,
+`{audio}`, `{channels}`, `{languages}`, `{subs}`, `{size}`, `{bitrate}`, `{seeders}`,
+`{group}`, `{indexer}`, `{sources}`, `{pack}`, `{library}`, `{file}`, `{release}`, ...),
+`{?field}...{/field}` / `{!field}...{/field}` for parts shown only when a field has text (or
+is empty), and `{join:" • "}{a}{|}{b}{/join}` for lists that skip empty parts. Templates are
+plain text (no `<` or `>`), checked when saved, and their output is capped in length. The
+style is applied when streams are served, so changing it never starts a new search.
 
 ### Debrid Media Manager hash lists
 
@@ -338,16 +358,50 @@ reinstall. Names and order are fixed in Stremio; Nuvio users can reorder and ren
 the app. Rows whose provider is not built yet answer an empty list, and meta for ids other
 than the library's answers 404 so clients fall back to Cinemeta.
 
+The TMDB rows and searches (`src/worker/browse/tmdb/`) need `TMDB_API_KEY`. Each page is one
+TMDB request (people search: two) and is cached per datacenter for 1–24 hours. They follow
+the addon's `browse` language, region (now playing, upcoming, streaming services), adult
+switch, certification cap and "hide unreleased" settings, and their items carry `tmdb:` ids.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
 ### Debrid library catalog
 
 Every addon also has a **Debrid library** catalog (movies and series, with search) of what
 its debrid account has finished downloading, newest first. Torrents of the same title are one
 item. Titles found on TMDB (anime: also through Kitsu and the anime id mapping) open the
 normal title page and the addon's normal streams; the rest open a FlareStream page whose
-videos are the torrent's files. Lookups are remembered per torrent for 30 days (misses are
-retried after 7) and each catalog page spends at most 40 lookup requests, so a large library
-is mapped over a few views. The filters' **Show debrid library catalog** switch (on by
+videos are the torrent's files. Torrents that aren't mainly video (games, disc images) are
+left out. Lookups are remembered per torrent for 30 days (titles TMDB had no IMDb id for are
+asked again after 7; failed lookups on the next view, after the titles not tried yet) and each
+catalog page spends at most 40 lookup requests, so a large library is mapped over a few views;
+while titles wait, the catalog asks apps to come back after 10 seconds instead of 2 minutes. The filters' **Show debrid library catalog** switch (on by
 default) empties the catalog; the manifest stays the same, so nobody has to reinstall.
+
+## Attribution and data sources
+
+<a href="https://thetvdb.com/subscribe"><img src="https://thetvdb.com/images/attribution/logo1.png" alt="TheTVDB" height="40"></a>
+&nbsp;
+<a href="https://www.themoviedb.org"><img src="https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="TMDB" height="20"></a>
+
+[Metadata provided by TheTVDB. Please consider adding missing information or subscribing.](https://thetvdb.com/subscribe)
+
+This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by
+TMDB.
+
+TV schedule data from [TVmaze](https://www.tvmaze.com)
+([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). Artwork from
+[fanart.tv](https://fanart.tv) when `FANART_API_KEY` is set.
+
+FlareStream also uses MDBList, Cinemeta, IMDb, AniList, MyAnimeList, Jikan, Kitsu and the
+Anime-IDs dataset for metadata; YTS, EZTV, Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho,
+nekoBT, TokyoTosho, SeaDex, the Debrid Media Manager hash lists and TorBox search as torrent
+sources; and TorBox and Real-Debrid for playback. It is not affiliated with or endorsed by any of
+them. [ATTRIBUTION.md](ATTRIBUTION.md) links every service, its terms, and which ones need a
+key.
+
+The admin UI footer shows the TheTVDB and TMDB notices, and every title page FlareStream builds
+carries them as **Attribution** links, so people see them in Stremio and Nuvio too.
 
 ## Development
 

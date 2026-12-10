@@ -44,6 +44,19 @@ describe("browse settings", () => {
     expect(r.art).toEqual({ logo: "tmdb", background: "fanart", poster: "tmdb" });
   });
 
+  it("keeps the picked rating sources in order, once each", () => {
+    expect(resolveBrowse({}).ratingSources).toEqual([
+      "imdb",
+      "tomatoes",
+      "metacritic",
+      "letterboxd",
+    ]);
+    expect(resolveBrowse({ ratingSources: ["mal", "imdb", "mal"] }).ratingSources).toEqual([
+      "mal",
+      "imdb",
+    ]);
+  });
+
   it("switches rows by catalog key, else the registry default", () => {
     const r = resolveBrowse({ catalogs: { "movie/fs.tmdb.trending": false } });
     expect(catalogEnabled(r, def("movie", "fs.tmdb.trending"))).toBe(false);

@@ -30,6 +30,9 @@ import type { SourceFactory } from "./registry.ts";
 import { dedupeResults, latinTitles, pad2 } from "./source-helpers.ts";
 import { fulfilledOrThrow } from "./unique.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const ANIMETOSHO_CACHE_PREFIX = "animetosho:v1:";
+
 /** rows per page of the feed (fixed by the site) */
 export const ANIMETOSHO_PAGE_SIZE = 75;
 /** most pages read per query (the next page only when the previous one was full) */
@@ -186,7 +189,7 @@ export function coversAnimeRequest(
   return target.episode !== null && p.episodes.includes(target.episode);
 }
 
-interface CachedPage {
+export interface CachedPage {
   results: SourceResult[];
   /** the page was full: a next page may exist */
   full: boolean;
@@ -201,7 +204,7 @@ export const createAnimeToshoSource: SourceFactory<"animetosho"> = (config, _sec
 
   async function page(query: AnimeToshoQuery, n: number, signal: AbortSignal) {
     const id = `${base}|${query.aid ?? ""}|${query.q ?? ""}|${n}`;
-    const key = `animetosho:v1:${(await sha256Hex(id)).slice(0, 32)}`;
+    const key = `${ANIMETOSHO_CACHE_PREFIX}${(await sha256Hex(id)).slice(0, 32)}`;
     const cached = await ctx.cache.get<CachedPage>(key, { results: true });
     if (cached) return cached;
     const url = new URL(`${base}/json`);

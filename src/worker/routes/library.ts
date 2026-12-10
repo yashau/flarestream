@@ -7,6 +7,7 @@
  * empties it.
  */
 import { createAnimeIdResolver } from "../anime/ids.ts";
+import { withAttribution } from "../browse/attribution.ts";
 import { rawCatalogExtra } from "../browse/extra.ts";
 import type { DebridFile, EngineApi, MediaType, ParsedRelease } from "../core/types.ts";
 import { accountKeyHash } from "../debrid/common.ts";
@@ -51,6 +52,8 @@ const placeholderPoster = (c: C) => `${originOf(c)}${PLACEHOLDER_POSTER_PATH}`;
 
 /** short client cache for a failed or empty answer */
 const RETRY_CACHE_S = 60;
+/** client cache while titles on the page still wait for a lookup: the next view maps more */
+export const PENDING_CACHE_S = 10;
 /** parsed library names kept per isolate (parsing ~300 names is most of a page's CPU) */
 export const PARSE_MEMO_MAX = 5000;
 const parseMemos = new WeakMap<EngineApi, Map<string, ParsedRelease>>();
@@ -84,13 +87,13 @@ export const stripJson = (s: string | undefined) => (s ?? "").replace(/\.json$/,
 /** whether the addon shows its library catalog (absent = on) */
 export const catalogEnabled = (addon: AddonRecord) => addon.filters.libraryCatalog !== false;
 
-interface Opened {
+export interface Opened {
   account: OpenAccount;
   items: Awaited<ReturnType<typeof loadLibrary>>;
   cache: ReturnType<typeof createKvCache>;
 }
 
-async function openLibrary(
+export async function openLibrary(
   c: C,
   sc: ServerCtx,
   repo: Repo,
@@ -151,8 +154,9 @@ export async function catalogResponse(
     now: sc.now(),
     placeholderPoster: placeholderPoster(c),
   });
-  c.header("Cache-Control", `private, max-age=${LIBRARY_CACHE_S}`);
-  return c.json({ metas: page.metas, cacheMaxAge: LIBRARY_CACHE_S });
+  const maxAge = page.pending > 0 ? PENDING_CACHE_S : LIBRARY_CACHE_S;
+  c.header("Cache-Control", `private, max-age=${maxAge}`);
+  return c.json({ metas: page.metas, cacheMaxAge: maxAge });
 }
 
 /** the fslib group, its mapping and its videos (files listed by the debrid service) */
@@ -199,6 +203,7 @@ async function loadItem(
     group,
     mapping: known && known !== "miss" ? known : null,
     videos: groupVideos(group, files, parse),
+    provider: lib.account.provider,
   };
 }
 
@@ -214,7 +219,7 @@ export async function metaResponse(
   if (!item) return null;
   c.header("Cache-Control", `private, max-age=${LIBRARY_CACHE_S}`);
   return c.json({
-    meta: libraryMeta(item.group, item.mapping, item.videos, placeholderPoster(c)),
+    meta: withAttribution(libraryMeta(item.group, item.mapping, item.videos, placeholderPoster(c))),
     cacheMaxAge: LIBRARY_CACHE_S,
   });
 }
@@ -241,6 +246,7 @@ export async function fslibStreams(
         token: found.addon.token,
         addonName: found.addon.name,
         parse,
+        debrid: item?.provider,
       }),
     );
   const maxAge = streams.length > 0 ? LIBRARY_CACHE_S : RETRY_CACHE_S;

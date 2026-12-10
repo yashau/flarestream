@@ -143,7 +143,7 @@ describe("debrid tiers first, one stream per release", () => {
 
     // the library release: one stream from three sources (and its learned twin hidden)
     const lib = body.streams[1];
-    expect(lib?.name.split("\n")[0]).toBe("FlareStream 📚");
+    expect(lib?.name.split("\n")[0]).toBe("[TB⚡] FlareStream");
     expect(lib?.description).toContain(LIBRARY_NOTE);
     for (const source of [LEARNED_SOURCE_NAME, "Indexer", LIBRARY_SOURCE_NAME]) {
       expect(lib?.description).toContain(source);
@@ -151,9 +151,10 @@ describe("debrid tiers first, one stream per release", () => {
     expect(body.streams.map(hashOf)).not.toContain(LIB_TWIN);
 
     // in the library through its hash alone (its library name matched nothing)
-    expect(body.streams[0]?.name.split("\n")[0]).toBe("FlareStream 📚");
-    expect(body.streams[2]?.name.split("\n")[0]).toBe("FlareStream ⚡");
+    expect(body.streams[0]?.name.split("\n")[0]).toBe("[TB⚡] FlareStream");
+    expect(body.streams[2]?.name.split("\n")[0]).toBe("[TB⚡] FlareStream");
     expect(body.streams[2]?.description).not.toContain(LIBRARY_NOTE);
+    expect(body.streams[3]?.name.split("\n")[0]).toBe("[TB⬇️] FlareStream");
 
     // no extra request for the tier: the library source's one listing call
     expect(calls).toHaveLength(1);
@@ -167,7 +168,8 @@ describe("debrid tiers first, one stream per release", () => {
   it("Real-Debrid (no availability API): library torrents first, then the rest", async () => {
     const { body, calls } = await setup("realdebrid", filters);
     expect(body.streams.map(hashOf)).toEqual([LIB_ODD, LIB, UNCACHED, CACHED]);
-    expect(body.streams[1]?.name.split("\n")[0]).toBe("FlareStream 📚");
+    expect(body.streams[1]?.name.split("\n")[0]).toBe("[RD⚡] FlareStream");
+    expect(body.streams[2]?.name.split("\n")[0]).toBe("[RD❓] FlareStream");
     expect(calls.map((c) => c.url.pathname)).toEqual(["/rest/1.0/torrents"]);
   });
 

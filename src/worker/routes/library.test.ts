@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
+import { ATTRIBUTION_LINKS } from "../browse/attribution.ts";
 import type { EngineApi } from "../core/types.ts";
 import { engine } from "../engine/index.ts";
 import { MAP_SUBREQUESTS_PER_PAGE } from "../library/mapping.ts";
@@ -182,8 +183,11 @@ describe("library catalog route", () => {
     expect(s.streams).toHaveLength(1);
     expect(s.streams[0]?.url).toContain(`/play/${H2}/`);
     const meta = await h.call(`${base}/meta/movie/fslib:obscure-film.1971.json`, {}, O);
-    const metaBody = (await meta.json()) as { meta: { behaviorHints: unknown; poster?: string } };
+    const metaBody = (await meta.json()) as {
+      meta: { behaviorHints: unknown; poster?: string; links?: unknown };
+    };
     expect(metaBody.meta.behaviorHints).toEqual({ defaultVideoId: "fslib:obscure-film.1971" });
+    expect(metaBody.meta.links).toEqual(ATTRIBUTION_LINKS);
     expect(metaBody.meta.poster).toBe(`${O}/library-poster.png`);
     const gone = await h.call(`${base}/meta/movie/fslib:not-here.2000.json`, {}, O);
     expect(gone.status).toBe(404);
@@ -281,5 +285,55 @@ describe("library catalog route", () => {
     const err = h.repo.events.find((e) => e.kind === "error");
     expect(err?.detail).toMatch(/^library: /);
     expect(err?.detail).not.toContain(API_KEY);
+  });
+});
+
+describe("admin library mapping diagnostics", () => {
+  it("shows how each item was read, what TMDB was asked and answered, and the decision", async () => {
+    routes();
+    const { h, addon } = await setup();
+    const res = await h.call(`/api/addons/${addon.id}/library-mapping?type=movie`);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain(API_KEY);
+    expect(text).not.toContain("tmdb-secret");
+    const body = JSON.parse(text) as {
+      tmdb: string;
+      total: number;
+      items: {
+        title: string;
+        year: number | null;
+        known: unknown;
+        lookup: {
+          decision: string;
+          searches: { query: string; year: number | null; results: number }[];
+        } | null;
+      }[];
+    };
+    expect([body.tmdb, body.total]).toEqual(["configured", 2]);
+    expect(
+      body.items.map((i) => [
+        i.title,
+        i.year,
+        i.lookup?.decision,
+        i.lookup?.searches.map((s) => [s.query, s.year, s.results]),
+      ]),
+    ).toEqual([
+      [
+        "Obscure Film",
+        1971,
+        "no match",
+        [
+          ["Obscure Film", 1971, 0],
+          ["Obscure Film", null, 0],
+        ],
+      ],
+      ["The Matrix", 1999, "match", [["The Matrix", 1999, 1]]],
+    ]);
+    // nothing is saved: the catalog still looks the titles up itself
+    const after = await h.call(`/api/addons/${addon.id}/library-mapping?type=movie`);
+    const again = (await after.json()) as { items: { known: unknown }[] };
+    expect(again.items.map((i) => i.known)).toEqual([null, null]);
+    expect((await h.call("/api/addons/nope/library-mapping")).status).toBe(404);
   });
 });

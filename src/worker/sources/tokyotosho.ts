@@ -21,6 +21,9 @@ import { dedupeResults, latinTitles, pad2 } from "./source-helpers.ts";
 import { decodeXml } from "./torznab-xml.ts";
 import { fulfilledOrThrow } from "./unique.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const TOKYOTOSHO_CACHE_PREFIX = "tokyotosho:v1:";
+
 /** most RSS requests one search makes */
 export const TOKYOTOSHO_MAX_QUERIES = 3;
 /** answers are cached this long (the feed itself says ttl 15) */
@@ -87,7 +90,7 @@ export const createTokyoToshoSource: SourceFactory<"tokyotosho"> = (config, _sec
   const cooldown = sourceCooldown(ctx, spec.name, host);
 
   async function rss(terms: string, signal: AbortSignal): Promise<SourceResult[]> {
-    const key = `tokyotosho:v1:${(await sha256Hex(`${base}|${filter}|${terms}`)).slice(0, 32)}`;
+    const key = `${TOKYOTOSHO_CACHE_PREFIX}${(await sha256Hex(`${base}|${filter}|${terms}`)).slice(0, 32)}`;
     const cached = await ctx.cache.get<SourceResult[]>(key, { results: true });
     if (cached) return cached;
     const url = new URL(`${base}/rss.php`);
