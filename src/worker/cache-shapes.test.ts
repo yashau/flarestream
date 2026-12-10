@@ -631,13 +631,15 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
     ],
     // v2: entries carry their own freshness, pages a "partial" flag; hosts marked down
     // v3: Kitsu entries carry genres; MyAnimeList characters (Jikan)
-    // v4: no AniList or Jikan answers; Kitsu entries carry age rating, next release,
-    // MyAnimeList id; Kitsu characters; MyAnimeList details; TMDB aired counts
+    // v4: no AniList answers; Kitsu entries carry age rating, next release, MyAnimeList id;
+    // MyAnimeList aired counts
+    // v5: no Jikan answers; Kitsu characters, MyAnimeList details, TMDB aired counts
     {
       "browse:anime:v1:": "32bb0d3d0e6778b2",
       "browse:anime:v2:": "56835f188076ab71",
       "browse:anime:v3:": "2f244332dd204220",
-      "browse:anime:v4:": "69e36c057d6bc7f9",
+      "browse:anime:v4:": "c4a3af1a731e8bbe",
+      "browse:anime:v5:": "69e36c057d6bc7f9",
     },
   ],
   [

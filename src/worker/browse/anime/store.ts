@@ -11,7 +11,7 @@
 import { fetchJson, HttpError, type HttpOptions } from "../../lib/http.ts";
 import type { BrowseCtx } from "../types.ts";
 
-export const ANIME_KV_PREFIX = "browse:anime:v4:";
+export const ANIME_KV_PREFIX = "browse:anime:v5:";
 /** how long a host that failed (429, 5xx, timeout, unreachable) is skipped */
 export const COOLDOWN_MS = 60_000;
 /** timeout of one anime service call (a row may ask three services within the 8 s budget) */
