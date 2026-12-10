@@ -99,8 +99,7 @@ Add accounts under **Debrid accounts**, then pick one per addon.
   checked before playing. TorBox's concurrent slots limit uncached downloads, not viewers.
 - **Real-Debrid**: one addon per account. Real-Debrid can't report cache status in advance, so
   its results show as unknown, and it always stays cached-only.
-- **Premiumize**: one addon per account (its terms make an account personal: no sharing of the
-  account, the key or its links). Cache status is checked before playing; with "Cached only"
+- **Premiumize**: one addon per account. Cache status is checked before playing; with "Cached only"
   off, a click on an uncached result starts a Premiumize transfer (at most 20 per account and
   hour), and later clicks show its progress.
 - **Debrid-Link**: one account can be shared by several addons; you set how many. Debrid-Link
@@ -109,7 +108,14 @@ Add accounts under **Debrid accounts**, then pick one per addon.
   for the whole account). Its **Test** button warns when Debrid-Link flags your Worker's address
   as a server.
 
-Check each provider's terms before sharing an account; that decision is yours.
+> [!IMPORTANT]
+> **Read your provider's terms before sharing an account.** FlareStream only lets you decide
+> how many addons use one key; it can't decide whether your provider allows that. Some
+> providers restrict sharing: Debrid-Link's terms, for example, list "Sharing account" and
+> "Sharing generated links" among prohibited uses, and say breaking them gets the account
+> blocked. Whether and how you share an account is up to you, and at your own risk.
+> Terms: [TorBox](https://torbox.app/terms), [Real-Debrid](https://real-debrid.com/terms),
+> [Premiumize](https://www.premiumize.me/legal), [Debrid-Link](https://debrid-link.com/tos).
 
 Each service is one descriptor and one Worker module; adding another is a checklist:
 [docs/adding-a-debrid-provider.md](docs/adding-a-debrid-provider.md).
