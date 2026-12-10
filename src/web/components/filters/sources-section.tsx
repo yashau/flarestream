@@ -108,6 +108,17 @@ export const SourcesSection = withFieldGroup({
             );
           }}
         </group.Field>
+        <group.Field name="libraryCatalog">
+          {(field) => (
+            <SwitchRow
+              id={`${id}-library`}
+              title="Show debrid library catalog"
+              description="Lists what the debrid account has downloaded as a searchable “Debrid library” catalog for movies and series in Stremio and Nuvio. Off: the catalog stays installed but shows nothing."
+              checked={field.state.value !== false}
+              onCheckedChange={(on) => field.handleChange(on)}
+            />
+          )}
+        </group.Field>
       </FilterSection>
     );
   },
