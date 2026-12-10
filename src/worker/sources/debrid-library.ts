@@ -16,6 +16,9 @@ import { normalizeInfoHash } from "./infohash.ts";
 import { normalizeTitle } from "./merge.ts";
 import type { SourceFactory } from "./registry.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const LIBRARY_CACHE_PREFIX = "library:";
+
 export const LIBRARY_CACHE_S = 120;
 export const LIBRARY_DEFAULT_TIMEOUT_MS = 6_000;
 /** Real-Debrid returns at most this many torrents per page; we read one page */
@@ -135,7 +138,7 @@ export function titleMatches(name: string, meta: MediaMeta): boolean {
 
 /** cache key of an account's listing (by a hash of the key, never the key itself) */
 export async function libraryCacheKey(provider: DebridProviderId, apiKey: string): Promise<string> {
-  return `library:${provider}:${(await sha256Hex(apiKey)).slice(0, 32)}`;
+  return `${LIBRARY_CACHE_PREFIX}${provider}:${(await sha256Hex(apiKey)).slice(0, 32)}`;
 }
 
 /**

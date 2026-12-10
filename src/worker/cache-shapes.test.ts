@@ -11,13 +11,44 @@
  * formatted per request (pipeline.ts), so it applies without a search.
  */
 import { describe, expect, it } from "vite-plus/test";
+import {
+  ANIME_IDS_PREFIX,
+  type AnimeEntry,
+  type BuiltMarker,
+  type KitsuMapping,
+} from "./anime/ids.ts";
 import type {
   Availability,
   Candidate,
+  DebridFile,
   MediaMeta,
   ParsedRelease,
+  RankHints,
   SourceResult,
 } from "./core/types.ts";
+import { MAPPING_CACHE_PREFIX, type Mapping } from "./library/mapping.ts";
+import { RD_FILES_CACHE_PREFIX } from "./library/rd-files.ts";
+import {
+  ANIMETOSHO_CACHE_PREFIX,
+  type CachedPage as AnimetoshoPage,
+} from "./sources/animetosho.ts";
+import { COMANDO_CACHE_PREFIX, type ComandoMagnet } from "./sources/comando.ts";
+import { COOLDOWN_CACHE_PREFIX, type Marker as CooldownMarker } from "./sources/cooldown.ts";
+import { LIBRARY_CACHE_PREFIX, type LibraryItem } from "./sources/debrid-library.ts";
+import { EZTV_CACHE_PREFIX, type EztvList } from "./sources/eztv.ts";
+import { HINTS_CACHE_PREFIX } from "./sources/hints.ts";
+import { KNABEN_CACHE_PREFIX, type CachedPage as KnabenPage } from "./sources/knaben.ts";
+import { NEKOBT_CACHE_PREFIX, type NekoPage } from "./sources/nekobt.ts";
+import { RUTOR_CACHE_PREFIX, type RutorRow } from "./sources/rutor.ts";
+import { SEADEX_CACHE_PREFIX, type SeadexTorrent } from "./sources/seadex.ts";
+import type { DisplaySize } from "./sources/size.ts";
+import { STREMIO_ADDON_CACHE_PREFIX } from "./sources/stremio-addon.ts";
+import { TOKYOTOSHO_CACHE_PREFIX } from "./sources/tokyotosho.ts";
+import { TORRENT_DB_CACHE_PREFIX, type TorrentDbEntry } from "./sources/torrent-db.ts";
+import { TORRENTS_CSV_CACHE_PREFIX } from "./sources/torrents-csv.ts";
+import type { SearchCap, TorznabCaps } from "./sources/torznab-xml.ts";
+import { TORZNAB_CAPS_CACHE_PREFIX } from "./sources/torznab.ts";
+import { YTS_CACHE_PREFIX } from "./sources/yts.ts";
 import { LINK_CACHE_PREFIX, type CachedLink } from "./debrid/common.ts";
 import { TORBOX_AVAILABILITY_PREFIX } from "./debrid/torbox.ts";
 import { sha256Hex } from "./lib/crypto.ts";
@@ -203,4 +234,165 @@ describe("cache shapes", () => {
     };
     await expectRecorded(history, SOURCE_CACHE_PREFIX, await fingerprint(entry));
   });
+});
+
+const SIZE: Full<DisplaySize> = { bytes: 1, tolerance: 1 };
+const CAP: Full<SearchCap> = { available: true, params: ["q"] };
+const FILE: Full<DebridFile> = { id: "1", name: "a.mkv", sizeBytes: 1 };
+
+/**
+ * Each source (and the library catalog, and the anime id tables) versions its own data in its
+ * key prefix, inside the `src:` envelope: [prefix, the values stored under it, fingerprints].
+ * A new cache under `src:` gets a line here.
+ */
+const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
+  [
+    ANIMETOSHO_CACHE_PREFIX,
+    [{ results: [RESULT], full: true } satisfies Full<AnimetoshoPage>],
+    { "animetosho:v1:": "f0173b467e587cd2" },
+  ],
+  [
+    COMANDO_CACHE_PREFIX,
+    [
+      [
+        { infoHash: "a".repeat(40), name: "n", size: SIZE, imdbIds: ["tt1"], postTitle: "p" },
+      ] satisfies Full<ComandoMagnet>[],
+    ],
+    { "comando:v2:": "68b39531e05cf06d" },
+  ],
+  [
+    EZTV_CACHE_PREFIX,
+    [
+      {
+        results: [{ ...RESULT, season: 1, episode: 2 }],
+        pages: 1,
+        done: true,
+        total: 1,
+      } satisfies Full<EztvList>,
+    ],
+    { "eztv:v3:": "ce79a5bafd99860c" },
+  ],
+  [
+    KNABEN_CACHE_PREFIX,
+    [{ results: [RESULT], truncated: true } satisfies Full<KnabenPage>],
+    { "knaben:v1:": "ee3ebab4737c2281" },
+  ],
+  [
+    NEKOBT_CACHE_PREFIX,
+    [
+      {
+        results: [RESULT],
+        more: true,
+        media: { id: "m", tvdbId: 1, imdbId: "tt1" },
+      } satisfies Full<NekoPage>,
+    ],
+    { "nekobt:v1:": "b6536ab4d8d80de9" },
+  ],
+  [
+    RUTOR_CACHE_PREFIX,
+    [[{ title: "t", infoHash: "a".repeat(40), size: SIZE, seeders: 1 }] satisfies Full<RutorRow>[]],
+    { "rutor:v1:": "f875c0263fcf8b8a" },
+  ],
+  [
+    SEADEX_CACHE_PREFIX,
+    [
+      [
+        {
+          releaseGroup: "GRP",
+          tracker: "Nyaa",
+          infoHash: "a".repeat(40),
+          isBest: true,
+          dualAudio: true,
+          files: [{ name: "a.mkv", length: 1 }],
+        },
+      ] satisfies Full<SeadexTorrent>[],
+    ],
+    { "seadex:v1:": "f277871f00474e05" },
+  ],
+  [TOKYOTOSHO_CACHE_PREFIX, [[RESULT]], { "tokyotosho:v1:": "8b51fc755afdf9b6" }],
+  [
+    TORRENT_DB_CACHE_PREFIX,
+    [[{ result: RESULT, episodes: { "1:2": 0 } }] satisfies Full<TorrentDbEntry>[]],
+    { "torrent-db:v1:": "e6dfa49715e2c08c" },
+  ],
+  [TORRENTS_CSV_CACHE_PREFIX, [[RESULT]], { "tcsv:v1:": "8b51fc755afdf9b6" }],
+  [YTS_CACHE_PREFIX, [[RESULT]], { "yts:v1:": "8b51fc755afdf9b6" }],
+  // the addon's own streams, passed through as they came
+  [STREMIO_ADDON_CACHE_PREFIX, [{ streams: [] }], { "addon:": "146901c4d576f767" }],
+  [
+    COOLDOWN_CACHE_PREFIX,
+    [{ status: 429, until: 1 } satisfies Full<CooldownMarker>],
+    { "cooldown:v1:": "6b4c0e4abb9e45c0" },
+  ],
+  [
+    HINTS_CACHE_PREFIX,
+    [
+      {
+        hints: { preferGroups: { best: ["GRP"], alternatives: ["ALT"] } },
+      } satisfies Full<{ hints: RankHints }>,
+      { hints: null },
+    ],
+    { "hints:": "75d1c124b7b2a2a3" },
+  ],
+  [
+    TORZNAB_CAPS_CACHE_PREFIX,
+    [{ search: CAP, tvSearch: CAP, movieSearch: CAP } satisfies Full<TorznabCaps>],
+    { "torznab-caps:": "d74922fc3996a1b2" },
+  ],
+  [
+    LIBRARY_CACHE_PREFIX,
+    [
+      [
+        { hash: "a".repeat(40), name: "n", size: 1, added: "2026-12-01T00:00:00.000Z", id: "1" },
+      ] satisfies Full<LibraryItem>[],
+    ],
+    { "library:": "a88da444992287db" },
+  ],
+  [
+    MAPPING_CACHE_PREFIX,
+    [
+      {
+        ["a".repeat(40)]: { imdbId: "tt1", name: "n", poster: "p", year: 2008, at: 1 },
+      } satisfies Record<string, Full<Mapping>>,
+    ],
+    { "libmap:v1:": "76ec24a907b2b300" },
+  ],
+  [RD_FILES_CACHE_PREFIX, [[FILE]], { "rdfiles:v1:": "d509b69e25dff56b" }],
+  [
+    ANIME_IDS_PREFIX,
+    [
+      {
+        "1": [
+          {
+            anidb: 1,
+            tvdb: 1,
+            season: 1,
+            offset: 0,
+            imdb: "tt1",
+            tmdbMovie: 1,
+            tmdbShow: 1,
+            mal: [1],
+            anilist: [1],
+          },
+        ],
+      } satisfies Record<string, Full<AnimeEntry>[]>,
+      { at: 1 } satisfies Full<BuiltMarker>,
+      { anidb: 1, mal: 1, anilist: 1, tvdb: 1 } satisfies Full<KitsuMapping>,
+      { miss: true },
+    ],
+    { "anime:ids:v1:": "cf4d9c585c2c93ae" },
+  ],
+];
+
+describe("cache shapes: each source's own data", () => {
+  it("every prefix is listed once", () => {
+    const prefixes = SOURCE_DATA.map(([p]) => p);
+    expect(new Set(prefixes).size).toBe(prefixes.length);
+  });
+
+  for (const [prefix, stored, history] of SOURCE_DATA) {
+    it(`${prefix} (bump the prefix's version when its data changes)`, async () => {
+      await expectRecorded(history, prefix, await fingerprint(...stored));
+    });
+  }
 });

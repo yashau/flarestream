@@ -16,6 +16,9 @@ import { normalizeInfoHash } from "./infohash.ts";
 import type { SourceFactory } from "./registry.ts";
 import { readDisplaySize, sizeFields, type DisplaySize } from "./size.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const STREMIO_ADDON_CACHE_PREFIX = "addon:";
+
 export const ADDON_DEFAULT_TIMEOUT_MS = 8_000;
 export const ADDON_CACHE_DEFAULT_S = 30 * 60;
 export const ADDON_CACHE_MAX_S = 30 * 60;
@@ -167,7 +170,7 @@ export const createStremioAddonSource: SourceFactory<"stremio-addon"> = (
       }
       const id = addonStreamId(req, meta);
       const url = `${base}/stream/${req.type}/${encodeURIComponent(id)}.json`;
-      const key = `addon:${(await sha256Hex(url)).slice(0, 40)}`;
+      const key = `${STREMIO_ADDON_CACHE_PREFIX}${(await sha256Hex(url)).slice(0, 40)}`;
       let body = await ctx.cache.get<AddonResponse>(key, { results: true });
       if (!body) {
         body = await fetchJson<AddonResponse>(url, {

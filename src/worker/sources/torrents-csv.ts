@@ -18,6 +18,9 @@ import { searchTitle } from "./source-helpers.ts";
 import type { SourceFactory } from "./registry.ts";
 import { fulfilledOrThrow, uniqueByHash } from "./unique.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const TORRENTS_CSV_CACHE_PREFIX = "tcsv:v1:";
+
 /** rows per page (the API's own page size) */
 export const TORRENTS_CSV_PAGE_SIZE = 25;
 /** pages read per query */
@@ -86,7 +89,7 @@ export const createTorrentsCsvSource: SourceFactory<"torrents-csv"> = (
   const cooldown = sourceCooldown(ctx, spec.name, new URL(base).host);
 
   async function search(q: string, signal: AbortSignal): Promise<SourceResult[]> {
-    const key = `tcsv:v1:${(await sha256Hex(`${base}|${q}`)).slice(0, 32)}`;
+    const key = `${TORRENTS_CSV_CACHE_PREFIX}${(await sha256Hex(`${base}|${q}`)).slice(0, 32)}`;
     const cached = await ctx.cache.get<SourceResult[]>(key, { results: true });
     if (cached) return cached;
     const results: SourceResult[] = [];

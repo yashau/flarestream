@@ -20,6 +20,9 @@ import { infoHashFromMagnet, normalizeInfoHash } from "./infohash.ts";
 import type { SourceFactory } from "./registry.ts";
 import { dedupeResults, latinTitles, pad2 } from "./source-helpers.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const NEKOBT_CACHE_PREFIX = "nekobt:v1:";
+
 /** results per page (the API's limit parameter) */
 export const NEKOBT_PAGE_SIZE = 100;
 /** most pages read of the recognised show (the title pass reads one) */
@@ -54,7 +57,7 @@ interface NekoAnswer {
   } | null;
 }
 
-interface NekoPage {
+export interface NekoPage {
   results: SourceResult[];
   more: boolean;
   /** the show nekoBT recognised in the query */
@@ -117,7 +120,7 @@ export const createNekoBtSource: SourceFactory<"nekobt"> = (config, _secret, ctx
     signal: AbortSignal,
   ): Promise<NekoPage> {
     const id = `${base}|${params.mediaId ?? ""}|${params.query ?? ""}|${params.offset}`;
-    const key = `nekobt:v1:${(await sha256Hex(id)).slice(0, 32)}`;
+    const key = `${NEKOBT_CACHE_PREFIX}${(await sha256Hex(id)).slice(0, 32)}`;
     const cached = await ctx.cache.get<NekoPage>(key, { results: true });
     if (cached) return cached;
     const url = new URL(`${base}/api/v1/torrents/search`);
