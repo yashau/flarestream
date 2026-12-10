@@ -1,12 +1,19 @@
 /**
  * D1 implementation of Repo. Prepared statements + bind only (no string-built SQL with values).
  */
-import type { AddonSummaryStats, DailyStat, DebridProviderId, PlayEvent } from "@shared/api.ts";
+import type {
+  AddonSummaryStats,
+  DailyStat,
+  DebridProviderId,
+  EventKind,
+  PlayEvent,
+} from "@shared/api.ts";
 import {
   parseFilters,
   type AccountRecord,
   type AddonRecord,
   type EventInput,
+  type FailedHashRecord,
   type Repo,
   type TemplateRecord,
 } from "./repo.ts";
@@ -376,6 +383,14 @@ export class D1Repo implements Repo {
     return out;
   }
 
+  async countEvents(addonId: string, kind: EventKind, since: string) {
+    const row = await this.#db
+      .prepare("SELECT COUNT(*) AS n FROM events WHERE addon_id = ?1 AND kind = ?2 AND at >= ?3")
+      .bind(addonId, kind, since)
+      .first<{ n: number }>();
+    return row?.n ?? 0;
+  }
+
   async dailyStats(addonId: string, since: string): Promise<DailyStat[]> {
     const { results } = await this.#db
       .prepare(
@@ -439,7 +454,48 @@ export class D1Repo implements Repo {
     }
     return total;
   }
+
+  async recordFailedHash(rec: FailedHashRecord) {
+    await this.#db
+      .prepare(
+        `INSERT INTO failed_hashes (hash, reason, until, at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (hash) DO UPDATE SET
+           reason = CASE WHEN excluded.until >= failed_hashes.until
+                         THEN excluded.reason ELSE failed_hashes.reason END,
+           until = max(failed_hashes.until, excluded.until),
+           at = excluded.at`,
+      )
+      .bind(rec.hash, rec.reason, rec.until, rec.at)
+      .run();
+  }
+
+  async failedHashes(hashes: string[], now: string) {
+    const out = new Set<string>();
+    const unique = [...new Set(hashes)];
+    // D1 binds at most 100 parameters per statement: one statement per FAILED_HASH_CHUNK hashes
+    for (let i = 0; i < unique.length; i += FAILED_HASH_CHUNK) {
+      const chunk = unique.slice(i, i + FAILED_HASH_CHUNK);
+      const marks = chunk.map((_, j) => `?${j + 2}`).join(", ");
+      const { results } = await this.#db
+        .prepare(`SELECT hash FROM failed_hashes WHERE until > ?1 AND hash IN (${marks})`)
+        .bind(now, ...chunk)
+        .all<{ hash: string }>();
+      for (const r of results) out.add(r.hash);
+    }
+    return out;
+  }
+
+  async deleteExpiredFailedHashes(now: string) {
+    const res = await this.#db
+      .prepare("DELETE FROM failed_hashes WHERE until <= ?1")
+      .bind(now)
+      .run();
+    return res.meta.changes;
+  }
 }
+
+/** hashes per failed-hash lookup (plus the `now` parameter stays within D1's 100) */
+export const FAILED_HASH_CHUNK = 99;
 
 /** rows deleted per retention statement, and the most statements per run (next run continues) */
 export const RETENTION_CHUNK = 5_000;

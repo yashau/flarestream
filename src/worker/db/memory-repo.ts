@@ -2,8 +2,15 @@
  * In-memory Repo for tests (same semantics as D1Repo, incl. the FK on debrid accounts,
  * the unique addon token and the per-account addon capacity).
  */
-import type { AddonSummaryStats, DailyStat, PlayEvent } from "@shared/api.ts";
-import type { AccountRecord, AddonRecord, EventInput, Repo, TemplateRecord } from "./repo.ts";
+import type { AddonSummaryStats, DailyStat, EventKind, PlayEvent } from "@shared/api.ts";
+import type {
+  AccountRecord,
+  AddonRecord,
+  EventInput,
+  FailedHashRecord,
+  Repo,
+  TemplateRecord,
+} from "./repo.ts";
 
 export class MemoryRepo implements Repo {
   accounts = new Map<string, AccountRecord>();
@@ -129,6 +136,10 @@ export class MemoryRepo implements Repo {
     }
     return out;
   }
+  async countEvents(addonId: string, kind: EventKind, since: string) {
+    return this.events.filter((e) => e.addonId === addonId && e.kind === kind && e.at >= since)
+      .length;
+  }
   async dailyStats(addonId: string, since: string) {
     const days = new Map<string, DailyStat>();
     for (const e of this.events) {
@@ -166,6 +177,30 @@ export class MemoryRepo implements Repo {
     const kept = this.events.filter((e) => e.at >= before);
     const deleted = this.events.length - kept.length;
     this.events = kept;
+    return deleted;
+  }
+
+  failed = new Map<string, FailedHashRecord>();
+  /** number of failedHashes() calls (tests check the one-query-per-request budget) */
+  failedLookups = 0;
+
+  async recordFailedHash(rec: FailedHashRecord) {
+    const cur = this.failed.get(rec.hash);
+    if (cur && cur.until > rec.until) this.failed.set(rec.hash, { ...cur, at: rec.at });
+    else this.failed.set(rec.hash, { ...rec });
+  }
+  async failedHashes(hashes: string[], now: string) {
+    this.failedLookups += 1;
+    return new Set(hashes.filter((h) => (this.failed.get(h)?.until ?? "") > now));
+  }
+  async deleteExpiredFailedHashes(now: string) {
+    let deleted = 0;
+    for (const [h, rec] of this.failed) {
+      if (rec.until <= now) {
+        this.failed.delete(h);
+        deleted += 1;
+      }
+    }
     return deleted;
   }
 }

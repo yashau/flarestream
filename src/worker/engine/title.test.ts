@@ -103,6 +103,11 @@ const movies: Case[] = [
   ["Movie.Name.2023.HDTS.x264", { source: "telesync" }],
   ["Movie.Name.2023.720p.TS.x264", { source: "telesync" }],
   ["Movie.Name.2023.DVDSCR.XviD", { source: "screener", codec: "xvid" }],
+  ["Movie.Name.2023.R5.LiNE.XviD-GRP", { source: "screener", title: "Movie Name" }],
+  ["Movie.Name.2023.DVDR5.x264", { source: "screener" }],
+  ["Movie.Name.2023.720p.HDTC.x264", { source: "telesync" }],
+  ["Movie.Name.2023.TC.x264", { source: "telesync" }],
+  ["Movie.Name.2023.WORKPRINT.XviD", { source: "cam" }],
   ["Old.Movie.1985.DVDRip.XviD.AC3", { title: "Old Movie", source: "dvd", audio: ["dd"] }],
   ["Some.Film.2018.1080p.BDRip.x264", { source: "bluray" }],
   [

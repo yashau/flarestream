@@ -1,7 +1,17 @@
 import { bindings, defineConfig, triggers } from "cf/config";
 import * as entrypoint from "./src/worker/index.ts" with { type: "cf-worker" };
 
-export default defineConfig({
+/** Name of the D1 database; `cf deploy` provisions it on first deploy. */
+export const D1_NAME = "flarestream";
+/**
+ * Fixed id of the LOCAL D1 database used by `cf dev` (mode "development").
+ * `cf d1 migrations apply --local` only accepts a database UUID, and a binding provisioned by
+ * name has none locally, so dev pins this one (scripts/d1-migrate.mjs reads it from here).
+ * Deploys never use it: remote migrations look the real database up by D1_NAME.
+ */
+export const LOCAL_D1_ID = "00000000-0000-4000-8000-0000f1a5e000";
+
+export default defineConfig(({ mode }) => ({
   worker: {
     name: "flarestream",
     compatibilityDate: "2026-12-01",
@@ -15,7 +25,9 @@ export default defineConfig({
     // Daily at 03:17 UTC: delete usage events older than EVENT_RETENTION_DAYS (src/worker/scheduled.ts).
     triggers: [triggers.scheduled({ schedule: "17 3 * * *" })],
     env: {
-      DB: bindings.d1({ name: "flarestream" }),
+      DB: bindings.d1(
+        mode === "development" ? { name: D1_NAME, id: LOCAL_D1_ID } : { name: D1_NAME },
+      ),
       CACHE: bindings.kv(),
       // Cloudflare Access (admin gate). Team domain like "myteam.cloudflareaccess.com".
       ACCESS_TEAM_DOMAIN: bindings.secret(),
@@ -35,4 +47,4 @@ export default defineConfig({
       PROWLARR_ACCESS_CLIENT_SECRET: bindings.secret(),
     },
   },
-});
+}));

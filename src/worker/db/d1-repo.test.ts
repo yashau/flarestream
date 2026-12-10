@@ -5,7 +5,13 @@
  */
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { D1Repo, RETENTION_CHUNK, type SqlDatabase, type SqlStatement } from "./d1-repo.ts";
+import {
+  D1Repo,
+  FAILED_HASH_CHUNK,
+  RETENTION_CHUNK,
+  type SqlDatabase,
+  type SqlStatement,
+} from "./d1-repo.ts";
 import type { AddonRecord } from "./repo.ts";
 
 interface NodeStmt {
@@ -301,5 +307,86 @@ describe("D1Repo event retention", () => {
     const left = await repo.summaryStats("2000-01-01T00:00:00.000Z", "ad1");
     expect(left.get("ad1")).toEqual({ installs: 0, searches: 1, plays: 1, errors: 0 });
     expect(await repo.deleteEventsBefore("2026-06-01T00:00:00.000Z")).toBe(0);
+  });
+});
+
+describe("D1Repo failed hashes", () => {
+  const h = (n: number) => n.toString(16).padStart(40, "0");
+  const mark = (hash: string, reason: string, until: string) => ({ hash, reason, until, at: T0 });
+  const LATER = "2027-01-01T00:00:00.000Z";
+
+  it("returns only hashes still marked at `now`", async () => {
+    await repo.recordFailedHash(mark(h(1), "failed", "2026-12-08T10:00:00.000Z"));
+    await repo.recordFailedHash(mark(h(2), "blocked", "2027-03-01T10:00:00.000Z"));
+    await repo.recordFailedHash(mark(h(3), "failed", "2026-11-30T10:00:00.000Z"));
+    const found = await repo.failedHashes([h(1), h(2), h(3), h(4)], T0);
+    expect([...found].sort()).toEqual([h(1), h(2)]);
+    expect(await repo.failedHashes([], T0)).toEqual(new Set());
+  });
+
+  it("keeps the later expiry on repeats, in either order", async () => {
+    await repo.recordFailedHash(mark(h(1), "blocked", "2027-03-01T10:00:00.000Z"));
+    await repo.recordFailedHash(mark(h(1), "failed", "2026-12-08T10:00:00.000Z"));
+    await repo.recordFailedHash(mark(h(2), "failed", "2026-12-08T10:00:00.000Z"));
+    await repo.recordFailedHash(mark(h(2), "blocked", "2027-03-01T10:00:00.000Z"));
+    expect(await repo.failedHashes([h(1), h(2)], LATER)).toEqual(new Set([h(1), h(2)]));
+  });
+
+  it(`looks up more than ${FAILED_HASH_CHUNK} hashes in chunks`, async () => {
+    const many = Array.from({ length: 250 }, (_, i) => h(i + 1));
+    for (const n of [1, 151, 250]) await repo.recordFailedHash(mark(h(n), "failed", LATER));
+    const found = await repo.failedHashes(many, T0);
+    expect([...found].sort()).toEqual([h(1), h(151), h(250)]);
+  });
+
+  it("retention deletes only expired marks", async () => {
+    await repo.recordFailedHash(mark(h(1), "failed", "2026-11-30T10:00:00.000Z"));
+    await repo.recordFailedHash(mark(h(2), "failed", "2026-12-08T10:00:00.000Z"));
+    expect(await repo.deleteExpiredFailedHashes(T0)).toBe(1);
+    const all = await repo.failedHashes([h(1), h(2)], "2000-01-01T00:00:00.000Z");
+    expect(all).toEqual(new Set([h(2)]));
+  });
+});
+
+describe("D1Repo queued events", () => {
+  const EPOCH = "2000-01-01T00:00:00.000Z";
+
+  it("stores 'queued' events and counts them per addon, kind and time", async () => {
+    await repo.insertAddon(addon());
+    await repo.insertAddon(addon({ id: "ad2", token: "tok2" }));
+    const ev = (addonId: string, kind: "queued" | "play", at: string) =>
+      repo.insertEvent({ addonId, kind, at });
+    await ev("ad1", "queued", "2026-12-10T09:00:00.000Z");
+    await ev("ad1", "queued", "2026-12-10T10:30:00.000Z");
+    await ev("ad1", "queued", "2026-12-10T10:59:00.000Z");
+    await ev("ad1", "play", "2026-12-10T10:59:00.000Z");
+    await ev("ad2", "queued", "2026-12-10T10:59:00.000Z");
+    expect(await repo.countEvents("ad1", "queued", "2026-12-10T10:00:00.000Z")).toBe(2);
+    expect(await repo.countEvents("ad1", "play", "2026-12-10T10:00:00.000Z")).toBe(1);
+    expect(await repo.countEvents("ad3", "queued", EPOCH)).toBe(0);
+  });
+
+  it("migration 0005 keeps existing events and their constraints", async () => {
+    const db = freshDb("0005");
+    db.exec(`INSERT INTO debrid_accounts (id, name, provider, api_key_enc, key_hint, created_at)
+      VALUES ('acc', 'S', 'torbox', 'e', 'h', '${T0}')`);
+    db.exec(`INSERT INTO addons
+      (id, token, name, recipient, debrid_account_id, filters, created_at, updated_at)
+      VALUES ('a', 'ta', 'F', 'R', 'acc', '{}', '${T0}', '${T0}')`);
+    db.exec(`INSERT INTO events (id, addon_id, kind, at, detail)
+      VALUES (41, 'a', 'play', '${T0}', 'x'), (42, 'a', 'error', '${T0}', 'y')`);
+    const insert = (addonId: string, kind: string) => () =>
+      db.exec(`INSERT INTO events (addon_id, kind, at) VALUES ('${addonId}', '${kind}', '${T0}')`);
+    expect(insert("a", "queued")).toThrow(/CHECK/);
+    for (const f of migrationFiles().filter((n) => n >= "0005")) {
+      db.exec(readFileSync(`${MIGRATIONS_DIR}/${f}`, "utf8"));
+    }
+    const migrated = new D1Repo(adapter(db));
+    await migrated.insertEvent({ addonId: "a", kind: "queued", at: T0 });
+    expect(await migrated.countEvents("a", "play", EPOCH)).toBe(1);
+    expect(await migrated.countEvents("a", "queued", EPOCH)).toBe(1);
+    expect(await migrated.recentErrors("a", 5)).toEqual([{ at: T0, detail: "y" }]);
+    expect(insert("a", "bogus")).toThrow(/CHECK/);
+    expect(insert("nope", "play")).toThrow(/FOREIGN KEY/);
   });
 });

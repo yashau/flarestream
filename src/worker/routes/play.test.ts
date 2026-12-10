@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ResolveErrorCode, ResolveResult } from "../core/types.ts";
-import { ALLOW_UNCACHED_PLAYBACK, PLAY_COALESCE_S, STATUS_VIDEOS, statusVideoFor } from "./play.ts";
+import {
+  FAILED_HASH_TTL_DAYS,
+  failedHashMark,
+  PLAY_COALESCE_S,
+  STATUS_VIDEOS,
+  statusVideoFor,
+} from "./play.ts";
 import { API_KEY, HASH_A, harness, seedAddon, T0, TEST_ORIGIN } from "./test-fakes.ts";
 
 const O = TEST_ORIGIN;
@@ -16,7 +22,6 @@ describe("play route", () => {
     expect(res.status).toBe(307);
     expect(res.headers.get("Location")).toBe("https://cdn.debrid.example/file.mkv");
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(ALLOW_UNCACHED_PLAYBACK).toBe(false);
     expect(h.integ.resolve).toHaveBeenCalledWith({
       infoHash: HASH_A,
       type: "series",
@@ -113,6 +118,50 @@ describe("play route", () => {
       expect(res.headers.get("Cache-Control")).toBe("no-store");
       expect(h.repo.events.filter((e) => e.kind === "play")).toHaveLength(0);
     }
+  });
+
+  it("remembers hashes that failed (7 days) or were blocked (90 days)", async () => {
+    const day = 86_400_000;
+    const cases: [ResolveErrorCode, number][] = [
+      ["failed", FAILED_HASH_TTL_DAYS.failed ?? 0],
+      ["blocked", FAILED_HASH_TTL_DAYS.blocked ?? 0],
+    ];
+    expect(cases.map(([, days]) => days)).toEqual([7, 90]);
+    for (const [code, days] of cases) {
+      const h = harness();
+      h.integ.resolve.mockResolvedValueOnce({ status: "error", message: "dead", code });
+      const addon = await seedAddon(h.repo);
+      await h.call(playPath(addon.token), { headers: IP }, O);
+      expect([...h.repo.failed.values()]).toEqual([
+        {
+          hash: HASH_A,
+          reason: code,
+          until: new Date(T0 + days * day).toISOString(),
+          at: new Date(T0).toISOString(),
+        },
+      ]);
+    }
+  });
+
+  it("does not mark hashes for failures that aren't about the torrent", async () => {
+    for (const code of [
+      "not_cached",
+      "rate_limited",
+      "account_limit",
+      "auth",
+      "no_file",
+    ] as const) {
+      const h = harness();
+      h.integ.resolve.mockResolvedValueOnce({ status: "error", message: "x", code });
+      const addon = await seedAddon(h.repo);
+      await h.call(playPath(addon.token), {}, O);
+      expect(h.repo.failed.size).toBe(0);
+    }
+    const ok = harness();
+    const addon = await seedAddon(ok.repo);
+    await ok.call(playPath(addon.token), {}, O);
+    expect(ok.repo.failed.size).toBe(0);
+    expect(failedHashMark(HASH_A, undefined, T0)).toBeNull();
   });
 
   it("records failures without the api key and redirects to the error video", async () => {

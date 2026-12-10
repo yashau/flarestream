@@ -14,6 +14,14 @@ run = "pnpm install --frozen-lockfile"
 [tasks.dev]
 run = "pnpm exec cf dev"
 
+[tasks.db-migrate-local]
+description = "Apply migrations/ to the local D1 database used by `cf dev`"
+run = "pnpm run db:migrate:local"
+
+[tasks.db-migrate]
+description = "Apply migrations/ to the deployed D1 database (run after the first `cf deploy`)"
+run = "pnpm run db:migrate"
+
 [tasks.check]
 description = "Format check, lint (incl. 1000-line gate) and typecheck"
 run = "pnpm run check"
