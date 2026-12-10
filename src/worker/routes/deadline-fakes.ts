@@ -105,11 +105,16 @@ export function slowHarness(s: Slowness) {
  * GETs `path` on the app, moving fake time in 10 ms steps until the response is out.
  * `ms`: how long the answer took; `background()` lets the work left after it finish.
  */
-export async function timedGet(h: ReturnType<typeof harness>, path: string) {
+export async function timedGet(
+  h: ReturnType<typeof harness>,
+  path: string,
+  /** localhost for /api/* (the dev Access bypass) */
+  origin = TEST_ORIGIN,
+) {
   const exec = makeExecCtx();
   const start = Date.now();
   let doneAt: number | null = null;
-  const answer = h.app.request(`${TEST_ORIGIN}${path}`, {}, h.env, exec.ctx);
+  const answer = h.app.request(`${origin}${path}`, {}, h.env, exec.ctx);
   const pending = Promise.resolve(answer).then((res) => {
     doneAt = Date.now();
     return res;
