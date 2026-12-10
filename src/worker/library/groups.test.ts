@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { parseRelease } from "../engine/title.ts";
-import type { LibraryItem } from "../sources/debrid-library.ts";
+import { videoFacts, type LibraryItem } from "../sources/debrid-library.ts";
 import { groupKey, groupLibrary, matchesQuery, typeOf } from "./groups.ts";
 
 const h = (n: number) => n.toString(16).padStart(40, "0");
@@ -108,6 +108,32 @@ describe("groupLibrary on real library names", () => {
         item(2, "Neagley S01 1080p"),
       ]),
     ).toEqual([["series", "neagley", 2]]);
+  });
+
+  it("'Neagley 2026' holding one episode, or a folder of oddly named ones, is the series", () => {
+    // one file, named like an episode (videoFacts: episodic from the largest video)
+    const one = videoFacts([{ name: "Neagley.S01E01.1080p.WEB-DL.mkv", size: 2e9 }]);
+    // eight files whose names carry no SxxEyy
+    const folder = videoFacts(
+      [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ name: `Neagley - 0${n}.mkv`, size: 1e9 })),
+    );
+    expect([one.episodic, folder.episodic]).toEqual([true, false]);
+    expect(key([{ ...item(1, "Neagley 2026"), ...one }, item(2, "Neagley S01 1080p")])).toEqual([
+      ["series", "neagley", 2],
+    ]);
+    expect(key([{ ...item(1, "Neagley 2026"), ...folder }, item(2, "Neagley S01 1080p")])).toEqual([
+      ["series", "neagley", 2],
+    ]);
+    // a film of that title with one video stays a film
+    expect(
+      key([
+        { ...item(1, "Neagley 2026"), ...videoFacts([{ name: "Neagley.2026.mkv", size: 2e9 }]) },
+        item(2, "Neagley S01 1080p"),
+      ]),
+    ).toEqual([
+      ["movie", "neagley.2026", 1],
+      ["series", "neagley", 1],
+    ]);
   });
 
   it("joins 'The Odyssey 2160pHD' with 'The Odyssey 2026'", () => {

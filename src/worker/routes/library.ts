@@ -51,6 +51,8 @@ const placeholderPoster = (c: C) => `${originOf(c)}${PLACEHOLDER_POSTER_PATH}`;
 
 /** short client cache for a failed or empty answer */
 const RETRY_CACHE_S = 60;
+/** client cache while titles on the page still wait for a lookup: the next view maps more */
+export const PENDING_CACHE_S = 10;
 /** parsed library names kept per isolate (parsing ~300 names is most of a page's CPU) */
 export const PARSE_MEMO_MAX = 5000;
 const parseMemos = new WeakMap<EngineApi, Map<string, ParsedRelease>>();
@@ -151,8 +153,9 @@ export async function catalogResponse(
     now: sc.now(),
     placeholderPoster: placeholderPoster(c),
   });
-  c.header("Cache-Control", `private, max-age=${LIBRARY_CACHE_S}`);
-  return c.json({ metas: page.metas, cacheMaxAge: LIBRARY_CACHE_S });
+  const maxAge = page.pending > 0 ? PENDING_CACHE_S : LIBRARY_CACHE_S;
+  c.header("Cache-Control", `private, max-age=${maxAge}`);
+  return c.json({ metas: page.metas, cacheMaxAge: maxAge });
 }
 
 /** the fslib group, its mapping and its videos (files listed by the debrid service) */

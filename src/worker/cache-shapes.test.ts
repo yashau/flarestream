@@ -427,10 +427,18 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
     MAPPING_CACHE_PREFIX,
     [
       {
-        ["a".repeat(40)]: { imdbId: "tt1", name: "n", poster: "p", year: 2008, at: 1 },
+        ["a".repeat(40)]: {
+          imdbId: "tt1",
+          name: "n",
+          poster: "p",
+          year: 2008,
+          at: 1,
+          failed: true,
+        },
       } satisfies Record<string, Full<Mapping>>,
     ],
-    { "libmap:v1:": "76ec24a907b2b300" },
+    // v2: failed lookups are marked (not misses); v1 tables held misses that were not answers
+    { "libmap:v2:": "99dd98f567070fcc" },
   ],
   [RD_FILES_CACHE_PREFIX, [[FILE]], { "rdfiles:v1:": "d509b69e25dff56b" }],
   // browse: built metas in KV, catalog pages in the Cache API (an hour, but past a deploy)
