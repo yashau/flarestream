@@ -44,6 +44,7 @@ export const FILTER_FIELDS = {
   preferChannels: "preferChannels",
   maxPerLanguage: "maxPerLanguage",
   hideUnreleased: "hideUnreleased",
+  precacheNext: "precacheNext",
   libraryCatalog: "libraryCatalog",
   browse: "browse",
   format: "format",
