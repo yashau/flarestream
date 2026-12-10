@@ -358,10 +358,15 @@ reinstall. Names and order are fixed in Stremio; Nuvio users can reorder and ren
 the app. Rows whose provider is not built yet answer an empty list, and meta for ids other
 than the library's answers 404 so clients fall back to Cinemeta.
 
-The TMDB rows and searches (`src/worker/browse/tmdb/`) need `TMDB_API_KEY`. Each page is one
-TMDB request (people search: two) and is cached per datacenter for 1–24 hours. They follow
-the addon's `browse` language, region (now playing, upcoming, streaming services), adult
-switch, certification cap and "hide unreleased" settings, and their items carry `tmdb:` ids.
+The TMDB rows and searches (`src/worker/browse/tmdb/`) need `TMDB_API_KEY`. A page is one
+TMDB request, except Trending with a genre (it reads 5–10 pages of the trending feed and
+keeps that genre), title search (1–3 pages, keeping only titles that contain the query's
+words) and people search (two). Pages are cached per datacenter for 1–24 hours. The rows
+follow the addon's `browse` language, region (now playing, upcoming, airing today, on the
+air, streaming services), adult switch, certification cap and "hide unreleased" settings,
+and their items carry `tmdb:` ids. Top Rated counts only titles out for six months with
+2000 votes (series: 1000); Now Playing and Upcoming leave out re-releases; people search
+leaves out talk shows and appearances as oneself.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 

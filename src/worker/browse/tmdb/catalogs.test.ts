@@ -8,7 +8,7 @@ import {
   toPreview,
   type TmdbItem,
 } from "./catalogs.ts";
-import { ctxWith, NOW, paramsOf, query, tmdbFetch } from "./test-helpers.ts";
+import { ctxWith, NOW, Paged, paramsOf, query, tmdbFetch } from "./test-helpers.ts";
 import { resolveBrowse, type BrowseSettings } from "@shared/browse.ts";
 
 const MATRIX: TmdbItem = {
@@ -77,14 +77,24 @@ describe("TMDB previews and paging", () => {
 });
 
 describe("TMDB catalog requests", () => {
-  it("uses the weekly trending list when nothing filters it, discover otherwise", () => {
+  it("uses the weekly trending list, filtered while read for a genre; discover only for a cap", () => {
     expect(request("movie", "fs.tmdb.trending", null)).toEqual({
       path: "/trending/movie/week",
       params: { language: "en-US", page: 1 },
     });
     const genre = request("series", "fs.tmdb.trending", "Drama");
-    expect(genre?.path).toBe("/discover/tv");
-    expect(genre?.params).toMatchObject({ with_genres: 18, sort_by: "popularity.desc" });
+    expect(genre?.path).toBe("/trending/tv/week");
+    expect(genre?.keep?.({ id: 1, genre_ids: [18, 80] })).toBe(true);
+    expect(genre?.keep?.({ id: 2, genre_ids: [35] })).toBe(false);
+    expect(request("series", "fs.tmdb.trending", "Nope")).toBeNull();
+    const unreleased = request(
+      "movie",
+      "fs.tmdb.trending",
+      null,
+      settings({ hideUnreleased: true }),
+    );
+    expect(unreleased?.keep?.({ id: 1, release_date: "2027-01-01" })).toBe(false);
+    expect(unreleased?.keep?.({ id: 1, release_date: "2026-01-01" })).toBe(true);
     const capped = request("movie", "fs.tmdb.trending", null, settings({ maxCertification: "PG" }));
     expect(capped?.path).toBe("/discover/movie");
   });
@@ -102,10 +112,21 @@ describe("TMDB catalog requests", () => {
         with_genres: 878,
       },
     });
+  });
+
+  it("keeps new titles with a few hundred eager votes out of Top Rated", () => {
     expect(request("series", "fs.tmdb.top_rated", null)?.params).toMatchObject({
       sort_by: "vote_average.desc",
-      "vote_count.gte": 500,
+      "vote_count.gte": 1000,
+      "first_air_date.lte": "2026-06-13",
       without_genres: "99,10763,10767",
+    });
+    const movie = request("movie", "fs.tmdb.top_rated", null, settings({ hideUnreleased: true }));
+    expect(movie?.params).toMatchObject({
+      "vote_count.gte": 2000,
+      // hide-unreleased never loosens the row's own bound
+      "primary_release_date.lte": "2026-06-13",
+      without_genres: "99",
     });
   });
 
@@ -116,20 +137,26 @@ describe("TMDB catalog requests", () => {
       "release_date.lte": "2026-12-10",
       with_release_type: "2|3",
       region: "GB",
+      // re-releases ("Dune" in IMAX again) have an old first release
+      "primary_release_date.gte": "2026-09-11",
       "vote_count.gte": null,
     });
     expect(request("movie", "fs.tmdb.upcoming", null, s)?.params).toMatchObject({
       "release_date.gte": "2026-12-11",
       "release_date.lte": "2027-02-08",
+      "primary_release_date.gte": "2026-09-11",
     });
-    expect(request("series", "fs.tmdb.airing_today", null)?.params).toMatchObject({
+    expect(request("series", "fs.tmdb.airing_today", null, s)?.params).toMatchObject({
       "air_date.gte": "2026-12-10",
       "air_date.lte": "2026-12-10",
       with_type: "2|3|4",
+      // the region's own shows, not every country's daily soaps
+      with_origin_country: "GB",
     });
     expect(request("series", "fs.tmdb.on_the_air", "Comedy")?.params).toMatchObject({
       "air_date.lte": "2026-12-17",
       with_genres: 35,
+      with_origin_country: "US",
     });
   });
 
@@ -182,6 +209,43 @@ describe("TMDB catalog requests", () => {
 });
 
 describe("TMDB catalog provider", () => {
+  it("serves a genre's trending titles from the trending feed, not popular discover", async () => {
+    // feed of 10 pages × 20; every fourth title is a drama
+    const feed = new Paged((page) => ({
+      page,
+      total_pages: 10,
+      results: Array.from({ length: 20 }, (_, i) => {
+        const n = (page - 1) * 20 + i + 1;
+        return { id: n, name: `Show ${n}`, genre_ids: n % 4 === 0 ? [18] : [35], vote_count: 9 };
+      }),
+    }));
+    const { f, urls } = tmdbFetch({ "/trending/tv/week": feed });
+    const ctx = ctxWith(f);
+    const first = await tmdbCatalogs.list(
+      query("series", "fs.tmdb.trending", { genre: "Drama" }),
+      ctx,
+    );
+    expect(first.metas.map((m) => m.id)).toEqual(
+      Array.from({ length: 20 }, (_, i) => `tmdb:${(i + 1) * 4}`),
+    );
+    expect(urls.map((u) => u.searchParams.get("page"))).toEqual(["1", "2", "3", "4", "5"]);
+    expect(urls.every((u) => u.pathname === "/3/trending/tv/week")).toBe(true);
+    const next = await tmdbCatalogs.list(
+      query("series", "fs.tmdb.trending", { genre: "Drama", skip: 20 }),
+      ctx,
+    );
+    expect(next.metas.map((m) => m.id)).toEqual(
+      Array.from({ length: 20 }, (_, i) => `tmdb:${(i + 21) * 4}`),
+    );
+    expect(f).toHaveBeenCalledTimes(15);
+    // past the scanned window: nothing more
+    const end = await tmdbCatalogs.list(
+      query("series", "fs.tmdb.trending", { genre: "Drama", skip: 60 }),
+      ctx,
+    );
+    expect(end.metas).toEqual([]);
+  });
+
   it("serves one page with one TMDB request", async () => {
     const { f, urls } = tmdbFetch({
       "/trending/tv/week": { page: 2, results: [BB], total_pages: 50 },

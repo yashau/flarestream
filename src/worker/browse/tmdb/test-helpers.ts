@@ -10,6 +10,14 @@ import type { BrowseCtx, CatalogExtraValues, CatalogQuery } from "../types.ts";
 
 export const NOW = Date.parse("2026-12-10T12:00:00.000Z");
 
+/** A route's answer, or one per TMDB page (`page` query param, 1 when absent). */
+export class Paged {
+  readonly pages: (page: number) => unknown;
+  constructor(pages: (page: number) => unknown) {
+    this.pages = pages;
+  }
+}
+
 /** A fetch that answers each TMDB path from `routes` (404 for anything else) and records URLs. */
 export function tmdbFetch(routes: Record<string, unknown>) {
   const urls: URL[] = [];
@@ -18,7 +26,10 @@ export function tmdbFetch(routes: Record<string, unknown>) {
     urls.push(url);
     const path = url.pathname.replace(/^\/3/, "");
     if (!Object.hasOwn(routes, path)) return new Response("{}", { status: 404 });
-    return new Response(JSON.stringify(routes[path]), {
+    const route = routes[path];
+    const body =
+      route instanceof Paged ? route.pages(Number(url.searchParams.get("page") ?? 1)) : route;
+    return new Response(JSON.stringify(body), {
       headers: { "content-type": "application/json" },
     });
   });
