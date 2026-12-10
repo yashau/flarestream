@@ -207,6 +207,9 @@ export function libraryStream(
     behaviorHints: { bingeGroup: `flarestream|fslib|${v.entry.item.hash}`, filename: v.name },
   };
   if (v.size !== null && stream.behaviorHints) stream.behaviorHints.videoSize = v.size;
+  if (v.file?.videoHash && stream.behaviorHints) {
+    stream.behaviorHints.videoHash = v.file.videoHash;
+  }
   return stream;
 }
 

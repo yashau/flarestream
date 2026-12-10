@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vite-plus/test";
 import type { SourceResult, StremioStream } from "../core/types.ts";
+import { formatStream } from "../engine/format.ts";
 import { encryptSecret } from "../lib/crypto.ts";
 import { FRESHNESS, visibilityBoundS } from "../freshness.ts";
 import {
@@ -81,6 +82,38 @@ describe("stream cache: formatting is applied when serving", () => {
     expect(h.integ.search).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the selected file's videoHash through the cached pool", async () => {
+    const engine = {
+      ...fakeEngine,
+      formatStream: ((c, ctx) => ({
+        ...fakeEngine.formatStream(c, ctx),
+        behaviorHints: c.file?.videoHash ? { videoHash: c.file.videoHash } : {},
+      })) satisfies typeof fakeEngine.formatStream,
+    };
+    const h = harness({ deps: { engine } });
+    h.integ.availability.mockImplementation(
+      async (hashes: string[]) =>
+        new Map(
+          hashes.map((hash) => [
+            hash,
+            {
+              cached: true,
+              files: [{ id: "7", name: "ep2.mkv", sizeBytes: 5, videoHash: "8e245d9679d31e12" }],
+            },
+          ]),
+        ),
+    );
+    const addon = await seedAddon(h.repo);
+    const hashes = (b: Body) => b.streams.map((s) => s.behaviorHints?.videoHash);
+    const first = await get(h, addon.token);
+    expect(hashes(first.body)).toEqual(first.body.streams.map(() => "8e245d9679d31e12"));
+    h.newIsolate();
+    h.setNow(T0 + 60_000);
+    const cached = await get(h, addon.token);
+    expect(h.integ.search).toHaveBeenCalledTimes(1);
+    expect(hashes(cached.body)).toEqual(hashes(first.body));
+  });
+
   it("the addon's name and token only shape formatting: renaming re-searches nothing", async () => {
     const h = harness();
     const addon = await seedAddon(h.repo);
@@ -88,6 +121,22 @@ describe("stream cache: formatting is applied when serving", () => {
     await h.repo.updateAddon({ ...addon, name: "Family" });
     const { body } = await get(h, addon.token);
     expect(body.streams[0]?.name).toContain("Family");
+    expect(h.integ.search).toHaveBeenCalledTimes(1);
+  });
+
+  it("a new stream style applies to the cached pool at once, without a search", async () => {
+    const h = harness({ deps: { engine: { ...fakeEngine, formatStream } } });
+    const addon = await seedAddon(h.repo);
+    const before = await get(h, addon.token);
+    expect(before.body.streams[0]?.name).toMatch(/^\[.+\] /);
+    await h.repo.updateAddon({
+      ...addon,
+      filters: { ...addon.filters, format: { style: "custom", name: "{addon} {resolution}" } },
+    });
+    const after = await get(h, addon.token);
+    expect(after.body.streams).toHaveLength(before.body.streams.length);
+    for (const s of after.body.streams) expect(s.name).toMatch(/^\S.* \d{3,4}p$/);
+    expect(after.body.streams[0]?.name.startsWith(addon.name)).toBe(true);
     expect(h.integ.search).toHaveBeenCalledTimes(1);
   });
 

@@ -80,6 +80,27 @@ describe("catalog dispatch", () => {
     expect(list).toHaveBeenCalledTimes(1);
   });
 
+  it("runs the enrichers' preview hooks after the page cache, on every request", async () => {
+    const list = listing([ITEM]);
+    let rating = "7.0";
+    const enricher: Enricher = {
+      name: "test",
+      enrich: async (m) => m,
+      enrichPreviews: (metas) => metas.map((m) => ({ ...m, imdbRating: rating })),
+    };
+    fake.tables = tables({
+      catalogs: new Map([["fs.tmdb.trending", { ids: [], list }]]),
+      enrichers: [enricher],
+    });
+    const { get } = await setup();
+    const first = await get("/catalog/movie/fs.tmdb.trending.json");
+    expect(first.body.metas).toEqual([{ ...ITEM, imdbRating: "7.0" }]);
+    rating = "8.0";
+    const again = await get("/catalog/movie/fs.tmdb.trending.json");
+    expect(again.body.metas).toEqual([{ ...ITEM, imdbRating: "8.0" }]);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
   it("answers a switched-off catalog from settings alone", async () => {
     const list = listing([ITEM]);
     fake.tables = tables({ catalogs: new Map([["fs.tmdb.trending", { ids: [], list }]]) });

@@ -1,5 +1,5 @@
 /**
- * "IMDb Top": Cinemeta's keyless `top` catalog
+ * "IMDb Top" without MDBList (imdb-top.ts): Cinemeta's keyless `top` catalog
  * (GET https://v3-cinemeta.strem.io/catalog/{type}/top[/genre=…&skip=…].json), 50 items a page,
  * already keyed by IMDb id. "All" asks without a genre. Cinemeta has no catalog ranked by IMDb
  * rating (its `imdbRating` catalog is "Featured", unordered), so this is its popularity order.

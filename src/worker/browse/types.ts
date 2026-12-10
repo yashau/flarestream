@@ -175,6 +175,11 @@ export interface MetaBuilder {
 export interface Enricher {
   name: string;
   enrich(meta: MetaDetail, q: MetaQuery, ctx: BrowseCtx): Promise<MetaDetail>;
+  /**
+   * Adds to a catalog page after its cache, from what this isolate already knows only: no
+   * remote call and no per-item KV read (a page has up to 100 items). Optional.
+   */
+  enrichPreviews?(metas: MetaPreview[], ctx: BrowseCtx): MetaPreview[];
 }
 
 /** What one provider folder's index.ts exports. */

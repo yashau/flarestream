@@ -228,6 +228,7 @@ function formatPool(
       meta,
       req,
       debrid: account.provider,
+      format: addon.filters.format,
     });
     streams.push(stream);
     hashes.push(c.infoHash);
@@ -316,6 +317,7 @@ function slim(c: Candidate): Candidate {
     id: c.file.id,
     name: c.file.name,
     sizeBytes: c.file.sizeBytes,
+    videoHash: c.file.videoHash,
   };
   const out: AllKeys<Candidate> = {
     infoHash: c.infoHash,

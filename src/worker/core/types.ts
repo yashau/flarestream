@@ -265,6 +265,8 @@ export interface DebridFile {
   id: string;
   name: string;
   sizeBytes: number;
+  /** OpenSubtitles hash (16 lower-case hex digits) when the provider lists it (TorBox) */
+  videoHash?: string;
 }
 
 export interface Availability {
@@ -363,6 +365,8 @@ export interface StremioStream {
     bingeGroup?: string;
     filename?: string;
     videoSize?: number;
+    /** OpenSubtitles hash of the file, for subtitle addons */
+    videoHash?: string;
     notWebReady?: boolean;
   };
 }
@@ -375,6 +379,8 @@ export interface FormatContext {
   req: MediaRequest;
   /** the addon's debrid service, named in the stream name's tag ("[TB⚡]"); absent: glyph only */
   debrid?: DebridProviderId;
+  /** the addon's stream style (FilterProfile.format); absent = Default */
+  format?: import("@shared/stream-format.ts").StreamFormat;
 }
 
 /**
