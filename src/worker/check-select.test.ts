@@ -4,7 +4,7 @@ import {
   checkBatch,
   checkBudget,
   checkSpread,
-  poolSpread,
+  poolByRank,
   secondRound,
   UNCHECKED_BUDGET,
   type ListLimits,
@@ -13,6 +13,7 @@ import type { Candidate } from "./core/types.ts";
 import { candidate } from "./engine/testing.ts";
 
 const LIMITS: ListLimits = { maxResults: 20, maxPerResolution: 5 };
+const UNCAPPED: ListLimits = { maxResults: 20, maxPerResolution: 0, maxPerLanguage: 0 };
 /** the language a test release counts under: its group name's prefix */
 const lang = (c: Candidate) => (c.result.title.includes("-FR") ? "fr" : "en");
 
@@ -30,6 +31,9 @@ const resOf = (list: Candidate[]) =>
     return m;
   }, {});
 const byHash = (list: Candidate[]) => new Map(list.map((c) => [c.infoHash, c]));
+/** the items of `ranked` that are in `picked`, in rank order */
+const inRankOrder = (ranked: Candidate[], picked: Candidate[]) =>
+  ranked.filter((c) => picked.includes(c));
 
 describe("checkBudget", () => {
   it("is one request of the provider's batch, or the unchecked bound", () => {
@@ -43,68 +47,74 @@ describe("checkBudget", () => {
 });
 
 describe("checkSpread", () => {
-  it("keeps everything that fits", () => {
-    const ranked = [...releases("2160p", 40), ...releases("1080p", 60), ...releases("720p", 30)];
+  it("takes releases best first, as many per resolution as its cap can show", () => {
+    const r2160 = releases("2160p", 40);
+    const r1080 = releases("1080p", 150);
+    const r720 = releases("720p", 98);
+    const ranked = [...r2160, ...r1080, ...r720];
     const s = checkSpread(ranked, 500, LIMITS, lang);
-    expect(s.taken).toHaveLength(130);
-    expect(s.cut.size).toBe(0);
-  });
-
-  it("reserves every resolution's share past a crowded global rank", () => {
-    // ranked: 2160p, then 1080p, then 720p; the first 100 by rank would hold no 720p
-    const ranked = [...releases("2160p", 40), ...releases("1080p", 150), ...releases("720p", 98)];
-    const s = checkSpread(ranked, 100, LIMITS, lang);
-    expect(s.taken).toHaveLength(100);
-    const per = resOf(s.taken);
-    for (const res of ["2160p", "1080p", "720p"]) {
-      expect(per[res]).toBeGreaterThanOrEqual(LIMITS.maxPerResolution * CACHE_MISS_FACTOR);
-    }
-    // within a resolution, by rank
-    const taken720 = s.taken.filter((c) => c.parsed.resolution === "720p");
-    expect(taken720).toEqual(ranked.filter((c) => c.parsed.resolution === "720p").slice(0, 30));
-    // the cut says where and why
-    const last = ranked.at(-1) as Candidate;
-    expect(s.cut.get(last.infoHash)).toBe(
-      "#98 at 720p; not among the 100 checked (33 kept per resolution)",
+    const perCap = LIMITS.maxPerResolution * CACHE_MISS_FACTOR;
+    expect(s.taken).toEqual([
+      ...r2160.slice(0, perCap),
+      ...r1080.slice(0, perCap),
+      ...r720.slice(0, perCap),
+    ]);
+    // the rest could not show under the addon's own cap: not checked, and the reason says so
+    expect(s.cut.get((r2160[perCap] as Candidate).infoHash)).toBe(
+      "#16 at 2160p; enough better 2160p releases are checked to fill its 5 places",
     );
   });
 
-  it("takes 500 releases of one resolution by rank", () => {
+  it("never takes a lower resolution ahead of a better release it could still show", () => {
+    const r2160 = releases("2160p", 200);
+    const r720 = releases("720p", 200);
+    const s = checkSpread([...r2160, ...r720], 120, UNCAPPED, lang);
+    // the list's 20 places, a miss margin each, all from the best releases
+    expect(s.taken).toEqual(r2160.slice(0, UNCAPPED.maxResults * CACHE_MISS_FACTOR));
+    expect(resOf(s.taken)).toEqual({ "2160p": 60 });
+    expect(s.cut.get((r720[0] as Candidate).infoHash)).toBe(
+      "#1 at 720p; enough better releases are checked to fill the 20 places",
+    );
+  });
+
+  it("keeps rank order when resolutions interleave", () => {
+    const a = releases("1080p", 30);
+    const b = releases("2160p", 30);
+    // a mixed ranking (another sort key first): 1080p, 2160p, 1080p, 2160p, ...
+    const ranked = a.flatMap((c, i) => [c, b[i] as Candidate]);
+    const s = checkSpread(ranked, 500, LIMITS, lang);
+    expect(s.taken).toEqual(inRankOrder(ranked, s.taken));
+    expect(s.taken).toEqual(ranked.slice(0, 30));
+  });
+
+  it("stops at the budget, best first", () => {
     const ranked = releases("1080p", 500);
-    const s = checkSpread(ranked, 100, LIMITS, lang);
+    const s = checkSpread(ranked, 100, { ...UNCAPPED, maxResults: 100 }, lang);
     expect(s.taken).toEqual(ranked.slice(0, 100));
-    expect(s.cut.size).toBe(400);
+    expect(s.cut.get((ranked[100] as Candidate).infoHash)).toBe(
+      "#101 at 1080p; past the 100 releases one cache-check request takes",
+    );
   });
 
-  it("with unlimited caps still keeps the share of each resolution and the best overall", () => {
-    const ranked = [...releases("2160p", 200), ...releases("720p", 200)];
-    const unlimited = { maxResults: 20, maxPerResolution: 0, maxPerLanguage: 0 };
-    const s = checkSpread(ranked, 120, unlimited, lang);
-    // 720p: its even share (60), 2160p: the best 60 overall, then by rank
-    expect(resOf(s.taken)).toEqual({ "2160p": 60, "720p": 60 });
-    // the best 60 overall (maxResults × the miss factor) are all in
-    expect(ranked.slice(0, 60).every((c) => s.taken.includes(c))).toBe(true);
-  });
-
-  it("reserves a capped language's best releases", () => {
+  it("skips a capped language once its places can fill, not before", () => {
     const en = releases("1080p", 300);
     const fr = releases("1080p", 20, "FR");
-    const limits = { ...LIMITS, maxPerLanguage: 2 };
+    const limits = { ...UNCAPPED, maxPerLanguage: 2 };
     const s = checkSpread([...en, ...fr], 100, limits, lang);
-    expect(s.taken.filter((c) => lang(c) === "fr")).toHaveLength(2 * CACHE_MISS_FACTOR);
-    // without the cap no French release would make it
-    expect(checkSpread([...en, ...fr], 100, LIMITS, lang).taken.some((c) => lang(c) === "fr")).toBe(
-      false,
-    );
+    expect(s.taken).toEqual([...en.slice(0, 6), ...fr.slice(0, 6)]);
+    // without the cap the list fills from the better English releases
+    const free = checkSpread([...en, ...fr], 100, UNCAPPED, lang);
+    expect(free.taken).toEqual(en.slice(0, 60));
   });
 
-  it("lets releases the account holds or a source says are cached ride outside the budget", () => {
-    const held = releases("1080p", 5).map((c) => ({ ...c, inLibrary: true }));
-    const said = releases("1080p", 5).map((c) => ({ ...c, result: { ...c.result, cached: true } }));
+  it("lets releases the account holds or a source says are cached ride and fill their places", () => {
+    const held = releases("1080p", 2).map((c) => ({ ...c, inLibrary: true }));
+    const said = releases("1080p", 2).map((c) => ({ ...c, result: { ...c.result, cached: true } }));
     const rest = releases("1080p", 200);
     const s = checkSpread([...held, ...said, ...rest], 100, LIMITS, lang);
     expect(s.riding).toEqual([...held, ...said]);
-    expect(s.taken).toEqual(rest.slice(0, 100));
+    // four of 1080p's five places are known to fill: one place's worth is checked
+    expect(s.taken).toEqual(rest.slice(0, CACHE_MISS_FACTOR));
   });
 });
 
@@ -112,14 +122,28 @@ describe("secondRound", () => {
   const checked = (list: Candidate[], cached: boolean) =>
     list.map((c) => ({ ...c, cached }) satisfies Candidate);
 
-  it("asks for a short resolution's next releases, cap × the miss factor", () => {
+  it("asks for a short resolution's next releases, best first", () => {
     const r2160 = releases("2160p", 30);
     const r720 = releases("720p", 60);
     const ranked = [...r2160, ...r720];
-    // all 2160p cached; the first 20 720p checked, all uncached
-    const done = byHash([...checked(r2160, true), ...checked(r720.slice(0, 20), false)]);
+    // the first round: 15 of each; 2160p all cached, 720p all uncached
+    const done = byHash([
+      ...checked(r2160.slice(0, 15), true),
+      ...checked(r720.slice(0, 15), false),
+    ]);
     const extra = secondRound(ranked, done, 100, LIMITS, true, lang);
-    expect(extra).toEqual(r720.slice(20, 20 + LIMITS.maxPerResolution * CACHE_MISS_FACTOR));
+    expect(extra).toEqual(r720.slice(15, 15 + LIMITS.maxPerResolution * CACHE_MISS_FACTOR));
+  });
+
+  it("asks for a better resolution's open places before a worse one's", () => {
+    const r2160 = releases("2160p", 120);
+    const r720 = releases("720p", 120);
+    // the first round's 60 2160p: ten cached
+    const first = r2160.slice(0, 60);
+    const done = byHash([...checked(first.slice(0, 10), true), ...checked(first.slice(10), false)]);
+    const extra = secondRound([...r2160, ...r720], done, 100, UNCAPPED, true, lang);
+    // ten places open, a miss margin each, from the next 2160p
+    expect(extra).toEqual(r2160.slice(60, 90));
   });
 
   it("stays within one batch", () => {
@@ -128,7 +152,7 @@ describe("secondRound", () => {
     expect(secondRound(r, done, 4, LIMITS, true, lang)).toHaveLength(4);
   });
 
-  it("asks nothing when uncached releases are served anyway, or buckets are full", () => {
+  it("asks nothing when uncached releases are served anyway, or the places are filled", () => {
     const r = releases("1080p", 60);
     const none = byHash(checked(r.slice(0, 20), false));
     expect(secondRound(r, none, 100, LIMITS, false, lang)).toEqual([]);
@@ -145,20 +169,17 @@ describe("secondRound", () => {
   });
 });
 
-describe("poolSpread", () => {
-  it("keeps each resolution's share and the rank order", () => {
+describe("poolByRank", () => {
+  it("keeps the best by rank, whatever their resolution", () => {
     const ranked = [...releases("2160p", 150), ...releases("720p", 50)];
-    const { kept, cut } = poolSpread(ranked, 99);
-    expect(kept).toHaveLength(99);
-    expect(resOf(kept)).toEqual({ "2160p": 50, "720p": 49 });
-    expect(kept).toEqual(ranked.filter((c) => kept.includes(c)));
-    expect(cut.get((ranked.at(-1) as Candidate).infoHash)).toBe(
-      "#50 at 720p; not among the pool's 99 (50 kept per resolution)",
-    );
+    const { kept, cut } = poolByRank(ranked, 99);
+    expect(kept).toEqual(ranked.slice(0, 99));
+    expect(resOf(kept)).toEqual({ "2160p": 99 });
+    expect(cut.get((ranked[99] as Candidate).infoHash)).toBe("#100 by rank; past the pool's 99");
   });
 
   it("returns a short list as it is", () => {
     const ranked = releases("1080p", 10);
-    expect(poolSpread(ranked, 99).kept).toEqual(ranked);
+    expect(poolByRank(ranked, 99).kept).toEqual(ranked);
   });
 });

@@ -167,50 +167,81 @@ afterEach(() => {
   clearBudgetMemory();
 });
 
-describe("cache-check budget (Neagley S01E08, 288 torrents)", () => {
-  it("checks every resolution and shows five of each (TorBox, everything cached)", async () => {
+/** every release not sent to the check was left out by a cap of the addon's own, not a quota */
+const CAP_CUT =
+  /^#\d+ at (2160p|1080p|720p); enough better (\1 releases are checked to fill its 5 places|releases are checked to fill the 20 places)$/;
+
+/** each resolution shows its best ranked releases: the caps cut the ranked list, nothing else */
+function expectBestByRank(rows: PreviewExplainRow[]) {
+  for (const res of ["2160p", "1080p", "720p"]) {
+    const ranked = rows
+      .filter((r) => r.resolution === res && r.rank !== null)
+      .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+    const shown = ranked.filter((r) => r.fate === "shown");
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown).toEqual(ranked.slice(0, shown.length));
+  }
+}
+
+describe("cache-check selection (Neagley S01E08, 288 torrents)", () => {
+  it("checks best first, as many per resolution as its cap can show (TorBox, all cached)", async () => {
     const out = await preview(PROFILE);
-    // one request covers the whole answer
     expect(out.checks).toHaveLength(1);
-    expect(out.reachedPerRes["720p"]).toBe(98);
+    // five places per resolution, three checked per place for cache misses (2160p: plus
+    // the hashed twin of one of its releases, which rides along)
+    expect(out.reachedPerRes).toEqual({ "2160p": 16, "1080p": 15, "720p": 15 });
     expect(out.shownPerRes).toEqual({ "2160p": 5, "1080p": 5, "720p": 5 });
     expect(out.body.streams).toHaveLength(15);
+    expectBestByRank(out.rows);
     // the packs the person missed reach the check
     for (const pack of [NTB_PACK, BLACKTV_DV, BLACKTV_HDR, FRQC_PACK]) {
       expect(rowOf(out.rows, pack)?.cached).toBe(true);
     }
-    expect(out.rows.some((r) => r.fate === "prefilter-cap")).toBe(false);
+    const cut = out.rows.filter((r) => r.fate === "prefilter-cap");
+    expect(cut.length).toBeGreaterThan(0);
+    for (const r of cut) expect(r.detail).toMatch(CAP_CUT);
   });
 
-  it("spreads a one-request budget over the resolutions (Premiumize, 100 per request)", async () => {
+  it("takes the same releases from a smaller batch (Premiumize, 100 per request)", async () => {
     const out = await preview(PROFILE, { provider: "premiumize" });
     expect(checkBudget("premiumize")).toBe(100);
-    expect(out.checks).toEqual([100]);
-    // every resolution gets far more than its cap × the miss factor (15); the best overall
-    // (maxResults × the miss factor) take the rest
-    for (const n of Object.values(out.reachedPerRes)) expect(n).toBeGreaterThanOrEqual(30);
-    expect(out.rows.filter((r) => r.cached !== null)).toHaveLength(100);
+    expect(out.checks).toEqual([46]);
+    expect(out.reachedPerRes).toEqual({ "2160p": 16, "1080p": 15, "720p": 15 });
     expect(out.shownPerRes).toEqual({ "2160p": 5, "1080p": 5, "720p": 5 });
-    // the cut is explained by its place and the budget
-    const cut = out.rows.find((r) => r.fate === "prefilter-cap" && r.resolution === "720p");
-    expect(cut?.detail).toMatch(
-      /^#\d+ at 720p; not among the 100 checked \(33 kept per resolution\)$/,
+    expectBestByRank(out.rows);
+    const cut = out.rows.find((r) => r.fate === "prefilter-cap" && r.resolution === "2160p");
+    expect(cut?.detail).toBe(
+      "#16 at 2160p; enough better 2160p releases are checked to fill its 5 places",
     );
   });
 
-  it("asks once more for a resolution the uncached left short, and never more", async () => {
-    // only the 720p torrents past the first 40 of them are cached
+  it("without a per-resolution cap fills the list from the best resolution, checking no 720p", async () => {
+    const out = await preview({ ...PROFILE, maxPerResolution: 0 });
+    expect(out.checks).toHaveLength(1);
+    expect(out.body.streams).toHaveLength(20);
+    expect(out.shownPerRes).toEqual({ "2160p": 20, "1080p": 0, "720p": 0 });
+    // the list's 20 places, three checked per place, best first: all 40 2160p (and one
+    // twin), then 1080p
+    expect(out.reachedPerRes).toEqual({ "2160p": 41, "1080p": 20, "720p": 0 });
+    const cut720 = out.rows.find((r) => r.fate === "prefilter-cap" && r.resolution === "720p");
+    expect(cut720?.detail).toBe(
+      "#1 at 720p; enough better releases are checked to fill the 20 places",
+    );
+  });
+
+  it("asks once more, best first, for places the uncached left open", async () => {
+    // the first twenty 720p torrents are not cached
     const s720 = episodes("720p", 98, "S").map(hashOf);
-    const cachedOnes = new Set(s720.slice(40));
+    const uncached = new Set(s720.slice(0, 20));
     const out = await preview(PROFILE, {
       provider: "premiumize",
-      cached: (h) => !s720.includes(h) || cachedOnes.has(h),
+      cached: (h) => !uncached.has(h),
     });
     expect(out.checks).toHaveLength(2);
     expect(out.checks.length).toBeLessThanOrEqual(CHECK_REQUESTS_MAX);
-    // the second asks only for 720p: five missing places × the miss factor
+    // the second asks only for 720p, the next ones by rank: five open places × the miss factor
     expect(out.checks[1]).toBe(15);
-    expect(out.shownPerRes["720p"]).toBe(5);
+    expect(out.reachedPerRes["720p"]).toBe(30);
     expect(out.shownPerRes).toEqual({ "2160p": 5, "1080p": 5, "720p": 5 });
   });
 
@@ -226,7 +257,7 @@ describe("cache-check budget (Neagley S01E08, 288 torrents)", () => {
     }
   });
 
-  it("sends nothing to a provider without a cache check, and still shows every resolution", async () => {
+  it("sends nothing to a provider without a cache check, and shows the caps' best", async () => {
     const out = await preview(PROFILE, { provider: "realdebrid" });
     expect(out.checks).toEqual([]);
     expect(out.shownPerRes).toEqual({ "2160p": 5, "1080p": 5, "720p": 5 });
@@ -237,14 +268,7 @@ describe("cache-check budget (Neagley S01E08, 288 torrents)", () => {
       { ...PROFILE, cachedOnly: false },
       { provider: "premiumize", cached: () => false },
     );
-    expect(out.checks).toEqual([100]);
+    expect(out.checks).toEqual([46]);
     expect(out.shownPerRes).toEqual({ "2160p": 5, "1080p": 5, "720p": 5 });
-  });
-
-  it("with unlimited per-resolution caps fills the list by rank", async () => {
-    const out = await preview({ ...PROFILE, maxPerResolution: 0 });
-    expect(out.checks).toHaveLength(1);
-    expect(out.body.streams).toHaveLength(20);
-    expect(out.shownPerRes["2160p"]).toBe(20);
   });
 });

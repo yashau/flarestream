@@ -35,12 +35,12 @@ const FATE_HELP: Record<PreviewFate, string> = {
   capped: "passed everything; cut by the result limits",
   twin: "the same file or release as another stream (a hidden backup)",
   failed: "recently failed to play",
-  "pool-cap": "not among the ranked pool's streams (each resolution keeps its share)",
+  "pool-cap": "not among the ranked pool's best streams",
   "not-cached": "not cached, and only cached streams are served",
   dropped: "dropped by a filter rule",
   "no-hash": "its info hash could not be resolved",
   "prefilter-cap":
-    "not sent to the debrid cache check: its budget went to better releases (each resolution keeps its share)",
+    "not sent to the debrid cache check: better releases already fill the places your result limits leave it",
   "no-match": "not the requested title or episode",
 };
 

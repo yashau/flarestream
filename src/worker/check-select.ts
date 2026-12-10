@@ -2,31 +2,28 @@
  * Which candidates the debrid cache check sees (pipeline step 4, plus one bounded second
  * round in step 6), and which checked ones make the ranked pool (step 7).
  *
- * The person's list is limited per resolution (maxPerResolution), per language
- * (maxPerLanguage) and overall (maxResults), and with cachedOnly an uncached release drops
- * out after the check. A cut by one global ranking (its first N) can leave a whole
- * resolution unchecked, so none of it shows however much of it is cached. Instead:
+ * FlareStream adds no quotas of its own: the person's list is what their addon's sort ranks
+ * best, limited only by the addon's own maxResults, maxPerResolution and maxPerLanguage
+ * (0: unlimited), applied after ranking. The cache check follows the same priority:
  *
  * - The addon's hard filters and the same-release collapse run before (pipeline.ts), so
- *   nothing a filter would drop and no duplicate takes a slot.
- * - The budget is what the provider answers in CHECK_REQUESTS_FIRST request(s) (its
- *   descriptor's cacheCheckBatch). A provider without a cache check costs no request; its
- *   budget (UNCHECKED_BUDGET) only bounds the work after the cut.
- * - Every bucket that limits the list keeps its own best releases: each resolution
- *   max(cap × CACHE_MISS_FACTOR, an even share of the budget), each language
- *   cap × CACHE_MISS_FACTOR (when maxPerLanguage is set), the whole list
- *   maxResults × CACHE_MISS_FACTOR. Reserved releases are taken by their place relative to
- *   their reservation (a round robin across buckets), the rest of the budget by the rank.
+ *   nothing a filter would drop and no duplicate takes a place.
+ * - The candidates are walked best first (the addon's sort) and taken in that order. A
+ *   candidate is skipped only when the addon's caps could not show it: its resolution (or
+ *   capped language) already has enough better candidates checked to fill its cap, allowing
+ *   for cache misses (CACHE_MISS_FACTOR checked per place; a bound, not a quota). The walk
+ *   stops once the checked candidates can fill maxResults the same way, or at the budget:
+ *   what the provider answers in CHECK_REQUESTS_FIRST request(s) (its descriptor's
+ *   cacheCheckBatch). A provider without a cache check costs no request; its budget
+ *   (UNCHECKED_BUDGET) only bounds the work after the cut.
  * - Releases whose cache state is already as good as known (in the account's library, or
- *   said cached by the learned database or a source) take no budget: they count toward their
- *   buckets and ride in the check only while room is left (for the file list).
- * - After the check, a bucket still short of its cap (too many uncached) gets one more
- *   request with its next-best releases (secondRound), so a search makes at most
- *   CHECK_REQUESTS_MAX cache-check requests.
+ *   said cached by the learned database or a source) take no budget: they fill their places
+ *   in the walk and ride in the check only while room is left (for the file list).
+ * - After the check, when the uncached left places the caps still leave open, one more
+ *   request asks for the next unchecked candidates, again best first (secondRound), so a
+ *   search makes at most CHECK_REQUESTS_MAX cache-check requests.
  *
- * The pool (poolSpread) keeps up to REFILL_POOL_MAX of the checked releases the same way,
- * with an even share per resolution that does not depend on the serve-time caps (the pool
- * is cached and served under whatever caps apply then).
+ * The pool (poolByRank) keeps the checked releases in rank order, the best REFILL_POOL_MAX.
  */
 import type { DebridProviderId } from "@shared/api.ts";
 import { DEBRID_PROVIDER_INFO } from "@shared/debrid-providers.ts";
@@ -34,13 +31,13 @@ import type { FilterProfile } from "@shared/filters.ts";
 import type { Candidate } from "./core/types.ts";
 
 /**
- * Each capped bucket gets this many times its cap checked: its cap still fills when a third
- * of its best releases are cached.
+ * Candidates checked per place of a cap: the place still fills when a third of them are
+ * cached. A bound on what the check takes, never a reservation.
  */
 export const CACHE_MISS_FACTOR = 3;
 /** cache-check requests the first round may use */
 export const CHECK_REQUESTS_FIRST = 1;
-/** cache-check requests one search may use in all: the first round plus one for short buckets */
+/** cache-check requests one search may use in all: the first round plus one for open places */
 export const CHECK_REQUESTS_MAX = 2;
 /**
  * Providers without a cache check: no request is spent, so the cut only bounds the work after
@@ -67,105 +64,92 @@ export function likelyCached(c: Pick<Candidate, "inLibrary" | "result">): boolea
   return c.inLibrary === true || c.result.cached === true;
 }
 
-/** the resolution's cap (0: it does not limit the list) */
-function resolutionCap(limits: ListLimits): number {
-  return limits.maxPerResolution > 0 ? Math.min(limits.maxPerResolution, limits.maxResults) : 0;
-}
-
-function languageCap(limits: ListLimits): number {
-  const l = limits.maxPerLanguage ?? 0;
-  return l > 0 ? Math.min(l, limits.maxResults) : 0;
-}
-
-interface Dim {
-  key: (c: Candidate) => string;
-  /** releases of the bucket kept ahead of the rank fill (0: none) */
-  reserve: number;
-}
-
-/** 0-based place of each item within its bucket of `dim`, in rank order */
-function places(ranked: readonly Candidate[], dim: Dim): number[] {
-  const seen = new Map<string, number>();
-  return ranked.map((c) => {
-    const k = dim.key(c);
-    const n = seen.get(k) ?? 0;
-    seen.set(k, n + 1);
-    return n;
-  });
-}
-
-export interface Spread {
-  /** in priority order: reserved releases round robin, then by rank */
-  taken: Candidate[];
-  /** likely-cached releases kept outside the budget (check them only with room left) */
-  riding: Candidate[];
-  /** why each release that was cut was cut, by lowercase info hash (or pending key) */
-  cut: Map<string, string>;
-}
+/** the bucket of maxPerLanguage a release counts under */
+export type LanguageOf = (c: Candidate) => string;
 
 const keyOf = (c: Candidate) => c.infoHash.toLowerCase();
 
 /**
- * At most `budget` of `ranked` (best first), the reserved places of every dimension first.
- * `free` releases are always kept, outside the budget, but count toward their buckets.
+ * The places of the person's list that candidates walked best first can expect to fill,
+ * under the addon's own caps. Counted in 1/CACHE_MISS_FACTOR places (integers): a release
+ * known to show fills a whole place, an unchecked one sent to the check a 1/CACHE_MISS_FACTOR
+ * place, by expectation.
  */
-function spread(
-  ranked: readonly Candidate[],
-  budget: number,
-  dims: Dim[],
-  free: (c: Candidate) => boolean,
-  why: (c: Candidate, place: number) => string,
-): Spread {
-  const active = dims.filter((d) => d.reserve > 0);
-  const at = active.map((d) => places(ranked, d));
-  const resPlaces = places(ranked, { key: (c) => c.parsed.resolution, reserve: 1 });
-  const priority = ranked.map((_, i) =>
-    Math.min(...active.map((d, j) => (at[j]?.[i] ?? 0) / d.reserve)),
-  );
-  const riding: Candidate[] = [];
-  const order: number[] = [];
-  ranked.forEach((c, i) => (free(c) ? riding.push(c) : order.push(i)));
-  const reserved = (i: number) => (priority[i] ?? Infinity) < 1;
-  order.sort((a, b) => {
-    const ra = reserved(a);
-    const rb = reserved(b);
-    if (ra !== rb) return ra ? -1 : 1;
-    return ra ? (priority[a] ?? 0) - (priority[b] ?? 0) || a - b : a - b;
-  });
-  const taken = order.slice(0, Math.max(0, budget)).map((i) => ranked[i] as Candidate);
-  const cut = new Map<string, string>();
-  for (const i of order.slice(Math.max(0, budget))) {
-    const c = ranked[i] as Candidate;
-    cut.set(keyOf(c), why(c, (resPlaces[i] ?? 0) + 1));
+class Places {
+  private readonly res = new Map<string, number>();
+  private readonly lang = new Map<string, number>();
+  private filled = 0;
+  private readonly resCap: number;
+  private readonly langCap: number;
+  private readonly limits: ListLimits;
+  private readonly languageOf: LanguageOf;
+
+  constructor(limits: ListLimits, languageOf: LanguageOf) {
+    this.limits = limits;
+    this.languageOf = languageOf;
+    const perLanguage = limits.maxPerLanguage ?? 0;
+    this.resCap = limits.maxPerResolution > 0 ? limits.maxPerResolution : 0;
+    this.langCap = perLanguage > 0 ? perLanguage : 0;
   }
-  return { taken, riding, cut };
+
+  /** the list's places are all expected filled */
+  full(): boolean {
+    return this.filled >= this.limits.maxResults * CACHE_MISS_FACTOR;
+  }
+
+  /** why `c` could not take a place the caps leave open (null: it can) */
+  blocked(c: Candidate): string | null {
+    const r = c.parsed.resolution;
+    if (this.resCap > 0 && (this.res.get(r) ?? 0) >= this.resCap * CACHE_MISS_FACTOR) {
+      return `enough better ${r} releases are checked to fill its ${this.resCap} places`;
+    }
+    const l = this.languageOf(c);
+    if (this.langCap > 0 && (this.lang.get(l) ?? 0) >= this.langCap * CACHE_MISS_FACTOR) {
+      return `enough better ${l} releases are checked to fill its ${this.langCap} places`;
+    }
+    return null;
+  }
+
+  /** `c` fills `units` (1/CACHE_MISS_FACTOR places), as far as its caps leave room */
+  add(c: Candidate, units: number): void {
+    const r = c.parsed.resolution;
+    const l = this.languageOf(c);
+    const roomOf = (have: number, cap: number) =>
+      cap > 0 ? Math.max(0, cap * CACHE_MISS_FACTOR - have) : units;
+    const n = Math.min(
+      units,
+      roomOf(this.res.get(r) ?? 0, this.resCap),
+      roomOf(this.lang.get(l) ?? 0, this.langCap),
+    );
+    this.res.set(r, (this.res.get(r) ?? 0) + n);
+    if (this.langCap > 0) this.lang.set(l, (this.lang.get(l) ?? 0) + n);
+    this.filled += n;
+  }
 }
 
-/** the bucket of maxPerLanguage a release counts under */
-export type LanguageOf = (c: Candidate) => string;
+export interface Spread {
+  /** sent to the check, best first */
+  taken: Candidate[];
+  /** likely-cached releases kept outside the budget (check them only with room left) */
+  riding: Candidate[];
+  /** why each release that was not taken was left out, by lowercase info hash (or pending key) */
+  cut: Map<string, string>;
+}
 
-function checkDims(
-  ranked: readonly Candidate[],
-  budget: number,
-  limits: ListLimits,
-  languageOf: LanguageOf,
-): { dims: Dim[]; perResolution: number } {
-  const resolutions = new Set(ranked.map((c) => c.parsed.resolution)).size;
-  const share = resolutions > 0 ? Math.floor(budget / resolutions) : 0;
-  const perResolution = Math.max(resolutionCap(limits) * CACHE_MISS_FACTOR, share);
-  return {
-    perResolution,
-    dims: [
-      { key: (c) => c.parsed.resolution, reserve: perResolution },
-      { key: languageOf, reserve: languageCap(limits) * CACHE_MISS_FACTOR },
-      { key: () => "", reserve: limits.maxResults * CACHE_MISS_FACTOR },
-    ],
-  };
+/** 1-based place of each item within its resolution, in rank order */
+function resolutionPlaces(ranked: readonly Candidate[]): number[] {
+  const seen = new Map<string, number>();
+  return ranked.map((c) => {
+    const n = (seen.get(c.parsed.resolution) ?? 0) + 1;
+    seen.set(c.parsed.resolution, n);
+    return n;
+  });
 }
 
 /**
- * The first round: which of the filtered, collapsed, ranked releases go to the cache check
- * (`taken`, at most `budget`), and the likely-cached ones that ride along (`riding`).
+ * The first round: which of the filtered, collapsed, ranked releases (best first) go to the
+ * cache check (`taken`, at most `budget`, in rank order), and the likely-cached ones that ride
+ * along (`riding`).
  */
 export function checkSpread(
   ranked: readonly Candidate[],
@@ -173,28 +157,44 @@ export function checkSpread(
   limits: ListLimits,
   languageOf: LanguageOf,
 ): Spread {
-  const { dims, perResolution } = checkDims(ranked, budget, limits, languageOf);
-  return spread(
-    ranked,
-    budget,
-    dims,
-    likelyCached,
-    (c, place) =>
-      `#${place} at ${c.parsed.resolution}; not among the ${budget} checked ` +
-      `(${perResolution} kept per resolution)`,
-  );
+  const places = new Places(limits, languageOf);
+  const at = resolutionPlaces(ranked);
+  const taken: Candidate[] = [];
+  const riding: Candidate[] = [];
+  const cut = new Map<string, string>();
+  ranked.forEach((c, i) => {
+    if (likelyCached(c)) {
+      riding.push(c);
+      if (!places.blocked(c)) places.add(c, CACHE_MISS_FACTOR);
+      return;
+    }
+    const why =
+      taken.length >= budget
+        ? `past the ${budget} releases one cache-check request takes`
+        : places.full()
+          ? `enough better releases are checked to fill the ${limits.maxResults} places`
+          : places.blocked(c);
+    if (why) {
+      cut.set(keyOf(c), `#${at[i] ?? 0} at ${c.parsed.resolution}; ${why}`);
+      return;
+    }
+    taken.push(c);
+    places.add(c, 1);
+  });
+  return { taken, riding, cut };
 }
 
-/** counts toward its buckets after the check: it can show under the addon's filters */
+/** fills a place after the check: it can show under the addon's filters */
 function usable(c: Candidate, cachedOnly: boolean): boolean {
   return c.inLibrary === true || c.cached !== false || !cachedOnly;
 }
 
 /**
- * The second round: after the check, each bucket (resolution, language, the whole list) whose
- * usable releases still fall short of its cap gets its next-best unchecked releases with a
- * known hash, CACHE_MISS_FACTOR per missing place, at most `batch` in all (one request).
- * Nothing when every bucket is full (always so without cachedOnly: uncached ones still show).
+ * The second round: the first round's ranked releases are walked again, best first. A checked
+ * release that can show fills its place; an unchecked one with a known hash is asked for when
+ * a place it could take is still open, until the list's places are expected filled or `batch`
+ * are asked (one request). Nothing when every place is filled (always so without cachedOnly:
+ * uncached ones still show).
  *
  * `ranked`: the first round's ranked releases; `checked`: what the check answered for, by hash.
  */
@@ -206,66 +206,32 @@ export function secondRound(
   cachedOnly: boolean,
   languageOf: LanguageOf,
 ): Candidate[] {
-  // counted in 1/CACHE_MISS_FACTOR places (integers): a usable release fills a whole place,
-  // an unchecked one asked for now a 1/CACHE_MISS_FACTOR place, by expectation
-  const whole = CACHE_MISS_FACTOR;
-  const resCap = resolutionCap(limits) * whole;
-  const langCap = languageCap(limits) * whole;
-  const have = { res: new Map<string, number>(), lang: new Map<string, number>() };
-  const add = (c: Candidate, n: number) => {
-    const r = c.parsed.resolution;
-    have.res.set(r, (have.res.get(r) ?? 0) + n);
-    if (langCap > 0) {
-      const l = languageOf(c);
-      have.lang.set(l, (have.lang.get(l) ?? 0) + n);
-    }
-  };
-  const open: Candidate[] = [];
-  for (const c of ranked) {
-    const done = checked.get(keyOf(c));
-    if (done) {
-      if (usable(done, cachedOnly)) add(c, whole);
-    } else if (/^[0-9a-f]{40}$/.test(keyOf(c))) open.push(c);
-  }
-  /** the list's expected length: each resolution counts up to its cap */
-  const listLength = () =>
-    [...have.res.values()].reduce((n, v) => n + (resCap > 0 ? Math.min(resCap, v) : v), 0);
+  const places = new Places(limits, languageOf);
   const out: Candidate[] = [];
-  for (const c of open) {
-    if (out.length >= batch || listLength() >= limits.maxResults * whole) break;
-    if (resCap > 0 && (have.res.get(c.parsed.resolution) ?? 0) >= resCap) continue;
-    if (langCap > 0 && (have.lang.get(languageOf(c)) ?? 0) >= langCap) continue;
-    out.push(c);
-    add(c, 1);
+  for (const c of ranked) {
+    if (places.full() || out.length >= batch) break;
+    const done = checked.get(keyOf(c));
+    if (done || likelyCached(c)) {
+      if (usable(done ?? c, cachedOnly) && !places.blocked(c)) places.add(c, CACHE_MISS_FACTOR);
+    } else if (/^[0-9a-f]{40}$/.test(keyOf(c)) && !places.blocked(c)) {
+      out.push(c);
+      places.add(c, 1);
+    }
   }
   return out;
 }
 
-/** the pool's share of each resolution: an even split of `max` (the caps apply when serving) */
-export function poolShare(ranked: readonly Candidate[], max: number): number {
-  const resolutions = new Set(ranked.map((c) => c.parsed.resolution)).size;
-  return resolutions > 0 ? Math.ceil(max / resolutions) : max;
-}
-
 /**
- * The pool: at most `max` of `ranked` (best first), each resolution's best `poolShare` kept
- * ahead of the rank fill; returned in rank order.
+ * The pool: the best `max` of `ranked` (best first), in rank order. The addon's caps apply
+ * when serving.
  */
-export function poolSpread(
+export function poolByRank(
   ranked: readonly Candidate[],
   max: number,
 ): { kept: Candidate[]; cut: Map<string, string> } {
-  if (ranked.length <= max) return { kept: [...ranked], cut: new Map() };
-  const share = poolShare(ranked, max);
-  const { taken, cut } = spread(
-    ranked,
-    max,
-    [{ key: (c) => c.parsed.resolution, reserve: share }],
-    () => false,
-    (c, place) =>
-      `#${place} at ${c.parsed.resolution}; not among the pool's ${max} ` +
-      `(${share} kept per resolution)`,
-  );
-  const index = new Map(ranked.map((c, i) => [c, i]));
-  return { kept: taken.sort((a, b) => (index.get(a) ?? 0) - (index.get(b) ?? 0)), cut };
+  const cut = new Map<string, string>();
+  ranked.slice(max).forEach((c, i) => {
+    cut.set(keyOf(c), `#${max + i + 1} by rank; past the pool's ${max}`);
+  });
+  return { kept: ranked.slice(0, max), cut };
 }

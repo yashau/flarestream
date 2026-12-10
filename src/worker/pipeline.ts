@@ -1,7 +1,7 @@
 /**
  * Stream search pipeline for one addon + request:
- *   meta -> sources -> parse/match -> filters + the cache check's share (check-select.ts)
- *   -> resolve hashes -> debrid availability (one request, plus one for buckets left short)
+ *   meta -> sources -> parse/match -> filters + what the cache check takes (check-select.ts)
+ *   -> resolve hashes -> debrid availability (one request, plus one for places left open)
  *   -> pick file -> final filter/rank into a pool (KV-cached, pool-cache.ts)
  *   -> per request: drop failed hashes, apply the addon's limits, format the served entries.
  *
@@ -42,7 +42,7 @@ import {
   checkBudget,
   checkSpread,
   likelyCached,
-  poolSpread,
+  poolByRank,
   secondRound,
   type LanguageOf,
 } from "./check-select.ts";
@@ -389,8 +389,8 @@ function rankPool(
   };
   const releases = pinnedFirst(collapseGroups(candidates), pinned);
   const kept = releases.flatMap((g) => g.slice(0, 1));
-  // every resolution keeps its share of the pool, whatever the global rank (check-select.ts)
-  const pool = poolSpread(
+  // the pool keeps the best releases by the addon's own priority (check-select.ts)
+  const pool = poolByRank(
     engine.applyFilters(kept, { ...poolProfile, maxResults: kept.length }, req, meta, hints),
     REFILL_POOL_MAX,
   );
@@ -488,9 +488,9 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
   });
   matchStep?.(`${totalFound} results, ${matching.length} match`);
 
-  // 4. the addon's filters (all but cachedOnly) and the same-release collapse, then the cache
-  // check's share, spread over the buckets the person's list is capped by (check-select.ts);
-  // duplicates of one release count once (sources/twins.ts)
+  // 4. the addon's filters (all but cachedOnly) and the same-release collapse, then what the
+  // cache check takes, best first by the addon's sort, skipping what its own caps could not
+  // show (check-select.ts); duplicates of one release count once (sources/twins.ts)
   const preStep = step("prefilter");
   const preProfile: FilterProfile = {
     ...addon.filters,
@@ -608,7 +608,7 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
       return false;
     }
   };
-  // within the budget: the pinned pack, the spread's picks, then the likely-cached ones
+  // within the budget: the pinned pack, the picks best first, then the likely-cached ones
   const riding = new Set(spread.riding.map((c) => c.infoHash.toLowerCase()));
   const place = (c: Candidate) => (c.infoHash === pinned ? 0 : riding.has(c.infoHash) ? 2 : 1);
   const first = [...candidates].sort((a, b) => place(a) - place(b)).slice(0, budget);
@@ -618,7 +618,7 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
   const firstMs = now() - firstAt;
   if (answered1 === null) complete = false;
   if (answered1 && batch !== null) {
-    // buckets the uncached left short of their cap: one more request, for them only
+    // places the uncached left open under the caps: one more request, best first
     const extra = secondRound(
       ranked,
       byHash,
