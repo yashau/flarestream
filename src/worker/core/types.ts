@@ -11,28 +11,30 @@ export type MediaType = "movie" | "series";
 /** What Stremio/Nuvio asked for, normalised. */
 export interface MediaRequest {
   type: MediaType;
-  /** raw id from the client: "tt123", "tt123:1:2", "tmdb:456", "tmdb:456:1:2" */
+  /** raw id from the client: "tt123", "tt123:1:2", "tmdb:456", "tmdb:456:1:2", "tvdb:789", "tvdb:789:1:2" */
   rawId: string;
   imdbId: string | null;
   tmdbId: number | null;
+  /** TheTVDB id when the client sent a tvdb: id (optional so existing literals stay valid) */
+  tvdbId?: number | null;
   season: number | null;
   episode: number | null;
 }
 
-/** Resolved metadata for a request (TMDB primary, IMDb/OMDb fallback). */
+/** Resolved metadata for a request (TMDB primary; TVDB, Cinemeta and IMDb suggestions as fallbacks). */
 export interface MediaMeta {
   type: MediaType;
   imdbId: string | null;
   tmdbId: number | null;
+  /** TheTVDB id, when known (optional so existing literals stay valid) */
+  tvdbId?: number | null;
   title: string;
   /** original + alternative titles useful for text search / sanity matching */
   aliases: string[];
   year: number | null;
   /** series only: episodes per season, when known (helps pack detection) */
   seasonEpisodeCounts?: Record<number, number>;
-  /** TVDB id, when known (additive; filled by the meta integration) */
-  tvdbId?: number | null;
-  /** series only: absolute number of the requested episode (anime-style numbering), when known */
+  /** series only: absolute episode number of the requested season/episode (anime packs), when known */
   absoluteEpisode?: number;
 }
 
@@ -112,6 +114,7 @@ export interface Availability {
 export type ResolveResult =
   | { status: "ok"; url: string; filename: string | null }
   /** queued on the debrid service but not downloaded yet */
+  /** progress is a percentage 0-100 when known */
   | { status: "downloading"; progress: number | null }
   | { status: "error"; message: string };
 
@@ -126,6 +129,8 @@ export interface PlayTarget {
   title?: string | null;
   /** absolute episode number (anime-style numbering) of the requested episode, when known */
   absoluteEpisode?: number | null;
+  /** viewer IP (CF-Connecting-IP), so the provider can hand out a nearby CDN link; also part of link cache keys */
+  clientIp?: string | null;
 }
 
 export interface DebridProvider {
@@ -195,7 +200,15 @@ export interface ProwlarrConfig {
 export interface IntegrationFactories {
   /** "movie"|"series" + raw Stremio id ("tt1", "tt1:1:2", "tmdb:5", "tmdb:5:1:2") */
   parseMediaRequest(type: string, rawId: string): MediaRequest | null;
-  createMetaProvider(cfg: { tmdbKey: string; imdbKey?: string; cache?: KVNamespace }): MetaProvider;
+  createMetaProvider(cfg: {
+    tmdbKey: string;
+    /** unused: IMDb data is fetched keyless (Cinemeta + IMDb suggestions); kept for compatibility */
+    imdbKey?: string;
+    /** TheTVDB v4 API key (optional) and subscriber PIN (only for user-supported keys) */
+    tvdbKey?: string;
+    tvdbPin?: string;
+    cache?: KVNamespace;
+  }): MetaProvider;
   createProwlarrSource(cfg: ProwlarrConfig): SourceProvider;
   /** fill infoHash from magnet / downloadUrl (.torrent or magnet redirect); drops unresolvable; bounded concurrency */
   resolveInfoHashes(

@@ -1,0 +1,207 @@
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import type { MediaType } from "../core/types.ts";
+import { json, memoryKv, mockFetch, must, notFound } from "../sources/fetch-mock.ts";
+import type { MetaFragment } from "./fragment.ts";
+import type { ImdbProvider } from "./imdb.ts";
+import { createMetaProvider, createMetaProviderFrom, type MetaSources } from "./provider.ts";
+import { parseMediaRequest } from "./request.ts";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const frag = (over: Partial<MetaFragment> & Pick<MetaFragment, "source">): MetaFragment => ({
+  type: "series",
+  imdbId: null,
+  tmdbId: null,
+  tvdbId: null,
+  title: "T",
+  aliases: [],
+  year: null,
+  ...over,
+});
+
+function imdbStub(
+  id: MetaFragment["source"],
+  result: MetaFragment | null | Error,
+): ImdbProvider & {
+  lookup: ReturnType<typeof vi.fn>;
+} {
+  return {
+    id,
+    lookup: vi.fn(async (_imdbId: string, _type: MediaType) => {
+      if (result instanceof Error) throw result;
+      return result;
+    }),
+  };
+}
+
+describe("meta provider precedence", () => {
+  it("series: TMDB primary, TVDB adds tvdb id, aliases and absolute numbers; Cinemeta not needed", async () => {
+    const tmdb = frag({
+      source: "tmdb",
+      imdbId: "tt0388629",
+      tmdbId: 37854,
+      title: "One Piece",
+      year: 1999,
+      aliases: ["ワンピース"],
+      seasonEpisodeCounts: { 1: 61 },
+    });
+    const tvdbLookup = vi.fn(async () =>
+      frag({
+        source: "tvdb",
+        tvdbId: 81797,
+        title: "One Piece",
+        aliases: ["OP"],
+        seasonEpisodeCounts: { 1: 8 },
+        absoluteByEpisode: { "1:2": 2, "2:1": 62 },
+      }),
+    );
+    const cinemeta = imdbStub("cinemeta", null);
+    const sources: MetaSources = {
+      tmdb: { lookup: vi.fn(async () => tmdb) },
+      tvdb: { lookup: tvdbLookup },
+      imdb: [cinemeta],
+    };
+    const meta = await createMetaProviderFrom(sources).resolve(
+      must(parseMediaRequest("series", "tt0388629:2:1")),
+    );
+    expect(tvdbLookup).toHaveBeenCalledWith(expect.anything(), {
+      imdbId: "tt0388629",
+      tvdbId: null,
+    });
+    expect(cinemeta.lookup).not.toHaveBeenCalled();
+    expect(meta).toEqual({
+      type: "series",
+      imdbId: "tt0388629",
+      tmdbId: 37854,
+      tvdbId: 81797,
+      title: "One Piece",
+      aliases: ["ワンピース", "OP"],
+      year: 1999,
+      seasonEpisodeCounts: { 1: 61 },
+      absoluteEpisode: 62,
+    });
+  });
+
+  it("falls back to Cinemeta when TMDB misses, then IMDb suggestions when Cinemeta fails", async () => {
+    const cinemeta = imdbStub("cinemeta", new Error("down"));
+    const imdb = imdbStub(
+      "imdb",
+      frag({ source: "imdb", type: "movie", imdbId: "tt1", title: "Film", year: 2001 }),
+    );
+    const sources: MetaSources = {
+      tmdb: { lookup: vi.fn(async () => null) },
+      tvdb: null,
+      imdb: [cinemeta, imdb],
+    };
+    const meta = await createMetaProviderFrom(sources).resolve(
+      must(parseMediaRequest("movie", "tt1")),
+    );
+    expect(cinemeta.lookup).toHaveBeenCalledWith("tt1", "movie");
+    expect(meta).toMatchObject({ title: "Film", year: 2001, imdbId: "tt1", tvdbId: null });
+  });
+
+  it("uses Cinemeta for series episode counts when TMDB has none", async () => {
+    const cinemeta = imdbStub(
+      "cinemeta",
+      frag({ source: "cinemeta", title: "Show (US)", seasonEpisodeCounts: { 1: 10 } }),
+    );
+    const sources: MetaSources = {
+      tmdb: { lookup: vi.fn(async () => frag({ source: "tmdb", imdbId: "tt5", title: "Show" })) },
+      tvdb: null,
+      imdb: [cinemeta, imdbStub("imdb", null)],
+    };
+    const meta = await createMetaProviderFrom(sources).resolve(
+      must(parseMediaRequest("series", "tt5:1:1")),
+    );
+    expect(meta).toMatchObject({
+      title: "Show",
+      aliases: ["Show (US)"],
+      seasonEpisodeCounts: { 1: 10 },
+    });
+  });
+
+  it("throws when every source failed, returns null when all simply miss", async () => {
+    const boom = new Error("tmdb down");
+    let sources: MetaSources = {
+      tmdb: { lookup: vi.fn(async () => Promise.reject(boom)) },
+      tvdb: null,
+      imdb: [imdbStub("cinemeta", null)],
+    };
+    await expect(
+      createMetaProviderFrom(sources).resolve(must(parseMediaRequest("movie", "tt1"))),
+    ).rejects.toBe(boom);
+    sources = {
+      tmdb: { lookup: vi.fn(async () => null) },
+      tvdb: null,
+      imdb: [imdbStub("cinemeta", null)],
+    };
+    expect(
+      await createMetaProviderFrom(sources).resolve(must(parseMediaRequest("movie", "tt1"))),
+    ).toBeNull();
+  });
+
+  it("caches hits per title (absolute episode derived per request) and caches misses", async () => {
+    const kv = memoryKv();
+    const lookup = vi.fn(async () =>
+      frag({
+        source: "tmdb",
+        imdbId: "tt7",
+        title: "S",
+        absoluteByEpisode: { "1:1": 1, "1:2": 2 },
+      }),
+    );
+    const provider = createMetaProviderFrom({ tmdb: { lookup }, tvdb: null, imdb: [] }, kv);
+    expect(
+      (await provider.resolve(must(parseMediaRequest("series", "tt7:1:1"))))?.absoluteEpisode,
+    ).toBe(1);
+    expect(
+      (await provider.resolve(must(parseMediaRequest("series", "tt7:1:2"))))?.absoluteEpisode,
+    ).toBe(2);
+    expect(lookup).toHaveBeenCalledTimes(1);
+
+    const missLookup = vi.fn(async () => null);
+    const missing = createMetaProviderFrom(
+      { tmdb: { lookup: missLookup }, tvdb: null, imdb: [] },
+      kv,
+    );
+    expect(await missing.resolve(must(parseMediaRequest("movie", "tt8")))).toBeNull();
+    expect(await missing.resolve(must(parseMediaRequest("movie", "tt8")))).toBeNull();
+    expect(missLookup).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("createMetaProvider wiring", () => {
+  it("works keyless (no TMDB/TVDB key): Cinemeta only, no TMDB or TVDB calls", async () => {
+    const calls = mockFetch((req) =>
+      req.url.hostname === "v3-cinemeta.strem.io"
+        ? json({ meta: { name: "Film", year: "1999" } })
+        : notFound(req),
+    );
+    const meta = await createMetaProvider({ tmdbKey: "", imdbKey: "ignored" }).resolve(
+      must(parseMediaRequest("movie", "tt0133093")),
+    );
+    expect(meta).toMatchObject({ title: "Film", year: 1999 });
+    expect(calls.map((c) => c.url.hostname)).toEqual(["v3-cinemeta.strem.io"]);
+  });
+
+  it("does not call TVDB without a TVDB key", async () => {
+    const calls = mockFetch((req) => {
+      if (req.url.pathname === "/3/find/tt0903747") return json({ tv_results: [{ id: 1396 }] });
+      if (req.url.pathname === "/3/tv/1396")
+        return json({
+          id: 1396,
+          name: "Breaking Bad",
+          first_air_date: "2008-01-20",
+          seasons: [{ season_number: 1, episode_count: 7 }],
+        });
+      return notFound(req);
+    });
+    const meta = await createMetaProvider({ tmdbKey: "0123456789abcdef0123456789abcdef" }).resolve(
+      must(parseMediaRequest("series", "tt0903747:1:1")),
+    );
+    expect(meta?.title).toBe("Breaking Bad");
+    expect(calls.every((c) => c.url.hostname === "api.themoviedb.org")).toBe(true);
+  });
+});
