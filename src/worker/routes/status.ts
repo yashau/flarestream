@@ -71,6 +71,8 @@ export type StreamNotice =
   | { kind: "debrid"; code: ResolveErrorCode; provider: DebridProviderId }
   | { kind: "filtered"; found: number }
   | { kind: "not-found" }
+  /** the search was cut short by the deadline before anything was found; it goes on */
+  | { kind: "searching" }
   | { kind: "no-account" }
   | { kind: "disabled" };
 
@@ -86,12 +88,15 @@ export function searchNotice(out: {
   found: number;
   debridIssue?: ResolveErrorCode;
   provider: DebridProviderId;
+  /** cut short by the deadline: an empty list means "not yet", not "nothing" */
+  partial?: boolean;
 }): StreamNotice | null {
   const { debridIssue: code, provider } = out;
   if (code && (out.streams === 0 || BLOCKING_CODES.has(code))) {
     return { kind: "debrid", code, provider };
   }
   if (out.streams > 0) return null;
+  if (out.partial) return { kind: "searching" };
   return out.found > 0 ? { kind: "filtered", found: out.found } : { kind: "not-found" };
 }
 
@@ -117,6 +122,12 @@ function noticeText(n: StreamNotice): [string, string, StatusVideo] {
         "No streams found",
         "None of the sources had this title. Try again later.",
         "notFound",
+      ];
+    case "searching":
+      return [
+        "Still searching",
+        "The sources are slow right now. Reopen this title in a few seconds.",
+        "busy",
       ];
     case "filtered":
       return [
@@ -164,7 +175,7 @@ function debridText(code: ResolveErrorCode, name: string): [string, string, Stat
 /** The stream row for a notice: plays the matching status video. */
 export function noticeStream(n: StreamNotice, origin: string, addonName: string): StremioStream {
   const [title, text, video] = noticeText(n);
-  const info = n.kind === "filtered" || n.kind === "not-found";
+  const info = n.kind === "filtered" || n.kind === "not-found" || n.kind === "searching";
   return {
     name: `${addonName}\n${info ? "ℹ️ Info" : "⚠️ Error"}`,
     description: `${title}\n${text}`,

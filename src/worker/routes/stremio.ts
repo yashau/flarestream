@@ -6,6 +6,7 @@ import type { MediaRequest } from "../core/types.ts";
 import type { AddonRecord, Repo } from "../db/repo.ts";
 import { metaConfig, type HonoEnv } from "../lib/env.ts";
 import { renderInstallPage } from "../pages/install.ts";
+import { PARTIAL_CLIENT_MAX_AGE_S, STREAM_DEADLINE_MS } from "../deadline.ts";
 import { FRESHNESS } from "../freshness.ts";
 import { pinSince } from "../pack-pin.ts";
 import { searchStreams } from "../pipeline.ts";
@@ -130,6 +131,8 @@ export function stremioRoutes(sc: ServerCtx) {
   };
 
   r.get("/:token/stream/:type/:id", async (c) => {
+    // the list must leave by then, whatever is still being searched (deadline.ts)
+    const deadlineAt = sc.now() + STREAM_DEADLINE_MS;
     const found = await load(c);
     if (!found) {
       // a switched-off addon says so (the token proves it was shared with this person)
@@ -168,6 +171,7 @@ export function stremioRoutes(sc: ServerCtx) {
       failedHashes: (hashes) => repo.failedHashes(hashes, new Date(sc.now()).toISOString()),
       repo,
       packPin: (titleId) => repo.packPin(addon.id, titleId, pinSince(sc.now())),
+      deadlineAt,
     });
     const fields = { ...mediaFields(req), imdbId: req.imdbId ?? out.meta?.imdbId ?? null };
     recordEvent(c, sc, repo, addon, {
@@ -186,13 +190,20 @@ export function stremioRoutes(sc: ServerCtx) {
       found: out.matched ?? out.totalFound,
       debridIssue: out.debridIssue,
       provider: opened.account.provider,
+      partial: out.partial,
     });
     if (notice) {
-      c.header("Cache-Control", `private, max-age=${EMPTY_STREAM_CACHE_MAX_AGE_S}`);
+      const maxAge = out.partial ? PARTIAL_CLIENT_MAX_AGE_S : EMPTY_STREAM_CACHE_MAX_AGE_S;
+      c.header("Cache-Control", `private, max-age=${maxAge}`);
       return c.json({
         streams: [noticeStream(notice, originOf(c), addon.name), ...out.streams],
-        cacheMaxAge: EMPTY_STREAM_CACHE_MAX_AGE_S,
+        cacheMaxAge: maxAge,
       });
+    }
+    if (out.partial) {
+      // cut short by the deadline: asked again soon, by when the full list is stored
+      c.header("Cache-Control", `private, max-age=${PARTIAL_CLIENT_MAX_AGE_S}`);
+      return c.json({ streams: out.streams, cacheMaxAge: PARTIAL_CLIENT_MAX_AGE_S });
     }
     const maxAge = FRESHNESS[out.freshness].clientMaxAgeS;
     c.header("Cache-Control", `private, max-age=${maxAge}, stale-if-error=${STREAM_STALE_ERROR_S}`);

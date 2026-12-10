@@ -6,12 +6,18 @@
  *   -> per request: drop failed hashes, apply the addon's limits, format the served entries.
  *
  * Outbound connections: a Worker invocation may hold 6 connections at once (fetch, KV and
- * Cache API calls all count). The stages run strictly one after another, and each stage
+ * Cache API calls all count). The stages of a pass run one after another, and each stage
  * caps its own fan-out at MAX_OUTBOUND_CONNECTIONS (5, lib/http.ts): meta lookups are
  * sequential, the sources share one pool of 5 connections, hash resolution 5 workers, TorBox
  * availability 3 batches. So one search never has more than 5 fetches in flight, which
  * leaves a connection free for the request's own KV/Cache API bookkeeping.
- * (pipeline-concurrency.test.ts checks this against the real integrations.)
+ * (pipeline-concurrency.test.ts checks this against the real integrations.) Under the stream
+ * route's deadline the early pass's cache check may run beside sources still searching (one
+ * more connection; the platform queues any beyond its limit).
+ *
+ * Deadline (deadline.ts, search-run.ts): the stream route answers within STREAM_DEADLINE_MS
+ * with what is known by then; a search cut short finishes after the response and stores the
+ * full pool, and the cut-short answer is cached by the app only briefly.
  *
  * Caching (pool-cache.ts): pools are kept in KV and served immediately; how soon a cached
  * pool is searched again depends on the title (freshness.ts), and a search too slow for the
@@ -35,6 +41,7 @@ import {
   checkBatch,
   checkBudget,
   checkSpread,
+  likelyCached,
   poolSpread,
   secondRound,
   type LanguageOf,
@@ -44,21 +51,21 @@ import { DebridError } from "./debrid/common.ts";
 import type { AppDeps } from "./deps.ts";
 import { limitLanguage } from "./engine/preferences.ts";
 import { debridTier, rankingLanguages } from "./engine/rank.ts";
+import { HASH_RESERVE_MS, RANK_MARGIN_MS, SECOND_ROUND_FACTOR, until } from "./deadline.ts";
 import type { SearchExplain } from "./explain.ts";
 import { FRESHNESS, freshnessOf, type Freshness } from "./freshness.ts";
 import { keepPinned, pinnedFirst, withPinned } from "./pack-pin.ts";
-import { errorMessage, metaConfig, redact, type AppEnv } from "./lib/env.ts";
+import { errorMessage, redact, type AppEnv } from "./lib/env.ts";
 import { cachedPool, poolCacheKey, type ServedPool } from "./pool-cache.ts";
-import { learnedEntries, freshAfter } from "./sources/learned.ts";
 import { mergeDuplicates } from "./sources/merge.ts";
 import { collapseGroups, titleScore } from "./sources/same-release.ts";
 import { poolWithTwins, preCollapse } from "./sources/twins.ts";
 import type { SourceRun } from "./sources/run.ts";
-import { searchAllSources } from "./sources/search.ts";
+import { startSearch, type Pass, type PassResult } from "./search-run.ts";
+import { approxSize, type SearchTimings } from "./timings.ts";
 import { REFILL_POOL_MAX, withLimits, withoutFailed, type StreamPool } from "./stream-pool.ts";
 
-/** time budget for searching every source */
-export const SEARCH_BUDGET_MS = 9_000;
+export { SEARCH_BUDGET_MS } from "./search-run.ts";
 /** time budget for resolving info hashes from .torrent / magnet redirects */
 export const HASH_BUDGET_MS = 5_000;
 /** max results whose hash we resolve (each may cost a request) */
@@ -97,6 +104,14 @@ export interface SearchInput {
   packPin?: (titleId: string) => Promise<string | null>;
   /** records what became of every candidate (the admin preview's ?explain=1; explain.ts) */
   explain?: SearchExplain;
+  /**
+   * The answer is due by then (clock ms; the stream route's deadline, deadline.ts): what is
+   * known goes out and the rest of the search finishes in the background. Absent: the search
+   * runs to the end before answering (warm-up, pre-caching, the admin preview by default).
+   */
+  deadlineAt?: number;
+  /** records how long each stage took (the admin preview's ?timings=1; timings.ts) */
+  timings?: SearchTimings;
 }
 
 export interface SearchOutput {
@@ -120,9 +135,11 @@ export interface SearchOutput {
   debridIssue?: ResolveErrorCode;
   /** how fresh the title's list must be (freshness.ts), e.g. for client caching */
   freshness: Freshness;
+  /** cut short by the deadline: the full list is still being searched (cache it briefly) */
+  partial: boolean;
 }
 
-function withBudget(signal: AbortSignal | undefined, ms: number): AbortSignal {
+export function withBudget(signal: AbortSignal | undefined, ms: number): AbortSignal {
   const t = AbortSignal.timeout(ms);
   return signal ? AbortSignal.any([signal, t]) : t;
 }
@@ -207,6 +224,7 @@ export async function searchStreams(input: SearchInput): Promise<SearchOutput> {
     warnings: p.warnings,
     fromCache: p.fromCache,
     refreshing: p.refreshing,
+    partial: p.partial === true,
     sourceRuns: p.sourceRuns,
     ...(p.matched !== undefined ? { matched: p.matched } : {}),
     ...(p.debridIssue ? { debridIssue: p.debridIssue } : {}),
@@ -270,15 +288,19 @@ async function pinnedHash(input: SearchInput, meta: MediaMeta | null): Promise<s
 
 async function searchPool(input: SearchInput): Promise<ServedPool> {
   const { env, useCache = true } = input;
-  if (!useCache) return { ...(await runPipeline(input)), fromCache: false, refreshing: false };
+  if (!useCache) {
+    const { pool, partial } = await startSearch(input, finishPass).early;
+    return { ...pool, fromCache: false, refreshing: false, partial };
+  }
   const now = input.now ?? Date.now;
   return cachedPool({
     kv: env.CACHE,
     key: await cacheKey(input),
     now,
     background: input.background,
+    deadlineAt: input.deadlineAt,
     // shared by every request waiting on it, and may outlive this one: no caller signal
-    search: () => runPipeline({ ...input, signal: undefined }),
+    search: () => startSearch({ ...input, signal: undefined }, finishPass),
     bounds: (pool) => FRESHNESS[freshnessOf(pool.meta, now())],
     pinned: (meta) => pinnedHash(input, meta),
     merge: (fresh, previous) => mergePools(input, fresh, previous),
@@ -356,6 +378,7 @@ function rankPool(
   hints: RankHints,
   candidates: Candidate[],
   pinned: string | null,
+  explain?: SearchExplain,
 ): Pick<StreamPool, "candidates" | "groups" | "tiers"> {
   const { addon, req } = input;
   const { engine } = input.deps;
@@ -379,7 +402,7 @@ function rankPool(
     (c) => engine.applyFilters([c], { ...poolProfile, maxResults: 1 }, req, meta).length > 0,
     REFILL_POOL_MAX,
   );
-  input.explain?.ranked(releases, final, poolProfile, req, meta, pool.cut);
+  explain?.ranked(releases, final, poolProfile, req, meta, pool.cut);
   const twins = releases.flatMap((g) => g.slice(1));
   const twinsOk = new Set(
     engine
@@ -394,63 +417,52 @@ function rankPool(
   };
 }
 
-async function runPipeline(input: SearchInput): Promise<StreamPool> {
+/**
+ * Steps 3-7 of a search over what the sources found (search-run.ts runs steps 1-2 and decides
+ * which passes run). With `pass.dueAt` (the stream route's deadline) every step after the
+ * sources fits before it: hash resolution and the cache check get what time is left, the
+ * second round runs only when it fits, and a check that has not answered by then leaves its
+ * candidates unknown. Such a pool is incomplete (`complete: false`): served, never stored.
+ */
+export async function finishPass(input: SearchInput, pass: Pass): Promise<PassResult> {
   const { addon, account, req, env, deps, signal } = input;
+  const { meta, stage, dueAt, explain } = pass;
   const now = input.now ?? Date.now;
   const { engine, integrations } = deps;
-  const warnings: string[] = [];
+  const step = (name: string) => input.timings?.start(`${pass.name}/${name}`);
+  const warnings: string[] = [...stage.warnings];
   const warn = (what: string, err: unknown) =>
     warnings.push(redact(`${what}: ${errorMessage(err)}`, env, [account.apiKey]));
-  let debridIssue: ResolveErrorCode | undefined;
-  const empty = (meta: MediaMeta | null): StreamPool => ({
-    meta,
-    candidates: [],
-    groups: [],
-    tiers: [],
-    totalFound: 0,
-    warnings,
-    ...(debridIssue ? { debridIssue } : {}),
-  });
-
-  // 1. metadata
-  let meta: MediaMeta | null;
-  try {
-    meta = await integrations.createMetaProvider(metaConfig(env)).resolve(req);
-  } catch (err) {
-    warn("metadata lookup failed", err);
-    return empty(null);
-  }
-  if (!meta) return empty(null);
-
-  // 2. sources: all of them in parallel over one connection pool, merged + deduped by hash
-  const stage = await searchAllSources({
-    env,
-    integrations,
-    parse: (t) => engine.parseRelease(t),
-    repo: input.repo ?? null,
-    account,
-    selection: addon.filters.sources,
-    meta,
-    req,
-    signal,
-    budgetMs: SEARCH_BUDGET_MS,
-    now,
-    // a title airing now re-reads its sources sooner (freshness.ts)
-    resultsMaxAgeS: FRESHNESS[freshnessOf(meta, now())].sourceMaxAgeS,
-  });
-  warnings.push(...stage.warnings);
+  let complete = pass.complete;
   const sourceRuns = stage.runs;
   // reading the library can show the account is unusable even when nothing else ran
-  debridIssue = sourceRuns.find((r) => r.code === "auth" || r.code === "subscription")?.code;
+  let debridIssue: ResolveErrorCode | undefined = sourceRuns.find(
+    (r) => r.code === "auth" || r.code === "subscription",
+  )?.code;
+  const empty = (): PassResult => ({
+    pool: {
+      meta,
+      candidates: [],
+      groups: [],
+      tiers: [],
+      totalFound: 0,
+      warnings,
+      sourceRuns,
+      ...(debridIssue ? { debridIssue } : {}),
+    },
+    complete,
+    checked: [],
+  });
   const results = stage.results;
   // any result whose hash the account already holds, whichever source returned it
   const inLibrary = (hash: string | null) =>
     hash !== null && stage.libraryHashes.has(hash.toLowerCase());
   const totalFound = results.length;
-  input.explain?.found(results);
-  if (totalFound === 0) return { ...empty(meta), sourceRuns };
+  explain?.found(results);
+  if (totalFound === 0) return empty();
 
   // 3. parse + match (parsed releases are reused after hash resolution, keyed by title)
+  const matchStep = step("match");
   const parsedByTitle = new Map<string, ParsedRelease>();
   const parse = (title: string): ParsedRelease => {
     let p = parsedByTitle.get(title);
@@ -474,10 +486,12 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
     if (inLibrary(result.infoHash)) c.inLibrary = true;
     matching.push(c);
   });
+  matchStep?.(`${totalFound} results, ${matching.length} match`);
 
   // 4. the addon's filters (all but cachedOnly) and the same-release collapse, then the cache
   // check's share, spread over the buckets the person's list is capped by (check-select.ts);
   // duplicates of one release count once (sources/twins.ts)
+  const preStep = step("prefilter");
   const preProfile: FilterProfile = {
     ...addon.filters,
     cachedOnly: false,
@@ -503,20 +517,31 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
   // the pack this person last played for the show rides past the caps (pack-pin.ts)
   const pinned = await pinnedHash(input, meta);
   const pre = withPinned(preCollapse(matching, share, budget), matching, pinned);
-  input.explain?.prefiltered(matching, pre, preProfile, req, meta, spread.cut);
+  explain?.prefiltered(matching, pre, preProfile, req, meta, spread.cut);
+  preStep?.(`${pre.length} to check`);
 
-  // 5. info hashes
+  // 5. info hashes (by the deadline: what time is left before the cache check's share)
+  const hashMs =
+    dueAt === null ? HASH_BUDGET_MS : Math.min(HASH_BUDGET_MS, dueAt - now() - HASH_RESERVE_MS);
+  const unhashed = pre.filter((c) => !c.result.infoHash).length;
+  if (hashMs < HASH_BUDGET_MS && unhashed > 0) complete = false;
   let resolved: SourceResult[];
-  try {
-    resolved = await integrations.resolveInfoHashes(
-      pre.map((c) => c.result),
-      { limit: HASH_RESOLVE_LIMIT, signal: withBudget(signal, HASH_BUDGET_MS) },
-    );
-  } catch (err) {
-    warn("hash resolution failed", err);
+  if (hashMs <= 0 || unhashed === 0) {
     resolved = pre.map((c) => c.result).filter((r) => r.infoHash);
+  } else {
+    const hashStep = step("hashes");
+    try {
+      resolved = await integrations.resolveInfoHashes(
+        pre.map((c) => c.result),
+        { limit: HASH_RESOLVE_LIMIT, signal: withBudget(signal, hashMs) },
+      );
+    } catch (err) {
+      warn("hash resolution failed", err);
+      resolved = pre.map((c) => c.result).filter((r) => r.infoHash);
+    }
+    hashStep?.(`${unhashed} to resolve in ${hashMs} ms`);
   }
-  input.explain?.resolved(pre, resolved);
+  explain?.resolved(pre, resolved);
   // results whose hash was only now resolved may be the same torrent: merge, keeping origins
   const byHash = new Map<string, Candidate>();
   for (const result of mergeDuplicates(resolved, (t) => titleScore(parse(t)))) {
@@ -528,21 +553,32 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
   }
   const candidates = [...byHash.values()];
   const matched = matching.length;
-  if (candidates.length === 0) return { ...empty(meta), totalFound, matched, sourceRuns };
+  if (candidates.length === 0) {
+    const out = empty();
+    return { ...out, pool: { ...out.pool, totalFound, matched } };
+  }
 
   // 6. debrid availability + file selection
-  const debrid = integrations.createDebridProvider(account.provider, account.apiKey, {
-    selectFile: (files, target) => engine.selectFile(files, target),
-    cache: env.CACHE,
-  });
-  const check = async (list: Candidate[]): Promise<boolean> => {
+  let fileMs = 0;
+  const check = async (list: Candidate[], round: number): Promise<boolean | null> => {
+    const checkStep = step(`check:${round}`);
+    const fresh = pass.check.unknown(list.map((c) => c.infoHash));
     try {
-      const avail = await debrid.checkAvailability(list.map((c) => c.infoHash));
+      const asked = pass.check.ask(list.map((c) => c.infoHash));
+      const avail =
+        dueAt === null ? await asked : await until(asked, dueAt - RANK_MARGIN_MS, now, null);
+      if (!avail) {
+        checkStep?.(`${list.length} hashes (${fresh} new), no answer in time`);
+        return null;
+      }
+      const selecting = now();
+      let files = 0;
       for (const c of list) {
         const a = avail.get(c.infoHash);
         if (!a) continue;
         c.cached = a.cached;
         if (a.files && a.files.length > 0) {
+          files += a.files.length;
           const file = engine.selectFile(a.files, {
             infoHash: c.infoHash,
             type: req.type,
@@ -555,8 +591,18 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
           if (file) c.file = file;
         }
       }
+      fileMs += now() - selecting;
+      checkStep?.(
+        checkDetail(
+          list,
+          fresh,
+          files,
+          input.timings ? approxSize(JSON.stringify([...avail]).length) : "",
+        ),
+      );
       return true;
     } catch (err) {
+      checkStep?.("failed");
       warn("debrid availability check failed", err);
       debridIssue = err instanceof DebridError ? err.code : "provider";
       return false;
@@ -567,7 +613,11 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
   const place = (c: Candidate) => (c.infoHash === pinned ? 0 : riding.has(c.infoHash) ? 2 : 1);
   const first = [...candidates].sort((a, b) => place(a) - place(b)).slice(0, budget);
   const batch = checkBatch(account.provider);
-  if ((await check(first)) && batch !== null) {
+  const firstAt = now();
+  const answered1 = await check(first, 1);
+  const firstMs = now() - firstAt;
+  if (answered1 === null) complete = false;
+  if (answered1 && batch !== null) {
     // buckets the uncached left short of their cap: one more request, for them only
     const extra = secondRound(
       ranked,
@@ -585,18 +635,37 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
         ...(inLibrary(hash) ? { inLibrary: true } : {}),
       };
     });
-    // the first round already answered: a failed extra round only costs its releases
-    const answered = debridIssue;
-    if (extra.length > 0 && (await check(extra))) candidates.push(...extra);
-    else debridIssue = answered;
+    // by the deadline it runs only when it fits (it is no bigger than the first round)
+    const fits =
+      dueAt === null ||
+      dueAt - now() - RANK_MARGIN_MS >= firstMs * SECOND_ROUND_FACTOR ||
+      pass.check.unknown(extra.map((c) => c.infoHash)) === 0;
+    if (extra.length > 0 && !fits) {
+      complete = false;
+      input.timings?.add(
+        `${pass.name}/check:2`,
+        now(),
+        now(),
+        `skipped: ${extra.length} hashes, out of time`,
+      );
+    } else if (extra.length > 0) {
+      // the first round already answered: a failed extra round only costs its releases
+      const answered = debridIssue;
+      const ok = await check(extra, 2);
+      if (ok) candidates.push(...extra);
+      else debridIssue = answered;
+      if (ok === null) complete = false;
+    }
   }
-  input.explain?.checked(candidates);
-  learnFrom(input, candidates, meta, now);
+  if (fileMs > 0) input.timings?.add(`${pass.name}/select-files`, now() - fileMs, now(), "CPU");
+  if (answered1 === null) settleUnanswered(candidates, addon.filters.cachedOnly);
+  explain?.checked(candidates);
 
   // 7. final filter + rank into the pool
-  return {
+  const rankStep = step("rank");
+  const pool: StreamPool = {
     meta,
-    ...rankPool(input, meta, stage.hints, candidates, pinned),
+    ...rankPool(input, meta, stage.hints, candidates, pinned, explain),
     totalFound,
     warnings,
     sourceRuns,
@@ -604,28 +673,26 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
     hints: stage.hints,
     ...(debridIssue ? { debridIssue } : {}),
   };
+  rankStep?.(`${pool.candidates.length} in the pool`);
+  return { pool, complete, checked: candidates };
 }
 
-/** writes what this search saw to the learned database after the response (best-effort) */
-function learnFrom(
-  input: SearchInput,
-  candidates: Candidate[],
-  meta: MediaMeta,
-  now: () => number,
-) {
-  const { repo, background, account, req } = input;
-  if (!repo || !background) return;
-  const entries = learnedEntries(candidates, req, meta);
-  const cached = candidates.filter((c) => c.cached === true).map((c) => c.infoHash);
-  if (entries.length === 0 && cached.length === 0) return;
-  const at = new Date(now()).toISOString();
-  const fresh = freshAfter(now());
-  background(async () => {
-    try {
-      await repo.learnHashes(entries, at, fresh);
-      await repo.markLearnedCached(account.provider, cached, at, fresh);
-    } catch {
-      // the learned database is an optimisation; a failed write costs nothing else
-    }
-  });
+/** "500 hashes (480 new), 212 cached, 3412 files, ~1.2 MB" */
+function checkDetail(list: Candidate[], fresh: number, files: number, size: string): string {
+  const cached = list.filter((c) => c.cached === true).length;
+  return `${list.length} hashes (${fresh} new), ${cached} cached, ${files} files${size ? `, ~${size}` : ""}`;
+}
+
+/**
+ * The cache check did not answer before the deadline: a release a source or the learned
+ * database said is cached counts as cached; with cachedOnly the unknown rest is left out
+ * (the full search, still running, checks them for the next request).
+ */
+function settleUnanswered(candidates: Candidate[], cachedOnly: boolean) {
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const c = candidates[i] as Candidate;
+    if (c.cached !== null || c.inLibrary === true) continue;
+    if (likelyCached(c)) c.cached = true;
+    else if (cachedOnly) candidates.splice(i, 1);
+  }
 }

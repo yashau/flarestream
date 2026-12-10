@@ -15,12 +15,18 @@
  * Freshness (freshness.ts): younger than refreshAfterS an entry is served as is; older, it is
  * served and searched again in the background; older than mustRefreshAfterS the search runs
  * first (for up to FRESH_WAIT_MS). One search per key runs at a time in an isolate.
+ *
+ * Deadline (deadline.ts): a request with one never waits past it. A miss answers with the
+ * search's early pool (search-run.ts); when that was cut short it is served as partial and
+ * the full search goes on in the background, storing the complete pool for the next request.
  * A degraded refresh (empty, or with warnings: a source failed) never wipes a good list: its
  * new results are merged into the previous ones, or the previous list is kept.
  */
 import type { FilterProfile } from "@shared/filters.ts";
+import { msLeft } from "./deadline.ts";
 import { FRESH_WAIT_MS, type FreshnessBounds } from "./freshness.ts";
 import { sha256Hex } from "./lib/crypto.ts";
+import type { SearchRun } from "./search-run.ts";
 import { poolHashes, type StreamPool } from "./stream-pool.ts";
 
 /**
@@ -147,8 +153,13 @@ export interface PoolCacheContext {
   now: () => number;
   /** schedules work after the response (waitUntil); without it nothing runs in the background */
   background?: (work: () => Promise<unknown>) => void;
-  /** runs the search (no caller signal: a refresh may outlive the request) */
-  search: () => Promise<StreamPool>;
+  /**
+   * runs the search (no caller signal: a refresh may outlive the request); a SearchRun also
+   * gives the pool to answer with by the deadline
+   */
+  search: () => Promise<StreamPool> | SearchRun;
+  /** the answer is due by then (clock ms); absent: a miss waits for the whole search */
+  deadlineAt?: number;
   /** the freshness bounds of a pool's title */
   bounds: (pool: StreamPool) => FreshnessBounds;
   /** the show's pinned pack for this request (lowercase hash) or null */
@@ -157,10 +168,21 @@ export interface PoolCacheContext {
   merge: (fresh: StreamPool, previous: StreamPool) => Promise<StreamPool>;
 }
 
-export type ServedPool = StreamPool & { fromCache: boolean; refreshing: boolean };
+export type ServedPool = StreamPool & {
+  fromCache: boolean;
+  refreshing: boolean;
+  /** cut short by the deadline (never stored): the full search is still running */
+  partial?: boolean;
+};
+
+/** A refresh under way: the pool it stores, and the one to answer with by the deadline. */
+interface Refresh {
+  stored: Promise<StreamPool>;
+  early: Promise<{ pool: StreamPool; partial: boolean }>;
+}
 
 /** searches running in this isolate, by key (concurrent requests share one) */
-const inflight = new Map<string, Promise<StreamPool>>();
+const inflight = new Map<string, Refresh>();
 
 /**
  * A cached list computed before the show's current pin was set may have cut the pinned pack
@@ -197,17 +219,42 @@ async function store(ctx: PoolCacheContext, out: StreamPool): Promise<void> {
   }
 }
 
-function refresh(ctx: PoolCacheContext, previous: PoolCacheEntry | null): Promise<StreamPool> {
+function refresh(ctx: PoolCacheContext, previous: PoolCacheEntry | null): Refresh {
   let running = inflight.get(ctx.key);
   if (!running) {
-    running = (async () => {
-      const out = await settle(ctx, await ctx.search(), previous);
+    const started = ctx.search();
+    const run: SearchRun =
+      "full" in started
+        ? started
+        : { full: started, early: started.then((pool) => ({ pool, partial: false })) };
+    const stored = (async () => {
+      const out = await settle(ctx, await run.full, previous);
       await store(ctx, out);
       return out;
     })().finally(() => inflight.delete(ctx.key));
+    running = { stored, early: run.early };
     inflight.set(ctx.key, running);
   }
   return running;
+}
+
+/** ms this request may still wait (no deadline: unbounded) */
+function waitLeft(ctx: PoolCacheContext): number {
+  return ctx.deadlineAt === undefined ? Infinity : msLeft(ctx.deadlineAt, ctx.now);
+}
+
+/** A miss: the stored pool, or by the deadline the early one (partial: the search goes on). */
+async function answerMiss(ctx: PoolCacheContext, running: Refresh): Promise<ServedPool> {
+  const early = ctx.deadlineAt === undefined ? null : await running.early;
+  if (!early?.partial) {
+    // complete: the stored pool (merged with a previous one when degraded) is moments away
+    return { ...(await running.stored), fromCache: false, refreshing: false };
+  }
+  // another request may have started this search earlier: it may be done by now
+  const done = await within(running.stored, waitLeft(ctx));
+  if (done) return { ...done.value, fromCache: false, refreshing: false };
+  ctx.background?.(() => running.stored);
+  return { ...early.pool, fromCache: false, refreshing: true, partial: true };
 }
 
 /** `work`'s result when it settles within `ms`, else null (a failure also gives null) */
@@ -236,7 +283,7 @@ export async function cachedPool(ctx: PoolCacheContext): Promise<ServedPool> {
   }
   if (!hit?.out || missesPin(hit, await ctx.pinned(hit.out.meta))) {
     // a miss, or a cached list that may have cut the newly pinned pack
-    return { ...(await refresh(ctx, hit?.out ? hit : null)), fromCache: false, refreshing: false };
+    return answerMiss(ctx, refresh(ctx, hit?.out ? hit : null));
   }
   const entry = hit;
   const ageS = (ctx.now() - entry.at) / 1000;
@@ -246,9 +293,9 @@ export async function cachedPool(ctx: PoolCacheContext): Promise<ServedPool> {
     : bounds.refreshAfterS;
   if (ageS < soft) return { ...entry.out, fromCache: true, refreshing: false };
 
-  const running = refresh(ctx, entry);
+  const running = refresh(ctx, entry).stored;
   if (ageS >= bounds.mustRefreshAfterS || !ctx.background) {
-    const done = await within(running, FRESH_WAIT_MS);
+    const done = await within(running, Math.min(FRESH_WAIT_MS, waitLeft(ctx)));
     if (done) return { ...done.value, fromCache: false, refreshing: false };
     // too slow (or failed): the cached list now, the search goes on after the response
   }
