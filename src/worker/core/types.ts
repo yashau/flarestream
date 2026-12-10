@@ -130,3 +130,78 @@ export interface DebridProvider {
   /** account check for the admin UI */
   test(): Promise<{ ok: boolean; detail: string }>;
 }
+
+/** Stremio stream object returned by /stream (subset we use). */
+export interface StremioStream {
+  /** left column in Stremio, e.g. "FlareStream\n4K ⚡" */
+  name: string;
+  /** multi-line details */
+  description: string;
+  url: string;
+  behaviorHints?: {
+    bingeGroup?: string;
+    filename?: string;
+    videoSize?: number;
+    notWebReady?: boolean;
+  };
+}
+
+export interface FormatContext {
+  addonName: string;
+  /** absolute URL of /u/<token>/play/... for this candidate */
+  playUrl: string;
+  meta: MediaMeta;
+  req: MediaRequest;
+}
+
+/**
+ * Engine API (implemented in src/worker/engine/, pure functions, no I/O).
+ * The server wires these through AppDeps; keep signatures stable.
+ */
+export interface EngineApi {
+  parseRelease(name: string): ParsedRelease;
+  /** title/year sanity + series season/episode coverage (single ep, multi-ep, season & multi-season packs, complete) */
+  matchesRequest(parsed: ParsedRelease, meta: MediaMeta, req: MediaRequest): boolean;
+  /** pick the playable file for the target (episode inside a pack, or the main movie file) */
+  selectFile(files: DebridFile[], target: PlayTarget): DebridFile | null;
+  /** filter + rank + limit according to the profile */
+  applyFilters(
+    candidates: Candidate[],
+    profile: import("@shared/filters.ts").FilterProfile,
+    req: MediaRequest,
+    meta: MediaMeta,
+  ): Candidate[];
+  formatStream(candidate: Candidate, ctx: FormatContext): StremioStream;
+}
+
+export interface ProwlarrConfig {
+  url: string;
+  apiKey: string;
+  /** optional Cloudflare Access service token for a tunnelled Prowlarr */
+  accessClientId?: string;
+  accessClientSecret?: string;
+}
+
+/**
+ * Integration factories (implemented in src/worker/meta, sources, debrid).
+ * The server wires these through AppDeps; keep signatures stable.
+ */
+export interface IntegrationFactories {
+  /** "movie"|"series" + raw Stremio id ("tt1", "tt1:1:2", "tmdb:5", "tmdb:5:1:2") */
+  parseMediaRequest(type: string, rawId: string): MediaRequest | null;
+  createMetaProvider(cfg: { tmdbKey: string; imdbKey?: string; cache?: KVNamespace }): MetaProvider;
+  createProwlarrSource(cfg: ProwlarrConfig): SourceProvider;
+  /** fill infoHash from magnet / downloadUrl (.torrent or magnet redirect); drops unresolvable; bounded concurrency */
+  resolveInfoHashes(
+    results: SourceResult[],
+    opts: { limit: number; signal: AbortSignal; prowlarr?: ProwlarrConfig },
+  ): Promise<SourceResult[]>;
+  createDebridProvider(
+    provider: DebridProviderId,
+    apiKey: string,
+    deps: {
+      selectFile: EngineApi["selectFile"];
+      cache?: KVNamespace;
+    },
+  ): DebridProvider;
+}

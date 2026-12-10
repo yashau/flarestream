@@ -191,3 +191,31 @@ export interface PreviewResult {
   totalFound: number;
   streams: PreviewStream[];
 }
+
+/**
+ * REST endpoints (all JSON; errors are non-2xx with ApiError body):
+ *   GET    /api/instance                      -> InstanceInfo
+ *   POST   /api/instance/test                 -> InstanceInfo (integrations probed)
+ *   GET    /api/accounts                      -> DebridAccount[]
+ *   POST   /api/accounts         CreateAccountInput -> DebridAccount
+ *   DELETE /api/accounts/:id                  -> { ok: true }   (409 if used by an addon)
+ *   POST   /api/accounts/:id/test             -> AccountTestResult
+ *   GET    /api/templates                     -> Template[]  (builtins first)
+ *   POST   /api/templates        TemplateInput -> Template
+ *   PUT    /api/templates/:id    TemplateInput -> Template   (403 for builtins)
+ *   DELETE /api/templates/:id                 -> { ok: true } (403 for builtins)
+ *   GET    /api/addons                        -> Addon[]
+ *   POST   /api/addons           CreateAddonInput -> Addon
+ *   GET    /api/addons/:id                    -> Addon
+ *   PATCH  /api/addons/:id       UpdateAddonInput -> Addon
+ *   DELETE /api/addons/:id                    -> { ok: true }
+ *   POST   /api/addons/:id/rotate-token       -> Addon  (old install links stop working)
+ *   GET    /api/addons/:id/stats?days=30      -> AddonStats
+ *   GET    /api/addons/:id/preview?type=series&id=tt0903747:1:2 -> PreviewResult
+ *
+ * Public (Access bypass, token is the secret):
+ *   GET    /u/:token                          -> HTML install page for the recipient
+ *   GET    /u/:token/manifest.json            -> Stremio manifest
+ *   GET    /u/:token/stream/:type/:id.json    -> { streams: StremioStream[] }
+ *   GET    /u/:token/play/:hash/:name?s=&e=&f= -> 302 to debrid link
+ */
