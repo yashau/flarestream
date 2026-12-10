@@ -168,7 +168,7 @@ export const createStremioAddonSource: SourceFactory<"stremio-addon"> = (
       const id = addonStreamId(req, meta);
       const url = `${base}/stream/${req.type}/${encodeURIComponent(id)}.json`;
       const key = `addon:${(await sha256Hex(url)).slice(0, 40)}`;
-      let body = await ctx.cache.get<AddonResponse>(key);
+      let body = await ctx.cache.get<AddonResponse>(key, { results: true });
       if (!body) {
         body = await fetchJson<AddonResponse>(url, {
           fetch: ctx.fetch,

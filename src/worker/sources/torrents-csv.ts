@@ -87,7 +87,7 @@ export const createTorrentsCsvSource: SourceFactory<"torrents-csv"> = (
 
   async function search(q: string, signal: AbortSignal): Promise<SourceResult[]> {
     const key = `tcsv:v1:${(await sha256Hex(`${base}|${q}`)).slice(0, 32)}`;
-    const cached = await ctx.cache.get<SourceResult[]>(key);
+    const cached = await ctx.cache.get<SourceResult[]>(key, { results: true });
     if (cached) return cached;
     const results: SourceResult[] = [];
     let after: string | null = null;

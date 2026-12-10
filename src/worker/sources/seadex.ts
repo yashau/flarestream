@@ -174,7 +174,7 @@ export function createSeadexClient(
 
   async function torrents(anilistId: number, signal?: AbortSignal): Promise<SeadexTorrent[]> {
     const key = `seadex:v1:${anilistId}`;
-    const cached = await ctx.cache.get<SeadexTorrent[]>(key);
+    const cached = await ctx.cache.get<SeadexTorrent[]>(key, { results: true });
     if (cached) return cached;
     const url = new URL(`${base}/api/collections/entries/records`);
     url.searchParams.set("filter", `(alID=${anilistId})`);

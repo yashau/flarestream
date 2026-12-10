@@ -64,15 +64,53 @@ export function createConnectionPool(limit: number, base: typeof fetch = fetch):
 /** key prefix of every source cache entry in KV */
 export const SOURCE_CACHE_PREFIX = "src:";
 
+/**
+ * What pooledCache stores: the value and when it was stored (ms), so a search can refuse
+ * search answers older than its freshness bound. Anything else under the prefix (written
+ * before entries carried a time) reads as a miss.
+ */
+export interface SourceCacheEntry<T = unknown> {
+  storedAt: number;
+  value: T;
+}
+
+function isEntry(v: unknown): v is SourceCacheEntry {
+  return (
+    typeof v === "object" &&
+    v !== null &&
+    typeof (v as SourceCacheEntry).storedAt === "number" &&
+    "value" in v
+  );
+}
+
+export interface PooledCacheOptions {
+  /** clock, ms (default Date.now) */
+  now?: () => number;
+  /** `results` entries older than this are misses (default: none, the TTL decides) */
+  resultsMaxAgeS?: number;
+}
+
 /** A KV-backed SourceCache whose calls also go through the pool (KV calls are connections too). */
 export function pooledCache(
   ns: KVNamespace | undefined,
   pool: ConnectionPool,
   prefix = SOURCE_CACHE_PREFIX,
+  opts: PooledCacheOptions = {},
 ): SourceCache {
   const kv = createKvCache(ns, prefix);
+  const now = opts.now ?? Date.now;
   return {
-    get: (key) => (ns ? pool.run(() => kv.get(key)) : Promise.resolve(null)),
-    put: (key, value, ttl) => (ns ? pool.run(() => kv.put(key, value, ttl)) : Promise.resolve()),
+    async get<T>(key: string, get?: { results?: boolean }): Promise<T | null> {
+      if (!ns) return null;
+      const entry = await pool.run(() => kv.get<unknown>(key));
+      if (!isEntry(entry)) return null;
+      const maxAgeS = get?.results ? opts.resultsMaxAgeS : undefined;
+      if (maxAgeS !== undefined && now() - entry.storedAt >= maxAgeS * 1000) return null;
+      return entry.value as T;
+    },
+    put: (key, value, ttl) =>
+      ns
+        ? pool.run(() => kv.put<SourceCacheEntry>(key, { storedAt: now(), value }, ttl))
+        : Promise.resolve(),
   };
 }

@@ -1,7 +1,8 @@
 /**
  * Stream search pipeline for one addon + request:
  *   meta -> sources -> parse/match -> pre-filter -> resolve hashes -> debrid availability
- *   -> pick file -> final filter/rank -> format, cached in KV.
+ *   -> pick file -> final filter/rank into a pool (KV-cached, pool-cache.ts)
+ *   -> per request: drop failed hashes, apply the addon's limits, format the served entries.
  *
  * Outbound connections: a Worker invocation may hold 6 connections at once (fetch, KV and
  * Cache API calls all count). The stages run strictly one after another, and each stage
@@ -11,17 +12,20 @@
  * leaves a connection free for the request's own KV/Cache API bookkeeping.
  * (pipeline-concurrency.test.ts checks this against the real integrations.)
  *
- * Caching: results are kept in KV for up to STREAM_KV_TTL_S and served immediately; when
- * an entry is older than its refresh threshold the search re-runs in the background
- * (waitUntil), so clients with short timeouts (Nuvio auto-play) always get a fast answer.
+ * Caching (pool-cache.ts): pools are kept in KV and served immediately; how soon a cached
+ * pool is searched again depends on the title (freshness.ts), and a search too slow for the
+ * request finishes in the background (waitUntil), so clients with short timeouts (Nuvio
+ * auto-play) always get a fast answer.
  */
 import type { DebridProviderId, PreviewStream } from "@shared/api.ts";
 import type { FilterProfile } from "@shared/filters.ts";
 import type {
   Candidate,
+  DebridFile,
   MediaMeta,
   MediaRequest,
   ParsedRelease,
+  RankHints,
   ResolveErrorCode,
   SourceResult,
   StremioStream,
@@ -30,9 +34,10 @@ import type { AddonRecord, Repo } from "./db/repo.ts";
 import { DebridError } from "./debrid/common.ts";
 import type { AppDeps } from "./deps.ts";
 import { debridTier } from "./engine/rank.ts";
-import { sha256Hex } from "./lib/crypto.ts";
+import { FRESHNESS, freshnessOf, type Freshness } from "./freshness.ts";
 import { keepPinned, pinnedFirst, withPinned } from "./pack-pin.ts";
 import { errorMessage, metaConfig, redact, type AppEnv } from "./lib/env.ts";
+import { cachedPool, poolCacheKey, type ServedPool } from "./pool-cache.ts";
 import { learnedEntries, freshAfter } from "./sources/learned.ts";
 import { mergeDuplicates } from "./sources/merge.ts";
 import { collapseGroups, titleScore } from "./sources/same-release.ts";
@@ -49,16 +54,6 @@ export const HASH_BUDGET_MS = 5_000;
 export const HASH_RESOLVE_LIMIT = 40;
 /** generous cap for the first (cheap) filter pass */
 export const PREFILTER_MAX_RESULTS = 100;
-/** a complete, non-empty cached result is refreshed in the background after this age */
-export const STREAM_REFRESH_AFTER_S = 10 * 60;
-/** empty or partially failed results are refreshed sooner */
-export const EMPTY_REFRESH_AFTER_S = 60;
-/** how long a complete result may be served (stale) from KV */
-export const STREAM_KV_TTL_S = 24 * 3600;
-/** how long an empty / partial result may be served from KV (KV minimum TTL is 60 s) */
-export const EMPTY_KV_TTL_S = 5 * 60;
-/** 4: entries hold the ranked pool (REFILL_POOL_MAX) with resolutions, limits applied on serve */
-const CACHE_VERSION = 5;
 
 export interface SearchInput {
   addon: AddonRecord;
@@ -112,6 +107,8 @@ export interface SearchOutput {
   matched?: number;
   /** the debrid account's problem seen by this search (StreamPool.debridIssue) */
   debridIssue?: ResolveErrorCode;
+  /** how fresh the title's list must be (freshness.ts), e.g. for client caching */
+  freshness: Freshness;
 }
 
 function withBudget(signal: AbortSignal | undefined, ms: number): AbortSignal {
@@ -161,36 +158,16 @@ export function titleId(req: MediaRequest, meta: MediaMeta | null): string | nul
   return null;
 }
 
-export async function cacheKey(input: SearchInput): Promise<string> {
-  const { addon, account, origin, req } = input;
-  const fingerprint = await sha256Hex(
-    JSON.stringify([CACHE_VERSION, addon.filters, addon.name, addon.token, account.id, origin]),
-  );
-  return `streams:${addon.id}:${fingerprint.slice(0, 16)}:${req.type}:${req.rawId}`;
+export function cacheKey(input: SearchInput): Promise<string> {
+  const { addon, account, req } = input;
+  return poolCacheKey({
+    addonId: addon.id,
+    filters: addon.filters,
+    account,
+    sourcesStamp: addon.sourcesStamp ?? null,
+    req,
+  });
 }
-
-type CachedOutput = StreamPool;
-interface CacheEntry {
-  /** when the result was computed, ms */
-  at: number;
-  out: CachedOutput;
-  /** the show's pinned pack when the result was computed (pack-pin.ts); absent: none / older entry */
-  pinned?: string | null;
-}
-
-/**
- * A cached list computed before the show's current pin was set may have cut the pinned pack
- * (pipeline caps): it is recomputed once with the pin. A list computed with the same pin that
- * still lacks the pack (filters hide it, it doesn't cover the episode) is served as it is.
- */
-function missesPin(entry: CacheEntry, pinned: string | null): boolean {
-  return pinned !== null && !entry.out.hashes.includes(pinned) && entry.pinned !== pinned;
-}
-
-const degraded = (out: CachedOutput) => out.streams.length === 0 || out.warnings.length > 0;
-
-/** keys being refreshed in this isolate (one background refresh per key at a time) */
-const refreshing = new Set<string>();
 
 export async function searchStreams(input: SearchInput): Promise<SearchOutput> {
   const lookup = input.packPin;
@@ -212,17 +189,51 @@ export async function searchStreams(input: SearchInput): Promise<SearchOutput> {
   const p = withLimits(pool, input.addon.filters, pinned);
   return {
     meta: p.meta,
-    streams: p.streams,
+    ...formatPool(input, p),
     totalFound: p.totalFound,
-    previewRows: p.previewRows,
-    hashes: p.hashes,
     warnings: p.warnings,
     fromCache: p.fromCache,
     refreshing: p.refreshing,
     sourceRuns: p.sourceRuns,
     ...(p.matched !== undefined ? { matched: p.matched } : {}),
     ...(p.debridIssue ? { debridIssue: p.debridIssue } : {}),
+    freshness: freshnessOf(p.meta, (input.now ?? Date.now)()),
   };
+}
+
+/** The served entries as Stremio streams (formatted now, so formatting changes apply at once). */
+function formatPool(
+  input: SearchInput,
+  pool: StreamPool,
+): Pick<SearchOutput, "streams" | "previewRows" | "hashes"> {
+  const { addon, req, origin, deps } = input;
+  const meta = pool.meta;
+  const streams: StremioStream[] = [];
+  const previewRows: PreviewStream[] = [];
+  const hashes: string[] = [];
+  if (!meta) return { streams, previewRows, hashes };
+  const m = titleId(req, meta);
+  for (const c of pool.candidates) {
+    const url = playUrl(origin, addon.token, c.infoHash, c.result.title, {
+      s: req.season,
+      e: req.episode,
+      f: c.file?.id,
+      a: meta.absoluteEpisode ?? null,
+      d: meta.airDate ?? null,
+      m,
+    });
+    const stream = deps.engine.formatStream(c, { addonName: addon.name, playUrl: url, meta, req });
+    streams.push(stream);
+    hashes.push(c.infoHash);
+    previewRows.push({
+      name: stream.name,
+      description: stream.description,
+      cached: c.cached,
+      release: c.result.title,
+      sizeBytes: c.file?.sizeBytes ?? c.result.sizeBytes,
+    });
+  }
+  return { streams, previewRows, hashes };
 }
 
 /** the show's pinned pack (lowercase hash), or null; a failing lookup counts as none */
@@ -237,73 +248,139 @@ async function pinnedHash(input: SearchInput, meta: MediaMeta | null): Promise<s
   }
 }
 
-type ServedPool = StreamPool & Pick<SearchOutput, "fromCache" | "refreshing">;
-
 async function searchPool(input: SearchInput): Promise<ServedPool> {
-  const { env, useCache = true, background } = input;
+  const { env, useCache = true } = input;
+  if (!useCache) return { ...(await runPipeline(input)), fromCache: false, refreshing: false };
   const now = input.now ?? Date.now;
-  const key = useCache ? await cacheKey(input) : null;
-  if (!key) return { ...(await runPipeline(input)), fromCache: false, refreshing: false };
-
-  let hit: CacheEntry | null = null;
-  try {
-    hit = await env.CACHE.get<CacheEntry>(key, "json");
-  } catch {
-    // cache read failures are not fatal
-  }
-  const store = async (out: CachedOutput, previous: CacheEntry | null) => {
-    // a degraded refresh never replaces a good result (stale-if-error)
-    if (previous && degraded(out) && !degraded(previous.out)) return;
-    const entry: CacheEntry = { at: now(), out, pinned: await pinnedHash(input, out.meta) };
-    try {
-      await env.CACHE.put(key, JSON.stringify(entry), {
-        expirationTtl: degraded(out) ? EMPTY_KV_TTL_S : STREAM_KV_TTL_S,
-      });
-    } catch {
-      // ignore: caching is an optimisation
-    }
-  };
-
-  if (hit?.out && !missesPin(hit, await pinnedHash(input, hit.out.meta))) {
-    const entry = hit;
-    const ageS = (now() - entry.at) / 1000;
-    const limit = degraded(entry.out) ? EMPTY_REFRESH_AFTER_S : STREAM_REFRESH_AFTER_S;
-    const stale = !(ageS < limit);
-    if (stale && background && !refreshing.has(key)) {
-      refreshing.add(key);
-      background(async () => {
-        try {
-          // the client request is over: no caller signal for the refresh
-          await store(await runPipeline({ ...input, signal: undefined }), entry);
-        } finally {
-          refreshing.delete(key);
-        }
-      });
-      return { ...entry.out, fromCache: true, refreshing: true };
-    }
-    return { ...entry.out, fromCache: true, refreshing: false };
-  }
-  // a miss, or a cached list that may have cut the newly pinned pack
-  const out = await runPipeline(input);
-  await store(out, hit?.out ? hit : null);
-  return { ...out, fromCache: false, refreshing: false };
+  return cachedPool({
+    kv: env.CACHE,
+    key: await cacheKey(input),
+    now,
+    background: input.background,
+    // shared by every request waiting on it, and may outlive this one: no caller signal
+    search: () => runPipeline({ ...input, signal: undefined }),
+    bounds: (pool) => FRESHNESS[freshnessOf(pool.meta, now())],
+    pinned: (meta) => pinnedHash(input, meta),
+    merge: (fresh, previous) => mergePools(input, fresh, previous),
+  });
 }
 
-async function runPipeline(input: SearchInput): Promise<CachedOutput> {
-  const { addon, account, req, env, deps, origin, signal } = input;
+/**
+ * A refresh during which a source failed: its results plus the previous pool's entries it
+ * lacks (what the failed source found last time), ranked again as one pool.
+ */
+async function mergePools(
+  input: SearchInput,
+  fresh: StreamPool,
+  previous: StreamPool,
+): Promise<StreamPool> {
+  const seen = new Set(fresh.candidates.map((c) => c.infoHash));
+  const extra = previous.candidates.filter((c) => !seen.has(c.infoHash));
+  if (extra.length === 0 || !fresh.meta) return fresh;
+  const pinned = await pinnedHash(input, fresh.meta);
+  return {
+    ...fresh,
+    ...rankPool(input, fresh.meta, fresh.hints ?? {}, [...fresh.candidates, ...extra], pinned),
+  };
+}
+
+/** every key of T, optional ones included (so a new field can't be left out by mistake) */
+type AllKeys<T> = { [K in keyof Required<T>]: T[K] };
+
+/**
+ * What a pool keeps of a candidate: exactly its declared fields (the KV shape is the type,
+ * pinned by cache-shapes.test.ts), without the magnet and download URL (never used again).
+ */
+function slim(c: Candidate): Candidate {
+  const r = c.result;
+  const result: AllKeys<SourceResult> = {
+    infoHash: r.infoHash,
+    title: r.title,
+    sizeBytes: r.sizeBytes,
+    sizeTolerance: r.sizeTolerance,
+    seeders: r.seeders,
+    origin: r.origin,
+    magnet: null,
+    downloadUrl: null,
+    cached: r.cached,
+    origins: r.origins,
+    fileIdx: r.fileIdx,
+  };
+  const file: AllKeys<DebridFile> | undefined = c.file && {
+    id: c.file.id,
+    name: c.file.name,
+    sizeBytes: c.file.sizeBytes,
+  };
+  const out: AllKeys<Candidate> = {
+    infoHash: c.infoHash,
+    result,
+    parsed: c.parsed,
+    cached: c.cached,
+    inLibrary: c.inLibrary,
+    file,
+  };
+  return out;
+}
+
+/**
+ * Final filter + rank into the pool (the addon's limits are applied when serving); the
+ * engine ranks by debrid tier first (in the library, cached, unknown, not cached), then by
+ * the addon's sort (engine/rank.ts DEBRID_TIERS_FIRST). Second dedupe pass: the same file /
+ * release under different hashes (same-release.ts); the other torrents of a release stay in
+ * the pool as hidden backups (sources/twins.ts).
+ */
+function rankPool(
+  input: SearchInput,
+  meta: MediaMeta,
+  hints: RankHints,
+  candidates: Candidate[],
+  pinned: string | null,
+): Pick<StreamPool, "candidates" | "groups" | "tiers"> {
+  const { addon, req } = input;
+  const { engine } = input.deps;
+  const poolProfile: FilterProfile = {
+    ...addon.filters,
+    maxResults: REFILL_POOL_MAX,
+    maxPerResolution: 0,
+  };
+  const releases = pinnedFirst(collapseGroups(candidates), pinned);
+  const kept = releases.flatMap((g) => g.slice(0, 1));
+  const final = keepPinned(
+    engine.applyFilters(kept, poolProfile, req, meta, hints),
+    kept,
+    pinned,
+    // the filters win: only a pack that passes them on its own is kept past the cap
+    (c) => engine.applyFilters([c], { ...poolProfile, maxResults: 1 }, req, meta).length > 0,
+    REFILL_POOL_MAX,
+  );
+  const twins = releases.flatMap((g) => g.slice(1));
+  const twinsOk = new Set(
+    engine
+      .applyFilters(twins, { ...poolProfile, maxResults: twins.length }, req, meta, hints)
+      .map((c) => c.infoHash),
+  );
+  const entries = poolWithTwins(releases, final, (t) => twinsOk.has(t.infoHash), REFILL_POOL_MAX);
+  return {
+    candidates: entries.map((e) => slim(e.item)),
+    groups: entries.map((e) => e.group),
+    tiers: entries.map((e) => debridTier(e.item)),
+  };
+}
+
+async function runPipeline(input: SearchInput): Promise<StreamPool> {
+  const { addon, account, req, env, deps, signal } = input;
   const now = input.now ?? Date.now;
   const { engine, integrations } = deps;
   const warnings: string[] = [];
   const warn = (what: string, err: unknown) =>
     warnings.push(redact(`${what}: ${errorMessage(err)}`, env, [account.apiKey]));
   let debridIssue: ResolveErrorCode | undefined;
-  const empty = (meta: MediaMeta | null): CachedOutput => ({
+  const empty = (meta: MediaMeta | null): StreamPool => ({
     meta,
-    streams: [],
+    candidates: [],
+    groups: [],
+    tiers: [],
     totalFound: 0,
-    previewRows: [],
-    hashes: [],
-    resolutions: [],
     warnings,
     ...(debridIssue ? { debridIssue } : {}),
   });
@@ -331,6 +408,8 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     signal,
     budgetMs: SEARCH_BUDGET_MS,
     now,
+    // a title airing now re-reads its sources sooner (freshness.ts)
+    resultsMaxAgeS: FRESHNESS[freshnessOf(meta, now())].sourceMaxAgeS,
   });
   warnings.push(...stage.warnings);
   const sourceRuns = stage.runs;
@@ -438,75 +517,15 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   }
   learnFrom(input, candidates, meta, now);
 
-  // 7. final filter + rank into the pool (the addon's limits are applied when serving); the
-  // engine ranks by debrid tier first (in the library, cached, unknown, not cached), then by
-  // the addon's sort (engine/rank.ts DEBRID_TIERS_FIRST)
-  const poolProfile: FilterProfile = {
-    ...addon.filters,
-    maxResults: REFILL_POOL_MAX,
-    maxPerResolution: 0,
-  };
-  // second dedupe pass: the same file / release under different hashes (same-release.ts);
-  // the other torrents of a release stay in the pool as hidden backups (sources/twins.ts)
-  const releases = pinnedFirst(collapseGroups(candidates), pinned);
-  const kept = releases.flatMap((g) => g.slice(0, 1));
-  const final = keepPinned(
-    engine.applyFilters(kept, poolProfile, req, meta, stage.hints),
-    kept,
-    pinned,
-    // the filters win: only a pack that passes them on its own is kept past the cap
-    (c) => engine.applyFilters([c], { ...poolProfile, maxResults: 1 }, req, meta).length > 0,
-    REFILL_POOL_MAX,
-  );
-  const twins = releases.flatMap((g) => g.slice(1));
-  const twinsOk = new Set(
-    engine
-      .applyFilters(twins, { ...poolProfile, maxResults: twins.length }, req, meta, stage.hints)
-      .map((c) => c.infoHash),
-  );
-  const streams: StremioStream[] = [];
-  const previewRows: PreviewStream[] = [];
-  const hashes: string[] = [];
-  const resolutions: string[] = [];
-  const groups: number[] = [];
-  const tiers: number[] = [];
-  const m = titleId(req, meta);
-  const entries = poolWithTwins(releases, final, (t) => twinsOk.has(t.infoHash), REFILL_POOL_MAX);
-  for (const { item: c, group } of entries) {
-    const url = playUrl(origin, addon.token, c.infoHash, c.result.title, {
-      s: req.season,
-      e: req.episode,
-      f: c.file?.id,
-      a: meta.absoluteEpisode ?? null,
-      d: meta.airDate ?? null,
-      m,
-    });
-    const stream = engine.formatStream(c, { addonName: addon.name, playUrl: url, meta, req });
-    streams.push(stream);
-    hashes.push(c.infoHash);
-    resolutions.push(c.parsed.resolution);
-    groups.push(group);
-    tiers.push(debridTier(c));
-    previewRows.push({
-      name: stream.name,
-      description: stream.description,
-      cached: c.cached,
-      release: c.result.title,
-      sizeBytes: c.file?.sizeBytes ?? c.result.sizeBytes,
-    });
-  }
+  // 7. final filter + rank into the pool
   return {
     meta,
-    streams,
+    ...rankPool(input, meta, stage.hints, candidates, pinned),
     totalFound,
-    previewRows,
-    hashes,
-    resolutions,
-    groups,
-    tiers,
     warnings,
     sourceRuns,
     matched,
+    hints: stage.hints,
     ...(debridIssue ? { debridIssue } : {}),
   };
 }

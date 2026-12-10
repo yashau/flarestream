@@ -88,7 +88,7 @@ export const createTokyoToshoSource: SourceFactory<"tokyotosho"> = (config, _sec
 
   async function rss(terms: string, signal: AbortSignal): Promise<SourceResult[]> {
     const key = `tokyotosho:v1:${(await sha256Hex(`${base}|${filter}|${terms}`)).slice(0, 32)}`;
-    const cached = await ctx.cache.get<SourceResult[]>(key);
+    const cached = await ctx.cache.get<SourceResult[]>(key, { results: true });
     if (cached) return cached;
     const url = new URL(`${base}/rss.php`);
     url.searchParams.set("terms", terms);

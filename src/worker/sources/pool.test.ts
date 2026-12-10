@@ -66,4 +66,30 @@ describe("connection pool", () => {
     await none.put("k", 1, 60);
     expect(await none.get("k")).toBeNull();
   });
+
+  it("uses a cached search answer only while younger than the search's freshness bound", async () => {
+    const pool = createConnectionPool(1);
+    const kv = memoryKv();
+    let now = 1_000_000;
+    const write = pooledCache(kv, pool, undefined, { now: () => now });
+    await write.put("answer", ["release"], 3600);
+    await write.put("caps", { search: true }, 3600);
+    const hot = pooledCache(kv, pool, undefined, { now: () => now, resultsMaxAgeS: 30 });
+    now += 29_000;
+    expect(await hot.get("answer", { results: true })).toEqual(["release"]);
+    now += 1_000;
+    // 30 s old: a hot title's search asks the source again
+    expect(await hot.get("answer", { results: true })).toBeNull();
+    // other entries (capabilities, cooldowns, hints) live for their TTL
+    expect(await hot.get("caps")).toEqual({ search: true });
+    // without a bound only the TTL counts
+    expect(await write.get("answer", { results: true })).toEqual(["release"]);
+  });
+
+  it("reads a value stored before entries carried their time as a miss", async () => {
+    const pool = createConnectionPool(1);
+    const kv = memoryKv();
+    await kv.put("src:old", JSON.stringify([{ title: "x" }]));
+    expect(await pooledCache(kv, pool).get("old")).toBeNull();
+  });
 });

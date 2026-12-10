@@ -9,7 +9,11 @@ import {
 } from "../sources/fetch-mock.ts";
 import { clearBudgetMemory } from "./budget.ts";
 import { DebridError } from "./common.ts";
-import { createTorboxProvider, TORBOX_LINK_TTL_SECONDS } from "./torbox.ts";
+import {
+  createTorboxProvider,
+  TORBOX_LINK_TTL_SECONDS,
+  TORBOX_NEGATIVE_TTL_SECONDS,
+} from "./torbox.ts";
 
 beforeEach(() => {
   clearBudgetMemory();
@@ -147,7 +151,7 @@ describe("TorBox availability", () => {
     expect(calls).toHaveLength(4);
   });
 
-  it("caches a complete answer in KV for 30 minutes", async () => {
+  it("caches a complete answer in KV: 30 minutes when all cached, a minute with a miss", async () => {
     const kv = memoryKv();
     const put = vi.spyOn(kv, "put");
     const calls = mockFetch(route({ [CHECK]: () => ok([{ hash: H1, files: [] }]) }));
@@ -157,7 +161,11 @@ describe("TorBox availability", () => {
     expect(calls).toHaveLength(1);
     expect(again.get(H1)).toEqual({ cached: true, files: [] });
     expect(again.get(H2.toUpperCase())).toEqual({ cached: false });
-    expect(put.mock.calls[0]?.[2]).toEqual({ expirationTtl: 1800 });
+    // a "not cached" answer may turn: the next refresh after a minute asks again
+    expect(put.mock.calls[0]?.[2]).toEqual({ expirationTtl: TORBOX_NEGATIVE_TTL_SECONDS });
+    expect(TORBOX_NEGATIVE_TTL_SECONDS).toBe(60);
+    await tb.checkAvailability([H1]);
+    expect(put.mock.calls[1]?.[2]).toEqual({ expirationTtl: 1800 });
   });
 
   it("throws on a rejected key (nothing will work), without the key in the message", async () => {

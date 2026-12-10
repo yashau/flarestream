@@ -134,6 +134,9 @@ export function accountKeyHash(provider: DebridProviderId, apiKey: string): Prom
   return h;
 }
 
+/** resolved links (CachedLink); the stored shape is pinned by cache-shapes.test.ts */
+export const LINK_CACHE_PREFIX = "dl:v2:";
+
 export interface CachedLink {
   url: string;
   filename: string | null;
@@ -158,7 +161,7 @@ export class LinkCache {
     this.provider = provider;
     this.apiKey = apiKey;
     this.ttlSeconds = ttlSeconds;
-    this.kv = createKvCache(ns, "dl:v2:");
+    this.kv = createKvCache(ns, LINK_CACHE_PREFIX);
   }
 
   private async key(target: PlayTarget): Promise<string> {

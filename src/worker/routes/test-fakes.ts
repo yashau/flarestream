@@ -29,7 +29,9 @@ import type { AppEnv } from "../lib/env.ts";
 export class MemoryKv {
   store = new Map<string, { value: string; ttl: number | undefined }>();
   puts = 0;
+  gets = 0;
   async get(key: string, type?: "text" | "json"): Promise<unknown> {
+    this.gets++;
     const hit = this.store.get(key);
     if (!hit) return null;
     return type === "json" ? JSON.parse(hit.value) : hit.value;

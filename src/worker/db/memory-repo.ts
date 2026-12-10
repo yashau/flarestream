@@ -131,7 +131,15 @@ export class MemoryRepo implements Repo {
   }
   async getAddonByToken(token: string) {
     const a = [...this.addons.values()].find((x) => x.token === token);
-    return a ? { ...a } : null;
+    if (!a) return null;
+    // the same stamp as D1's SOURCES_STAMP_SQL
+    const sources = [...this.sourceStore.sources.values()];
+    const newest =
+      sources
+        .map((s) => s.updatedAt)
+        .sort()
+        .at(-1) ?? "";
+    return { ...a, sourcesStamp: `${sources.length}|${newest}` };
   }
   #hasRoom(accountId: string) {
     const acc = this.accounts.get(accountId);

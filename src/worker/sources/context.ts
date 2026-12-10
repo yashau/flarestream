@@ -15,10 +15,15 @@ export function buildSourceContext(opts: {
   repo: Repo | null;
   debrid: SourceContext["debrid"];
   now: () => number;
+  /** cached source answers older than this are not used (freshness.ts); absent: TTL only */
+  resultsMaxAgeS?: number;
 }): SourceContext {
   return {
     fetch: opts.pool.fetch,
-    cache: pooledCache(opts.env.CACHE, opts.pool),
+    cache: pooledCache(opts.env.CACHE, opts.pool, undefined, {
+      now: opts.now,
+      resultsMaxAgeS: opts.resultsMaxAgeS,
+    }),
     debrid: opts.debrid,
     learned: opts.repo ? createLearnedLookup(opts.repo) : null,
     now: opts.now,
