@@ -4,7 +4,7 @@
  */
 import { resolveKitsu } from "./anime/index.ts";
 import type { IntegrationFactories } from "./core/types.ts";
-import { createDebridProvider, createUsenetProvider } from "./debrid/index.ts";
+import { createDebridProvider } from "./debrid/index.ts";
 import { createMetaProvider } from "./meta/provider.ts";
 import { parseMediaRequest } from "./meta/request.ts";
 import { resolveInfoHashes } from "./sources/infohash.ts";
@@ -16,6 +16,5 @@ export const integrations: IntegrationFactories = {
   createSource,
   resolveInfoHashes,
   createDebridProvider,
-  createUsenetProvider,
   resolveKitsu,
 };

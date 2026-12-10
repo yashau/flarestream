@@ -1,7 +1,6 @@
 /**
  * Checks that need what the admin stored: each debrid account (an authenticated account
- * call: plan only, never the key), TorBox's search API (with the first TorBox account's key),
- * and every enabled source whose address the admin configured (Torznab, Zilean, Stremio
+ * call: plan only, never the key) and every enabled source whose address the admin configured (Torznab, Zilean, Stremio
  * addons, the shared torrent database, mirrors of public sources). A configured source runs
  * its own sample search with no cache; its URL never appears in the report.
  */
@@ -19,14 +18,8 @@ import { BadData, expectMany, Skip, type Probe } from "./probe.ts";
 
 export const TORBOX_USER_URL = "https://api.torbox.app/v1/api/user/me";
 export const REAL_DEBRID_USER_URL = "https://api.real-debrid.com/rest/1.0/user";
-const TORBOX_SEARCH_URL =
-  "https://search-api.torbox.app/torrents/imdb:tt0111161?metadata=false&check_cache=false&check_owned=false";
-/** hosts the checks here cover (each account check uses one of the first two) */
-export const STORED_PROBE_HOSTS: readonly string[] = [
-  "api.torbox.app",
-  "api.real-debrid.com",
-  "search-api.torbox.app",
-];
+/** hosts the checks here cover (each account check uses one of them) */
+export const STORED_PROBE_HOSTS: readonly string[] = ["api.torbox.app", "api.real-debrid.com"];
 const TORBOX_PLANS: Record<number, string> = { 0: "free", 1: "essential", 2: "pro", 3: "standard" };
 
 /** kinds whose address is always the admin's own (no public default to check instead) */
@@ -77,24 +70,6 @@ function accountProbe({ account, key }: Opened, index: number): Probe {
       const body = await ctx.json<{ type?: unknown }>(REAL_DEBRID_USER_URL, { headers });
       if (typeof body?.type !== "string") throw new BadData("no account in the answer");
       return body.type === "premium" ? "premium" : `${body.type} (premium needed)`;
-    },
-  };
-}
-
-function torboxSearchProbe(opened: readonly Opened[]): Probe {
-  const key = opened.find((o) => o.account.provider === "torbox" && o.key)?.key ?? null;
-  return {
-    name: "torbox-search",
-    label: "TorBox search",
-    group: "torrents",
-    usedFor: "TorBox's torrent index (TorBox search source, usenet search)",
-    hosts: ["search-api.torbox.app"],
-    key: key !== null,
-    async run(ctx) {
-      const body = await ctx.json<{ data?: { torrents?: unknown } | null }>(TORBOX_SEARCH_URL, {
-        headers: { authorization: `Bearer ${key ?? ""}` },
-      });
-      return expectMany(body?.data?.torrents, "results");
     },
   };
 }
@@ -158,7 +133,6 @@ export async function storedProbes(opts: {
 }): Promise<Probe[]> {
   const opened = await open(opts.env, opts.accounts);
   return [
-    torboxSearchProbe(opened),
     ...opened.map(accountProbe),
     ...(await configuredProbes(opts.env, opts.integrations, opts.sources)),
   ];

@@ -22,9 +22,6 @@ function debridFetch(seen: Seen[] = []): typeof fetch {
     if (url === "https://api.real-debrid.com/rest/1.0/user") {
       return Response.json({ type: "premium", expiration: "2027-01-01T00:00:00.000Z" });
     }
-    if (url.startsWith("https://search-api.torbox.app/")) {
-      return Response.json({ success: true, data: { torrents: [{ hash: "a".repeat(40) }] } });
-    }
     return new Response("not found", { status: 404 });
   };
 }
@@ -51,7 +48,6 @@ describe("GET /api/diagnostics/providers", () => {
     const by = (name: string) => body.checks.find((c) => c.name === name);
     expect(by("torbox-1")).toMatchObject({ verdict: "ok", detail: "pro plan", group: "debrid" });
     expect(by("realdebrid-2")).toMatchObject({ verdict: "ok", detail: "premium" });
-    expect(by("torbox-search")).toMatchObject({ verdict: "ok", keyConfigured: true });
     expect(by("source-1")).toMatchObject({
       label: "Indexer (Torznab)",
       group: "configured",
@@ -91,12 +87,6 @@ describe("GET /api/diagnostics/providers", () => {
     const bad = await h.call("/api/diagnostics/providers?only=nope");
     expect(bad.status).toBe(400);
     expect(((await bad.json()) as { error: string }).error).toContain("unknown provider nope");
-  });
-
-  it("skips TorBox search without a TorBox account", async () => {
-    const h = harness({ diagnosticsFetch: debridFetch() });
-    const { body } = await report(h, "?only=torbox-search");
-    expect(body.checks[0]).toMatchObject({ verdict: "skipped", keyConfigured: false });
   });
 
   it("reports a configured source's failure without its message (it may name the host)", async () => {

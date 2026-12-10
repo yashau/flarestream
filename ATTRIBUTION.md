@@ -94,7 +94,6 @@ reads search results (names, sizes, seeders and info hashes) and hosts no torren
 | [TokyoTosho](https://www.tokyotosho.info)                                          | anime RSS search                                                      | keyless                         |
 | [SeaDex](https://seadex.moe)                                                       | hand-picked best anime releases by AniList id                         | keyless                         |
 | [Debrid Media Manager hash lists](https://github.com/debridmediamanager/hashlists) | shared hash lists (`api.github.com`, `raw.githubusercontent.com`)     | keyless (optional GitHub token) |
-| [TorBox search](https://torbox.app)                                                | TorBox's torrent search API (`search-api.torbox.app`)                 | the TorBox account's key        |
 
 The owner can also add their own Torznab indexers (Jackett, Prowlarr, BitMagnet and the like),
 Zilean instances, other Stremio addons and a self-hosted torrent database; those are whatever the
