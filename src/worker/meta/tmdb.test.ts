@@ -1,0 +1,135 @@
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { json, mockFetch, must, notFound } from "../sources/fetch-mock.ts";
+import { createTmdbClient, detectTmdbAuthMode } from "./tmdb.ts";
+import { parseMediaRequest } from "./request.ts";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const V3 = "0123456789abcdef0123456789abcdef";
+const V4 = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ0ZXN0In0.c2lnbmF0dXJlLXNpZ25hdHVyZQ";
+
+/** Recorded-shape fixtures (developer.themoviedb.org examples, trimmed). */
+const findMovie = {
+  movie_results: [{ id: 278, title: "The Shawshank Redemption" }],
+  tv_results: [],
+};
+const movieDetails = {
+  id: 278,
+  imdb_id: "tt0111161",
+  title: "The Shawshank Redemption",
+  original_title: "The Shawshank Redemption",
+  release_date: "1994-09-23",
+  external_ids: { imdb_id: "tt0111161", tvdb_id: null },
+  alternative_titles: {
+    titles: [
+      { iso_3166_1: "US", title: "Shawshank", type: "" },
+      { iso_3166_1: "BR", title: "Um Sonho de Liberdade", type: "" },
+      { iso_3166_1: "GB", title: "shawshank", type: "" },
+    ],
+  },
+};
+const findTv = { movie_results: [], tv_results: [{ id: 1396, name: "Breaking Bad" }] };
+const tvDetails = {
+  id: 1396,
+  name: "Breaking Bad",
+  original_name: "Breaking Bad",
+  first_air_date: "2008-01-20",
+  seasons: [
+    { season_number: 0, episode_count: 9 },
+    { season_number: 1, episode_count: 7 },
+    { season_number: 2, episode_count: 13 },
+  ],
+  external_ids: { imdb_id: "tt0903747", tvdb_id: 81189 },
+  alternative_titles: { results: [{ iso_3166_1: "US", title: "BB", type: "abbreviation" }] },
+};
+
+describe("detectTmdbAuthMode", () => {
+  it("tells v3 keys from v4 read-access tokens", () => {
+    expect(detectTmdbAuthMode(V3)).toBe("v3-api-key");
+    expect(detectTmdbAuthMode(V4)).toBe("v4-bearer");
+    expect(detectTmdbAuthMode(` ${V4} `)).toBe("v4-bearer");
+  });
+});
+
+describe("TMDB client", () => {
+  it("v3 key: api_key query param, /find then details", async () => {
+    const calls = mockFetch((req) => {
+      if (req.url.pathname === "/3/find/tt0111161") return json(findMovie);
+      if (req.url.pathname === "/3/movie/278") return json(movieDetails);
+      return notFound(req);
+    });
+    const f = await createTmdbClient(V3).lookup(must(parseMediaRequest("movie", "tt0111161")));
+    expect(calls[0]?.url.searchParams.get("api_key")).toBe(V3);
+    expect(calls[0]?.url.searchParams.get("external_source")).toBe("imdb_id");
+    expect(calls[0]?.headers.get("authorization")).toBeNull();
+    expect(calls[1]?.url.searchParams.get("append_to_response")).toBe(
+      "alternative_titles,external_ids",
+    );
+    expect(f).toEqual({
+      source: "tmdb",
+      type: "movie",
+      imdbId: "tt0111161",
+      tmdbId: 278,
+      tvdbId: null,
+      title: "The Shawshank Redemption",
+      aliases: ["Shawshank"],
+      year: 1994,
+    });
+  });
+
+  it("v4 token: Bearer header, no api_key; series mapping with season counts", async () => {
+    const calls = mockFetch((req) => {
+      if (req.url.pathname === "/3/find/tt0903747") return json(findTv);
+      if (req.url.pathname === "/3/tv/1396") return json(tvDetails);
+      return notFound(req);
+    });
+    const f = await createTmdbClient(V4).lookup(must(parseMediaRequest("series", "tt0903747:1:2")));
+    for (const c of calls) {
+      expect(c.headers.get("authorization")).toBe(`Bearer ${V4}`);
+      expect(c.url.searchParams.has("api_key")).toBe(false);
+    }
+    expect(f).toMatchObject({
+      tmdbId: 1396,
+      imdbId: "tt0903747",
+      tvdbId: 81189,
+      title: "Breaking Bad",
+      aliases: ["BB"],
+      year: 2008,
+      seasonEpisodeCounts: { 0: 9, 1: 7, 2: 13 },
+    });
+  });
+
+  it("tmdb: ids skip /find; tvdb: ids use external_source=tvdb_id", async () => {
+    let calls = mockFetch((req) =>
+      req.url.pathname === "/3/tv/1396" ? json(tvDetails) : notFound(req),
+    );
+    await createTmdbClient(V3).lookup(must(parseMediaRequest("series", "tmdb:1396:1:1")));
+    expect(calls).toHaveLength(1);
+
+    calls = mockFetch((req) => {
+      if (req.url.pathname === "/3/find/81189") return json(findTv);
+      if (req.url.pathname === "/3/tv/1396") return json(tvDetails);
+      return notFound(req);
+    });
+    await createTmdbClient(V3).lookup(must(parseMediaRequest("series", "tvdb:81189:1:1")));
+    expect(calls[0]?.url.searchParams.get("external_source")).toBe("tvdb_id");
+  });
+
+  it("returns null when /find has no result of the requested type", async () => {
+    mockFetch(() => json(findMovie));
+    expect(
+      await createTmdbClient(V3).lookup(must(parseMediaRequest("series", "tt0111161:1:1"))),
+    ).toBeNull();
+  });
+
+  it("a rejected key gives a clear error without the key", async () => {
+    mockFetch(() => json({ status_code: 7, status_message: "Invalid API key" }, 401));
+    const err = (await createTmdbClient(V3)
+      .lookup(must(parseMediaRequest("movie", "tt1")))
+      .catch((e: unknown) => e)) as Error;
+    expect(err.message).toBe("TMDB rejected the API key (401)");
+    expect(err.message).not.toContain(V3);
+  });
+});
