@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { FlaskConicalIcon, InfoIcon } from "lucide-react";
 import { IntegrationCard } from "@/components/instance/integration-card";
+import { ProviderHealth } from "@/components/instance/provider-health";
 import { PageHeader } from "@/components/page-header";
 import { QueryError } from "@/components/query-error";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -57,6 +58,7 @@ function InstancePage() {
           ))}
         </div>
       )}
+      <ProviderHealth />
       <Alert>
         <InfoIcon aria-hidden />
         <AlertTitle>Keys are Worker secrets</AlertTitle>
