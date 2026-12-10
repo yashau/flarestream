@@ -181,6 +181,18 @@ learned hashes are always included.
   episode mapping.
 - IMDb needs no key. Cinemeta and IMDb suggestions are used as keyless fallbacks.
 
+## Anime
+
+- Addons accept Kitsu ids (`kitsu:<id>` and `kitsu:<id>:<episode>`, the type `anime`) from
+  anime catalogs. The Worker maps them to IMDb / TVDB / TMDB ids and TVDB season/episode
+  numbering with Kitsu's public API and the
+  [Anime-IDs](https://github.com/Kometa-Team/Anime-IDs) dataset (MIT licence). The dataset
+  (~2 MB) is downloaded on first use, kept in KV and refreshed weekly. Absolute episode numbers
+  come from the per-season episode counts, so releases named `Show - 1080` match too.
+- Sources **Nyaa** (RSS search; base URL and categories configurable, for mirrors) and
+  **SeaDex** (the recommended releases of a show, by AniList id) need no keys. SeaDex lists
+  only public-tracker torrents; private-tracker entries are skipped.
+
 ## Debrid accounts
 
 Add accounts under **Accounts**, then pick one per addon.

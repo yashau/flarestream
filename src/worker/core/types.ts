@@ -17,8 +17,24 @@ export interface MediaRequest {
   tmdbId: number | null;
   /** TheTVDB id when the client sent a tvdb: id (optional so existing literals stay valid) */
   tvdbId?: number | null;
+  /**
+   * Kitsu anime id ("kitsu:<id>", "kitsu:<id>:<episode>"). The episode of a kitsu request is
+   * the episode within that Kitsu entry (one season / cour); src/worker/anime maps it to the
+   * TVDB season/episode before searching.
+   */
+  kitsuId?: number | null;
+  /** anime ids and numbering found while mapping a kitsu request (copied into MediaMeta) */
+  anime?: AnimeRequestInfo;
   season: number | null;
   episode: number | null;
+}
+
+export interface AnimeRequestInfo {
+  anilistId: number | null;
+  malId: number | null;
+  anidbId: number | null;
+  /** absolute episode number of the requested episode, when known */
+  absoluteEpisode: number | null;
 }
 
 /** Resolved metadata for a request (TMDB primary; TVDB, Cinemeta and IMDb suggestions as fallbacks). */
@@ -38,6 +54,11 @@ export interface MediaMeta {
   absoluteEpisode?: number;
   /** series only: air date (YYYY-MM-DD) of the requested episode, for date-named daily shows */
   airDate?: string | null;
+  /** anime ids, when known (src/worker/anime): AniList (SeaDex), MyAnimeList, Kitsu, AniDB */
+  anilistId?: number | null;
+  malId?: number | null;
+  kitsuId?: number | null;
+  anidbId?: number | null;
 }
 
 export interface MetaProvider {
@@ -320,6 +341,18 @@ export interface IntegrationFactories {
   ): SourceProvider;
   /** any configured source, through the registry (src/worker/sources/registry.ts); throws on bad config */
   createSource(spec: SourceSpec, ctx: SourceContext): SourceProvider;
+  /**
+   * Maps a kitsu request (req.kitsuId) to IMDb/TVDB/TMDB ids and TVDB season/episode
+   * (src/worker/anime); null when the id can't be mapped. Absent: kitsu ids are unsupported.
+   */
+  resolveKitsu?(
+    req: MediaRequest,
+    deps: {
+      meta: MetaProvider;
+      cache?: KVNamespace;
+      background?: (work: () => Promise<unknown>) => void;
+    },
+  ): Promise<MediaRequest | null>;
   /** fill infoHash from magnet / downloadUrl (.torrent or magnet redirect); drops unresolvable; bounded concurrency */
   resolveInfoHashes(
     results: SourceResult[],

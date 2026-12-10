@@ -2,6 +2,7 @@
  * All external integrations (TMDB / TVDB / Cinemeta / IMDb, Prowlarr, TorBox, Real-Debrid)
  * behind the IntegrationFactories contract.
  */
+import { resolveKitsu } from "./anime/index.ts";
 import type { IntegrationFactories } from "./core/types.ts";
 import { createDebridProvider } from "./debrid/index.ts";
 import { createMetaProvider } from "./meta/provider.ts";
@@ -17,4 +18,5 @@ export const integrations: IntegrationFactories = {
   createSource,
   resolveInfoHashes,
   createDebridProvider,
+  resolveKitsu,
 };

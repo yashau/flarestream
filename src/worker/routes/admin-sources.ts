@@ -47,6 +47,43 @@ const SOURCE_TEST_REQ: MediaRequest = {
 };
 const SAMPLE_TITLES = 5;
 
+export interface SourceTestSample {
+  meta: MediaMeta;
+  req: MediaRequest;
+}
+
+/** an anime episode SeaDex lists public releases for (AniList 154587) and Nyaa has plenty of */
+const ANIME_TEST_SAMPLE: SourceTestSample = {
+  meta: {
+    type: "series",
+    imdbId: null,
+    tmdbId: null,
+    title: "Sousou no Frieren",
+    aliases: ["Frieren: Beyond Journey's End"],
+    year: 2023,
+    anilistId: 154587,
+    absoluteEpisode: 5,
+  },
+  req: {
+    type: "series",
+    rawId: "anilist:154587:5",
+    imdbId: null,
+    tmdbId: null,
+    season: 1,
+    episode: 5,
+  },
+};
+
+/** per-kind sample search for /test; kinds not listed search SOURCE_TEST_META (a film) */
+export const SOURCE_TEST_SAMPLES: Partial<Record<SourceKind, SourceTestSample>> = {
+  nyaa: ANIME_TEST_SAMPLE,
+  seadex: ANIME_TEST_SAMPLE,
+};
+
+function testSample(kind: SourceKind): SourceTestSample {
+  return SOURCE_TEST_SAMPLES[kind] ?? { meta: SOURCE_TEST_META, req: SOURCE_TEST_REQ };
+}
+
 const readOnly = (id: string) => id.startsWith("env:") || id.startsWith("builtin:");
 
 /** recognition hint: the host for URL secrets, else the last 4 characters */
@@ -221,7 +258,8 @@ export function sourceRoutes(sc: ServerCtx) {
         buildSourceContext({ env: c.env, pool, repo, debrid: null, now: () => sc.now() }),
       );
       const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(source.timeoutMs)]);
-      const results = await provider.search(SOURCE_TEST_META, SOURCE_TEST_REQ, signal);
+      const sample = testSample(source.spec.kind);
+      const results = await provider.search(sample.meta, sample.req, signal);
       return {
         ok: true,
         results: results.length,

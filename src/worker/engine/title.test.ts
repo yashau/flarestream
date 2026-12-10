@@ -294,6 +294,44 @@ const anime: Case[] = [
     { title: "Title", seasons: [2], episodes: [5], codec: "hevc" },
   ],
   ["[Group] Title - 07v2 [720p]", { episodes: [7], resolution: "720p" }],
+  // absolute numbers that look like resolutions: episode 1080 of a long-running show
+  [
+    "[Erai-raws] One Piece - 1080 [720p][Multiple Subtitle]",
+    { title: "One Piece", episodes: [1080], resolution: "720p", group: "Erai-raws" },
+  ],
+  [
+    "[Group] One Piece - 1071-1080 [1080p]",
+    {
+      title: "One Piece",
+      episodes: [1071, 1072, 1073, 1074, 1075, 1076, 1077, 1078, 1079, 1080],
+      resolution: "1080p",
+      group: "Group",
+    },
+  ],
+  [
+    "[Group] Title - 01-12 [1080p] [Batch]",
+    {
+      title: "Title",
+      episodes: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      resolution: "1080p",
+      group: "Group",
+    },
+  ],
+  ["[Group] Title - 1080p", { title: "Title", episodes: [], resolution: "1080p" }],
+  [
+    "[Group] Title [1080p] [Batch]",
+    { title: "Title", seasons: [], episodes: [], isComplete: true, isPack: true },
+  ],
+  ["[Group] Title Batch 1080p", { title: "Title", isComplete: true }],
+  ["[Group] Title - 05 [1080p] [Batch]", { episodes: [5], isComplete: false }],
+  [
+    "[Group] Title 2nd Season - 05 [1080p]",
+    { title: "Title", seasons: [2], episodes: [5], isPack: false },
+  ],
+  [
+    "[Group] Title 2nd Season [1080p]",
+    { title: "Title", seasons: [2], episodes: [], isPack: true },
+  ],
   [
     "[Judas] Title (Season 1) [1080p][HEVC x265 10bit][Dual-Audio]",
     { title: "Title", seasons: [1], isPack: true, visual: ["10bit"], languages: ["multi"] },

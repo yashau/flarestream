@@ -15,6 +15,7 @@ import type {
 } from "../core/types.ts";
 import { mediaKeys } from "./learned.ts";
 import type { LoadedSource } from "./load.ts";
+import { seadexRankHint } from "./seadex.ts";
 
 export type RankHintProvider = (
   spec: SourceSpec,
@@ -24,7 +25,9 @@ export type RankHintProvider = (
   signal: AbortSignal,
 ) => Promise<RankHints | null>;
 
-export const RANK_HINT_PROVIDERS: Partial<Record<SourceKind, RankHintProvider>> = {};
+export const RANK_HINT_PROVIDERS: Partial<Record<SourceKind, RankHintProvider>> = {
+  seadex: seadexRankHint,
+};
 
 /** hints are per title, not per episode; cached this long (null answers too) */
 export const RANK_HINT_CACHE_S = 6 * 3600;
@@ -50,7 +53,9 @@ async function oneHint(
   timeoutMs: number,
 ): Promise<RankHints | null> {
   const titleKey = mediaKeys(req, meta)[0];
-  const key = titleKey ? `hints:${source.spec.id}:${titleKey}` : null;
+  // one IMDb/TVDB title can span several anime entries (seasons, cours): key those apart
+  const part = meta.anilistId != null ? `:al${meta.anilistId}` : `:s${req.season ?? 0}`;
+  const key = titleKey ? `hints:${source.spec.id}:${titleKey}${part}` : null;
   if (key) {
     const hit = await ctx.cache.get<{ hints: RankHints | null }>(key).catch(() => null);
     if (hit) return hit.hints;

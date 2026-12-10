@@ -131,6 +131,23 @@ describe("matchesRequest: series", () => {
     expect(ep("[Group] One Piece - 1100 [1080p]", 21, 50, anime)).toBe(true);
     expect(ep("[Group] One Piece - 1101 [1080p]", 21, 50, anime)).toBe(false);
   });
+  it("keeps absolute episode numbers apart from resolutions and batch ranges", () => {
+    const op: MediaMeta = { ...showMeta, title: "One Piece", year: 1999, absoluteEpisode: 1080 };
+    expect(ep("[Erai-raws] One Piece - 1080 [720p][Multiple Subtitle]", 21, 30, op)).toBe(true);
+    expect(ep("[Group] One Piece - 1071-1080 [1080p]", 21, 30, op)).toBe(true);
+    // "1080p" is a resolution, not episode 1080: no episode info, not a series release
+    expect(ep("[Group] One Piece - 1080p", 21, 30, op)).toBe(false);
+    expect(ep("[Group] One Piece - 1081 [1080p]", 21, 30, op)).toBe(false);
+  });
+  it("matches later-season anime by absolute number or explicit season, not by the bare number", () => {
+    const anime: MediaMeta = { ...showMeta, title: "Show", year: 2020, absoluteEpisode: 17 };
+    expect(ep("[Group] Show - 17 [1080p]", 2, 5, anime)).toBe(true);
+    expect(ep("[Group] Show S2 - 05 [1080p]", 2, 5, anime)).toBe(true);
+    expect(ep("[Group] Show 2nd Season - 05 [1080p]", 2, 5, anime)).toBe(true);
+    expect(ep("[Group] Show 2nd Season - 06 [1080p]", 2, 5, anime)).toBe(false);
+    expect(ep("[Group] Show - 05 [1080p]", 2, 5, anime)).toBe(false);
+    expect(ep("[Group] Show [1080p] [Batch]", 2, 5, anime)).toBe(true);
+  });
 });
 
 describe("similarity", () => {

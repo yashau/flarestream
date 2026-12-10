@@ -19,7 +19,9 @@ import { SOURCE_CONFIG_SCHEMAS, type SourceConfigOf, type SourceKind } from "@sh
 import type { SourceContext, SourceProvider, SourceSpec } from "../core/types.ts";
 import { createDebridLibrarySource } from "./debrid-library.ts";
 import { createLearnedSource } from "./learned.ts";
+import { createNyaaSource } from "./nyaa.ts";
 import { createConfiguredProwlarrSource } from "./prowlarr.ts";
+import { createSeadexSource } from "./seadex.ts";
 import { createStremioAddonSource } from "./stremio-addon.ts";
 import { createTorznabSource } from "./torznab.ts";
 
@@ -45,7 +47,9 @@ export function defineSource<K extends SourceKind>(kind: K, factory: SourceFacto
 export const SOURCE_FACTORIES: Record<SourceKind, AnyFactory> = {
   "debrid-library": defineSource("debrid-library", createDebridLibrarySource),
   learned: defineSource("learned", createLearnedSource),
+  nyaa: defineSource("nyaa", createNyaaSource),
   prowlarr: defineSource("prowlarr", createConfiguredProwlarrSource),
+  seadex: defineSource("seadex", createSeadexSource),
   "stremio-addon": defineSource("stremio-addon", createStremioAddonSource),
   torznab: defineSource("torznab", createTorznabSource),
 };

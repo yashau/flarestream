@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
-import type { StremioStream } from "../core/types.ts";
+import type { MediaRequest, StremioStream } from "../core/types.ts";
+import { parseMediaRequest } from "../meta/request.ts";
 import { ADDON_VERSION } from "./stremio.ts";
 import {
   API_KEY,
@@ -30,8 +31,8 @@ describe("manifest", () => {
       description: expect.stringContaining("Alice"),
       logo: `${O}/favicon.svg`,
       resources: ["stream"],
-      types: ["movie", "series"],
-      idPrefixes: ["tt", "tmdb:", "tvdb:"],
+      types: ["movie", "series", "anime"],
+      idPrefixes: ["tt", "tmdb:", "tvdb:", "kitsu:"],
       catalogs: [],
       behaviorHints: { configurable: false, configurationRequired: false },
     });
@@ -182,6 +183,38 @@ describe("stream route", () => {
     const res = await h.call(`/u/${addon.token}/stream/series/tt0903747:1:2.json`, {}, O);
     const body = (await res.json()) as { streams: StremioStream[] };
     expect(body.streams).toHaveLength(2);
+  });
+
+  it("maps kitsu ids before searching, and answers empty when they can't be mapped", async () => {
+    const h = harness();
+    const addon = await seedAddon(h.repo);
+    const seen: MediaRequest[] = [];
+    h.integ.factories.parseMediaRequest = parseMediaRequest;
+    h.integ.factories.resolveKitsu = async (req) => {
+      seen.push(req);
+      if (req.kitsuId !== 1376) return null;
+      return { ...req, imdbId: "tt0903747", tvdbId: 81189, season: 1, episode: 2 };
+    };
+    const res = await h.call(`/u/${addon.token}/stream/anime/kitsu:1376:2.json`, {}, O);
+    const body = (await res.json()) as { streams: StremioStream[] };
+    expect(seen.map((r) => r.kitsuId)).toEqual([1376]);
+    expect(h.integ.resolveMeta.mock.calls[0]?.[0]).toMatchObject({
+      rawId: "kitsu:1376:2",
+      imdbId: "tt0903747",
+      season: 1,
+      episode: 2,
+    });
+    expect(body.streams.length).toBeGreaterThan(0);
+    expect(body.streams[0]?.url).toContain("?s=1&e=2");
+
+    const none = await h.call(`/u/${addon.token}/stream/series/kitsu:9:1.json`, {}, O);
+    expect(await none.json()).toEqual({ streams: [] });
+    h.integ.factories.resolveKitsu = async () => {
+      throw new Error("Kitsu down");
+    };
+    const down = await h.call(`/u/${addon.token}/stream/series/kitsu:9:1.json`, {}, O);
+    expect(await down.json()).toEqual({ streams: [] });
+    expect(h.integ.search).toHaveBeenCalledTimes(1);
   });
 
   it("accepts tmdb ids and url-encoded colons", async () => {

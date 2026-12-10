@@ -30,7 +30,29 @@ describe("resolveRankHints", () => {
       preferGroups: { best: ["A"], alternatives: ["B"] },
     });
     expect(provider).toHaveBeenCalledTimes(1);
-    expect([...kv.store.keys()]).toEqual(["src:hints:s:imdb:tt0903747"]);
+    expect([...kv.store.keys()]).toEqual(["src:hints:s:imdb:tt0903747:s1"]);
+  });
+
+  it("caches anime seasons / cours of one title apart", async () => {
+    const provider = vi.fn<RankHintProvider>(async () => null);
+    const { ctx, kv } = testSourceCtx();
+    const run = (season: number, anilistId: number | null) =>
+      resolveRankHints({
+        sources: [loaded("s", "seadex")],
+        ctx,
+        meta: { ...SERIES_META, anilistId },
+        req: { ...SERIES_REQ, season },
+        providers: { seadex: provider },
+      });
+    await run(1, null);
+    await run(2, null);
+    await run(2, 99);
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect([...kv.store.keys()]).toEqual([
+      "src:hints:s:imdb:tt0903747:s1",
+      "src:hints:s:imdb:tt0903747:s2",
+      "src:hints:s:imdb:tt0903747:al99",
+    ]);
   });
 
   it("gives no hint (and caches nothing) when a provider fails or is too slow", async () => {

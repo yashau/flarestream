@@ -34,6 +34,26 @@ describe("parseMediaRequest", () => {
     expect(parseMediaRequest("movie", "tvdb:12")).toMatchObject({ tvdbId: 12 });
   });
 
+  it("parses kitsu ids for movie, series and anime types", () => {
+    expect(parseMediaRequest("anime", "kitsu:11061:5")).toEqual({
+      type: "series",
+      rawId: "kitsu:11061:5",
+      imdbId: null,
+      tmdbId: null,
+      tvdbId: null,
+      kitsuId: 11061,
+      season: null,
+      episode: 5,
+    });
+    expect(parseMediaRequest("series", "kitsu:11061:5")).toMatchObject({ kitsuId: 11061 });
+    expect(parseMediaRequest("anime", "kitsu:42")).toMatchObject({
+      type: "movie",
+      kitsuId: 42,
+      episode: null,
+    });
+    expect(parseMediaRequest("movie", "kitsu:42")).toMatchObject({ type: "movie" });
+  });
+
   it.each([
     ["show", "tt1"],
     ["movie", "tt0903747:1:2"],
@@ -42,7 +62,12 @@ describe("parseMediaRequest", () => {
     ["series", "tt0903747:1:0"],
     ["movie", "tmdb:0"],
     ["movie", "tmdb:abc"],
-    ["movie", "kitsu:1"],
+    ["movie", "kitsu:1:5"],
+    ["series", "kitsu:1"],
+    ["anime", "kitsu:0:1"],
+    ["anime", "kitsu:1:0"],
+    ["show", "kitsu:1:2"],
+    ["anime", "tt0903747:1:2"],
     ["movie", "tt"],
     ["movie", "tt123 extra"],
     ["series", "tt1:1:2:3"],
