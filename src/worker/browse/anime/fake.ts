@@ -167,6 +167,10 @@ export const onePiece: Route = (u) => {
       }));
       return { data, meta: { count: 1410 } };
     }
+    case "kitsu.io/api/edge/mappings":
+      return u.searchParams.get("filter[externalSite]") === "anilist/anime"
+        ? mappings([[21, 12]], "anilist/anime")
+        : mappings([[21, 12]]);
     case "kitsu.io/api/edge/castings":
       return { data: [] };
     case "api.themoviedb.org/3/find/81797":

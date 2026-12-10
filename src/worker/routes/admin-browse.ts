@@ -2,6 +2,7 @@
  * Admin API: browse preview. Runs one catalog for an addon (with its saved browse settings, or
  * unsaved ones from the editor) and returns the first items, so the admin can check a list
  * slot binding or a region before saving. Never cached, never touches the public routes.
+ * Also the anime meta diagnostic (anime-diagnostic.ts).
  */
 import { Hono } from "hono";
 import {
@@ -25,6 +26,7 @@ import type { BrowseCtx, CatalogExtraValues } from "../browse/types.ts";
 import type { AddonRecord } from "../db/repo.ts";
 import { browseKeys, deployVersion, errorMessage, redact, type HonoEnv } from "../lib/env.ts";
 import { apiError, defer, originOf, parseBody, type C, type ServerCtx } from "./context.ts";
+import { animeMetaDiagnostic } from "./anime-diagnostic.ts";
 import { addonUrls } from "./urls.ts";
 
 function previewCtx(c: C, sc: ServerCtx, addon: AddonRecord, input: BrowsePreviewInput): BrowseCtx {
@@ -116,6 +118,8 @@ export function browseRoutes(sc: ServerCtx, tables: () => ProviderTables = provi
     const ctx = previewCtx(c, sc, addon, input);
     return c.json(await runBrowsePreview(def, input, ctx, tables(), c.env));
   });
+
+  r.get("/:id/anime-meta", (c) => animeMetaDiagnostic(c, sc));
 
   return r;
 }
