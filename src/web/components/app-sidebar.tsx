@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { KeyRoundIcon, LayersIcon, ServerIcon, TvIcon, ZapIcon } from "lucide-react";
+import { KeyRoundIcon, LayersIcon, RadarIcon, ServerIcon, TvIcon, ZapIcon } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -17,6 +17,7 @@ const NAV = [
   { to: "/addons", label: "Addons", icon: TvIcon },
   { to: "/templates", label: "Templates", icon: LayersIcon },
   { to: "/accounts", label: "Debrid accounts", icon: KeyRoundIcon },
+  { to: "/sources", label: "Sources", icon: RadarIcon },
   { to: "/instance", label: "Instance", icon: ServerIcon },
 ] as const;
 
