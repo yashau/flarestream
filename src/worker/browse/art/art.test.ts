@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { FANART_LINK } from "../attribution.ts";
 import { fakeCtx, freshIsolate, json, type Route } from "../enrich-fakes.ts";
 import type { MetaDetail } from "../types.ts";
 import { artEnricher } from "./enricher.ts";
@@ -85,6 +86,13 @@ describe("art enricher", () => {
     expect(out.background).toBe(`${A}bg-b.jpg`);
     expect(out.poster).toBe(MOVIE.poster); // poster source defaults to TMDB
     expect(f.calls).toHaveLength(1);
+    // fanart.tv art shown → its attribution link
+    expect(out.links).toEqual([FANART_LINK]);
+    expect(FANART_LINK).toEqual({
+      name: "Artwork from fanart.tv",
+      category: "Attribution",
+      url: "https://fanart.tv",
+    });
   });
 
   it("finds a series' TVDB id through Cinemeta", async () => {
@@ -129,6 +137,7 @@ describe("art enricher", () => {
     const out = await artEnricher.enrich(bare, mq, f.ctx);
     expect(out.logo).toBe("https://image.tmdb.org/t/p/w500/it.png");
     expect(out.background).toBe("https://image.tmdb.org/t/p/w1280/bd.jpg");
+    expect(out.links).toBeUndefined(); // no fanart.tv image, no fanart.tv link
     expect(f.calls.map((u) => new URL(u).pathname)).toEqual([
       "/v3/movies/603",
       "/3/movie/603/images",
