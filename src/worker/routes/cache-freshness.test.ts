@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vite-plus/test";
 import type { SourceResult, StremioStream } from "../core/types.ts";
+import { formatStream } from "../engine/format.ts";
 import { encryptSecret } from "../lib/crypto.ts";
 import { FRESHNESS, visibilityBoundS } from "../freshness.ts";
 import {
@@ -120,6 +121,22 @@ describe("stream cache: formatting is applied when serving", () => {
     await h.repo.updateAddon({ ...addon, name: "Family" });
     const { body } = await get(h, addon.token);
     expect(body.streams[0]?.name).toContain("Family");
+    expect(h.integ.search).toHaveBeenCalledTimes(1);
+  });
+
+  it("a new stream style applies to the cached pool at once, without a search", async () => {
+    const h = harness({ deps: { engine: { ...fakeEngine, formatStream } } });
+    const addon = await seedAddon(h.repo);
+    const before = await get(h, addon.token);
+    expect(before.body.streams[0]?.name).toMatch(/^\[.+\] /);
+    await h.repo.updateAddon({
+      ...addon,
+      filters: { ...addon.filters, format: { style: "custom", name: "{addon} {resolution}" } },
+    });
+    const after = await get(h, addon.token);
+    expect(after.body.streams).toHaveLength(before.body.streams.length);
+    for (const s of after.body.streams) expect(s.name).toMatch(/^\S.* \d{3,4}p$/);
+    expect(after.body.streams[0]?.name.startsWith(addon.name)).toBe(true);
     expect(h.integ.search).toHaveBeenCalledTimes(1);
   });
 

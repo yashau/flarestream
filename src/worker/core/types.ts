@@ -379,6 +379,8 @@ export interface FormatContext {
   req: MediaRequest;
   /** the addon's debrid service, named in the stream name's tag ("[TB⚡]"); absent: glyph only */
   debrid?: DebridProviderId;
+  /** the addon's stream style (FilterProfile.format); absent = Default */
+  format?: import("@shared/stream-format.ts").StreamFormat;
 }
 
 /**
