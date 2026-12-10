@@ -165,34 +165,44 @@ function mergeGroup<T extends Collapsible>(group: T[], adoptTitle: boolean): T {
 }
 
 /**
- * Groups items with `same` (an item joins the first group whose every member is the same
- * as it, so a chain a~b~c never joins a and c on its own), keeps one per group, and returns
- * them in the order of each group's first member.
+ * Clusters items with `same`: an item joins the first group whose every member is the same
+ * as it (so a chain a~b~c never joins a and c on its own); groups in first-member order.
  */
-function collapse<T extends Collapsible>(
-  items: T[],
-  same: (a: T, b: T) => boolean,
-  adoptTitle: boolean,
-): T[] {
+function cluster<T>(items: T[], same: (a: T, b: T) => boolean): T[][] {
   const groups: T[][] = [];
   for (const c of items) {
     const group = groups.find((g) => g.every((m) => same(m, c)));
     if (group) group.push(c);
     else groups.push([c]);
   }
-  return groups.map((g) => mergeGroup(g, adoptTitle));
+  return groups;
 }
 
-/** one item per same file, then per same release (see the module comment) */
+/**
+ * One group per same file, then per same release (see the module comment). Each group is
+ * [kept, ...twins]: the kept item carries what the whole group knew; the twins are the other
+ * torrents unchanged, best first (cached, then most seeded), as hidden backups for the kept.
+ */
+export function collapseGroups<T extends Collapsible>(items: T[]): T[][] {
+  if (!COLLAPSE_SAME_RELEASE) return items.map((c) => [c]);
+  const byFile = cluster(items, (a, b) => {
+    const k = fileKey(a);
+    return k !== null && k === fileKey(b);
+  }).map((members) => ({ rep: mergeGroup(members, false), members }));
+  return cluster(byFile, (a, b) => sameRelease(a.rep, b.rep)).map((g) => {
+    const kept = mergeGroup(
+      g.map((x) => x.rep),
+      true,
+    );
+    const twins = g
+      .flatMap((x) => x.members)
+      .filter((m) => m.infoHash !== kept.infoHash)
+      .sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0));
+    return [kept, ...twins];
+  });
+}
+
+/** the kept item of each group (collapseGroups) */
 export function collapseSameRelease<T extends Collapsible>(items: T[]): T[] {
-  if (!COLLAPSE_SAME_RELEASE) return items;
-  const byFile = collapse(
-    items,
-    (a, b) => {
-      const k = fileKey(a);
-      return k !== null && k === fileKey(b);
-    },
-    false,
-  );
-  return collapse(byFile, sameRelease, true);
+  return collapseGroups(items).flatMap((g) => g.slice(0, 1));
 }

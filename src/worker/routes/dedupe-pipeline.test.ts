@@ -75,7 +75,7 @@ async function seedSource(h: ReturnType<typeof harness>, id: string, name: strin
   });
 }
 
-async function search(cached: (hash: string) => boolean) {
+async function setup(cached: (hash: string) => boolean) {
   const h = harness({ deps: { engine } });
   await seedSource(h, "src-jackett", "Jackett", 1);
   await seedSource(h, "src-addon", "Addon", 2);
@@ -93,11 +93,19 @@ async function search(cached: (hash: string) => boolean) {
   );
 
   const addon = await seedAddon(h.repo);
-  const body = (await (
-    await h.call(`/u/${addon.token}/stream/series/tt0903747:1:2.json`, {}, TEST_ORIGIN)
-  ).json()) as { streams: StremioStream[] };
-  return body;
+  const get = async () =>
+    (await (
+      await h.call(`/u/${addon.token}/stream/series/tt0903747:1:2.json`, {}, TEST_ORIGIN)
+    ).json()) as { streams: StremioStream[] };
+  return { h, get };
 }
+
+async function search(cached: (hash: string) => boolean) {
+  return (await setup(cached)).get();
+}
+
+const served = (body: { streams: StremioStream[] }) =>
+  body.streams.map((s) => s.url.split("/play/")[1]?.slice(0, 40));
 
 describe("dedupe across sources", () => {
   it("serves one release from three sources once, naming every source", async () => {
@@ -107,7 +115,7 @@ describe("dedupe across sources", () => {
     const hashes = body.streams.map((s) => s.url.split("/play/")[1]?.slice(0, 40));
     expect(hashes).toEqual([HASH_C, HASH_D]);
     const first = body.streams[0]?.description ?? "";
-    expect(first).toContain("📡 Addon, Indexer, Jackett");
+    expect(first).toContain("📡 Addon, Jackett, Indexer");
     // the most seeders seen for the release
     expect(first).toContain("👤 30");
     expect(body.streams[1]?.description).toContain("📡 Addon");
@@ -118,7 +126,25 @@ describe("dedupe across sources", () => {
     const body = await search(() => true);
     const hashes = body.streams.map((s) => s.url.split("/play/")[1]?.slice(0, 40));
     expect(hashes).toEqual([HASH_A, HASH_D]);
-    expect(body.streams[0]?.description).toContain("📡 Indexer, Jackett, Addon");
+    expect(body.streams[0]?.description).toContain("📡 Jackett, Indexer, Addon");
     expect(body.streams[0]?.description).toContain("👤 30");
+  });
+
+  it("puts the hidden twin in place of a kept torrent marked failed, never both", async () => {
+    const { h, get } = await setup(() => true);
+    const day = 86_400_000;
+    expect(served(await get())).toEqual([HASH_A, HASH_D]);
+    await h.repo.recordFailedHash({
+      hash: HASH_A,
+      reason: "failed",
+      until: new Date(T0 + 7 * day).toISOString(),
+      at: new Date(T0).toISOString(),
+    });
+    // from the cached pool: the twin takes the release's place, ahead of the 720p
+    const body = await get();
+    expect(served(body)).toEqual([HASH_C, HASH_D]);
+    expect(body.streams[0]?.description).toContain("📡 Jackett, Indexer, Addon");
+    // no new search ran: the twin came from the cached pool
+    expect(h.integ.availability).toHaveBeenCalledTimes(1);
   });
 });
