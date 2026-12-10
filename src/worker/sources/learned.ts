@@ -113,7 +113,9 @@ export function learnedEntries(
     .map((c) => ({
       infoHash: c.infoHash,
       title: c.result.title,
-      sizeBytes: c.result.sizeBytes,
+      // a rounded size ("1.4 GB") is not stored: the database keeps the first size it gets and
+      // treats it as exact, so only an exact byte count is learned
+      sizeBytes: c.result.sizeTolerance ? null : c.result.sizeBytes,
       seeders: c.result.seeders,
       resolution: c.parsed.resolution,
       source: c.parsed.source,

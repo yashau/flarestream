@@ -68,6 +68,8 @@ describe("nyaa RSS", () => {
         infoHash: H1,
         title: "[SubsPlease] One Piece - 1080 (1080p) [AB&CD].mkv",
         sizeBytes: Math.round(1.5 * 1024 ** 3),
+        // "1.5 GiB" is rounded to 0.1 GiB
+        sizeTolerance: Math.ceil(0.05 * 1024 ** 3),
         seeders: 42,
         origin: "Nyaa",
         magnet: null,

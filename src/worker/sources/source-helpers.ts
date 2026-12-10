@@ -3,6 +3,7 @@
  * per-source dedupe before the cross-source merge (merge.ts).
  */
 import type { SourceResult } from "../core/types.ts";
+import { mergeDuplicates } from "./merge.ts";
 
 /** Title for free-text queries: punctuation that trips tracker search engines removed. */
 export function searchTitle(title: string): string {
@@ -13,17 +14,10 @@ export function searchTitle(title: string): string {
     .trim();
 }
 
-/** Dedupe by info hash, else by title+size; keeps the first, with the highest seeders seen. */
+/**
+ * Dedupe one source's own results (several queries return the same torrent): the same merge
+ * as across sources (merge.ts), keeping the first title.
+ */
 export function dedupeResults(results: SourceResult[]): SourceResult[] {
-  const byKey = new Map<string, SourceResult>();
-  for (const r of results) {
-    const key = r.infoHash ? `h:${r.infoHash}` : `t:${r.title.toLowerCase()}|${r.sizeBytes ?? "?"}`;
-    const prev = byKey.get(key);
-    if (!prev) {
-      byKey.set(key, r);
-      continue;
-    }
-    if ((r.seeders ?? -1) > (prev.seeders ?? -1)) byKey.set(key, { ...prev, seeders: r.seeders });
-  }
-  return [...byKey.values()];
+  return mergeDuplicates(results, () => 0);
 }

@@ -55,4 +55,23 @@ describe("stream pool", () => {
     });
     expect(out.hashes).toEqual(p.hashes);
   });
+
+  it("serves one stream per twin group; a failed kept stream gives way to its twin", async () => {
+    // hashes 0 and 1 are one release (1 is the hidden twin), then 2 and 3
+    const p = { ...pool(["1080p", "1080p", "1080p", "720p"]), groups: [0, 0, 1, 2] };
+    expect(withLimits(p, { maxResults: 10, maxPerResolution: 0 }).hashes).toEqual([
+      p.hashes[0],
+      p.hashes[2],
+      p.hashes[3],
+    ]);
+    // the twin doesn't count against the limits either
+    expect(withLimits(p, { maxResults: 2, maxPerResolution: 0 }).hashes).toEqual([
+      p.hashes[0],
+      p.hashes[2],
+    ]);
+    const failed = await withoutFailed(p, async () => new Set([p.hashes[0] as string]));
+    const out = withLimits(failed, { maxResults: 2, maxPerResolution: 0 });
+    expect(out.hashes).toEqual([p.hashes[1], p.hashes[2]]);
+    expect(out.groups).toEqual([0, 1]);
+  });
 });
