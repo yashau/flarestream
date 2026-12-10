@@ -105,6 +105,12 @@ export interface SourceResult {
   magnet: string | null;
   /** URL that yields a magnet redirect or a .torrent file (used only when infoHash is null) */
   downloadUrl: string | null;
+  /**
+   * Cache status the source itself reported (e.g. TorBox search with check_cache), for the
+   * debrid service whose key it used; absent = not reported. The debrid availability check
+   * stays authoritative.
+   */
+  cached?: boolean;
   /** names of every source that returned this hash (set when results are merged) */
   origins?: string[];
   /** file index inside the torrent, when the source knows it (e.g. Stremio addons' fileIdx) */
@@ -140,6 +146,11 @@ export interface LearnedLookup {
   search(meta: MediaMeta, req: MediaRequest, limit: number): Promise<SourceResult[]>;
 }
 
+/** Lookup into the imported hash lists (D1); see src/worker/sources/dmm/. */
+export interface HashlistLookup {
+  search(meta: MediaMeta, req: MediaRequest): Promise<SourceResult[]>;
+}
+
 /** Everything a source may use besides its own config and secret. */
 export interface SourceContext {
   /**
@@ -152,6 +163,8 @@ export interface SourceContext {
   debrid: { provider: DebridProviderId; apiKey: string } | null;
   /** the learned hash database, when available */
   learned: LearnedLookup | null;
+  /** imported Debrid Media Manager hash lists (D1), used by the "dmm" source */
+  hashlists?: HashlistLookup | null;
   now: () => number;
 }
 

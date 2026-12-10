@@ -6,6 +6,7 @@
 import type { SourceKind } from "@shared/sources.ts";
 import type { Repo } from "../db/repo.ts";
 import { errorMessage, redact, type AppEnv } from "../lib/env.ts";
+import { importDmm } from "./dmm/ingest.ts";
 
 export interface ImportContext {
   env: AppEnv;
@@ -15,7 +16,9 @@ export interface ImportContext {
 
 export type SourceImporter = (ctx: ImportContext) => Promise<void>;
 
-export const SOURCE_IMPORTERS: Partial<Record<SourceKind, SourceImporter>> = {};
+export const SOURCE_IMPORTERS: Partial<Record<SourceKind, SourceImporter>> = {
+  dmm: ({ env }) => importDmm({ db: env.DB, githubToken: env.GITHUB_TOKEN }),
+};
 
 /** Runs the importer of every kind with an enabled source; one failing importer never stops the rest. */
 export async function runSourceImports(

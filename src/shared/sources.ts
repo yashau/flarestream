@@ -13,6 +13,9 @@ export const SOURCE_KINDS = [
   "stremio-addon",
   "debrid-library",
   "learned",
+  "zilean",
+  "torbox-search",
+  "dmm",
   "nyaa",
   "seadex",
 ] as const;
@@ -69,6 +72,24 @@ export const SOURCE_CONFIG_SCHEMAS = {
   "debrid-library": z.object({ timeoutMs }),
   /** our own database of hashes learned from earlier searches and plays (built in) */
   learned: z.object({}),
+  /** a self-hosted Zilean instance (url = its base URL; secret = optional API key) */
+  zilean: z.object({
+    url: httpUrl.describe("Zilean URL, e.g. https://zilean.example.com"),
+    timeoutMs,
+  }),
+  /**
+   * TorBox's search API. Uses the playing addon's TorBox key; the secret (optional) is a
+   * fallback key for addons on another debrid service.
+   */
+  "torbox-search": z.object({
+    checkCache: z
+      .boolean()
+      .optional()
+      .describe("Ask TorBox to mark results it has cached (default on)"),
+    timeoutMs,
+  }),
+  /** Debrid Media Manager hash lists, imported into D1 by the scheduled job; no settings */
+  dmm: z.object({}),
   /**
    * Nyaa (anime torrents) RSS search. url: the site or a mirror (default NYAA_DEFAULT_URL);
    * categories: Nyaa category ids such as "1_2" (anime, English-translated), "1_0" (all
@@ -152,6 +173,28 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     secret: "none",
     secretLabel: "",
     creatable: false,
+  },
+  zilean: {
+    label: "Zilean",
+    description: "Searches your own Zilean instance.",
+    secret: "optional",
+    secretLabel: "API key",
+    creatable: true,
+  },
+  "torbox-search": {
+    label: "TorBox search",
+    description: "Searches TorBox's torrent index with the addon's TorBox key (paid TorBox plan).",
+    secret: "optional",
+    secretLabel: "TorBox API key (when the addon's account isn't TorBox)",
+    creatable: true,
+  },
+  dmm: {
+    label: "DMM hash lists",
+    description:
+      "Searches Debrid Media Manager's shared hash lists, imported into the database every 15 minutes.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
   },
   nyaa: {
     label: "Nyaa (anime)",

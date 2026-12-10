@@ -21,8 +21,8 @@ const record = (id: string, kind: SourceRecord["kind"], enabled: boolean): Sourc
 });
 
 describe("source imports", () => {
-  it("none are registered on their own: the frequent cron is dormant by default", () => {
-    expect(SOURCE_IMPORTERS).toEqual({});
+  it("only kinds that need a background import register one (DMM hash lists)", () => {
+    expect(Object.keys(SOURCE_IMPORTERS)).toEqual(["dmm"]);
   });
 
   it("run only for kinds with an enabled source; a failure doesn't stop the rest", async () => {

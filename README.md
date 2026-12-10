@@ -166,6 +166,10 @@ only see a hint.
   Cloudflare IP addresses**, so expect some to fail from a Worker.
 - **Debrid library**: what is already in the playing addon's TorBox or Real-Debrid account,
   matched by title.
+- **Zilean**: your own Zilean instance (its URL, plus an API key if it has one).
+- **TorBox search**: TorBox's search API. It uses the addon's TorBox key, so it needs a paid
+  TorBox plan. Give the source its own TorBox key if some addons use Real-Debrid.
+- **DMM hash lists**: see below.
 
 Results are merged by info hash (also read from magnet links), keeping the most seeders, a
 known size and the most informative title. Releases with the same title and exact size under
@@ -173,6 +177,25 @@ different hashes are collapsed into one, keeping the cached or best-seeded copy.
 descriptions list the sources that found each release (📡), and the admin preview shows a
 count per source. An addon or template can limit which sources it uses (`filters.sources`);
 learned hashes are always included.
+
+### Debrid Media Manager hash lists
+
+The Worker imports Debrid Media Manager's shared hash lists into D1 and searches them by
+title. The lists come from a public GitHub repository
+([debridmediamanager/hashlists](https://github.com/debridmediamanager/hashlists)) that has no
+licence file. Decide for yourself whether you're comfortable using them.
+
+- **Needs the Workers paid plan.** The data takes roughly 0.5–1 GB of D1 storage and can grow
+  to about 5 GB. The free plan's D1 limit is 500 MB, and its CPU limit is too small for
+  imports.
+- **Import job.** The 15-minute cron runs it, but only while a DMM source is enabled. Each run
+  does bounded work (about 3 s of CPU) and continues where the last one stopped. Each run logs
+  a `dmm:` line with the lists read and the lists still pending.
+- **Initial catch-up.** The first full import takes about 2 days. After that, the import checks
+  for new commits every 6 hours and reads only new or changed lists.
+- **`GITHUB_TOKEN` (optional secret).** The import asks GitHub's API for the latest lists. Set
+  a token (no scopes needed, public data only) to avoid GitHub's unauthenticated rate limit,
+  which Workers share with other users.
 
 ## Metadata
 
