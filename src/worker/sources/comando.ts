@@ -12,11 +12,12 @@ import { COMANDO_DEFAULT_URL, SOURCE_TIMEOUT_DEFAULT_MS } from "@shared/sources.
 import type { MediaMeta, MediaRequest, SourceResult } from "../core/types.ts";
 import { matchesRequest } from "../engine/match.ts";
 import { parseRelease } from "../engine/title.ts";
+import { fetchJson } from "../lib/http.ts";
 import { sha256Hex } from "../lib/kv-cache.ts";
+import { PUBLIC_SOURCE_USER_AGENT, sourceCooldown } from "./cooldown.ts";
 import { decodeHtml, htmlText } from "./html.ts";
 import { infoHashFromMagnet } from "./infohash.ts";
 import { localTitlesFor, retitle } from "./local-title.ts";
-import { fetchPublicJson } from "./public-site.ts";
 import type { SourceFactory } from "./registry.ts";
 import { dedupeResults, searchTitle } from "./source-helpers.ts";
 import { fulfilledOrThrow } from "./unique.ts";
@@ -126,6 +127,7 @@ export function comandoReleaseTitle(
 export const createComandoSource: SourceFactory<"comando"> = (config, _secret, ctx, spec) => {
   const base = (config.url ?? COMANDO_DEFAULT_URL).trim().replace(/\/+$/, "");
   const timeoutMs = config.timeoutMs ?? SOURCE_TIMEOUT_DEFAULT_MS;
+  const cooldown = sourceCooldown(ctx, spec.name, new URL(base).host);
 
   async function search(q: string, signal: AbortSignal): Promise<ComandoMagnet[]> {
     const key = `comando:v1:${(await sha256Hex(`${base}|${q}`)).slice(0, 32)}`;
@@ -136,14 +138,17 @@ export const createComandoSource: SourceFactory<"comando"> = (config, _secret, c
     url.searchParams.set("orderby", "relevance");
     url.searchParams.set("per_page", String(COMANDO_PER_PAGE));
     url.searchParams.set("_fields", "id,title,content");
-    const posts = await fetchPublicJson<ComandoPost[] | null>(url.toString(), {
-      fetch: ctx.fetch,
-      cache: ctx.cache,
-      signal,
-      timeoutMs,
-      label: spec.name,
-      now: ctx.now,
-    });
+    const posts = await cooldown.run(() =>
+      fetchJson<ComandoPost[] | null>(url.toString(), {
+        headers: { "user-agent": PUBLIC_SOURCE_USER_AGENT },
+        fetch: ctx.fetch,
+        signal,
+        timeoutMs,
+        // a refusal pauses the site (cooldown.ts); retries would only add to it
+        retries: 0,
+        label: spec.name,
+      }),
+    );
     if (posts !== null && !Array.isArray(posts)) throw new Error(`${spec.name}: odd answer`);
     const magnets = parseComandoPosts(posts ?? []);
     await ctx.cache.put(key, magnets, COMANDO_CACHE_TTL_S);

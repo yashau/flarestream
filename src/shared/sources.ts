@@ -18,6 +18,8 @@ export const SOURCE_KINDS = [
   "seadex",
   "yts",
   "eztv",
+  "knaben",
+  "torrents-csv",
   "rutor",
   "comando",
 ] as const;
@@ -104,6 +106,18 @@ export const SOURCE_CONFIG_SCHEMAS = {
     url: httpUrl.optional().describe("EZTV URL or a mirror (default https://eztvx.to)"),
     timeoutMs,
   }),
+  /** Knaben's JSON search API, an index of public trackers (url default KNABEN_DEFAULT_URL) */
+  knaben: z.object({
+    url: httpUrl.optional().describe("Knaben API URL (default https://api.knaben.org/v1)"),
+    timeoutMs,
+  }),
+  /** Torrents-CSV's open database search (url default TORRENTS_CSV_DEFAULT_URL) */
+  "torrents-csv": z.object({
+    url: httpUrl
+      .optional()
+      .describe("Torrents-CSV URL or a mirror (default https://torrents-csv.com)"),
+    timeoutMs,
+  }),
   /** Rutor (Russian) HTML search by Russian and English title (url default RUTOR_DEFAULT_URL) */
   rutor: z.object({
     url: httpUrl.optional().describe("Rutor URL or a mirror (default https://rutor.info)"),
@@ -124,6 +138,10 @@ export const SEADEX_DEFAULT_URL = "https://seadex.moe";
 export const YTS_DEFAULT_URL = "https://movies-api.accel.li";
 /** the host the EZTV API page documents (eztv.re redirects here) */
 export const EZTV_DEFAULT_URL = "https://eztvx.to";
+/** the endpoint Knaben's API page documents (searches are POSTed to it) */
+export const KNABEN_DEFAULT_URL = "https://api.knaben.org/v1";
+/** the site; its search API is {url}/service/search */
+export const TORRENTS_CSV_DEFAULT_URL = "https://torrents-csv.com";
 /** rutor.is serves the same site */
 export const RUTOR_DEFAULT_URL = "https://rutor.info";
 /** comando.to redirects here (checked 2026-12-10); older domains are seized or challenged */
@@ -220,10 +238,26 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     secretLabel: "",
     creatable: true,
   },
+  knaben: {
+    label: "Knaben",
+    description:
+      "Searches Knaben, an index of public trackers (The Pirate Bay, 1337x, YTS, RuTracker, Nyaa and more), by title; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
   rutor: {
     label: "Rutor (Russian)",
     description:
       "Searches Rutor for films and TV, mostly with Russian audio, by Russian and English title; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  "torrents-csv": {
+    label: "Torrents-CSV",
+    description:
+      "Searches Torrents-CSV, an open database of seeded public torrents, by title; no account. A public site that may block Cloudflare IP addresses.",
     secret: "none",
     secretLabel: "",
     creatable: true,

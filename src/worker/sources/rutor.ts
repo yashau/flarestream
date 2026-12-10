@@ -12,11 +12,12 @@
 import { RUTOR_DEFAULT_URL, SOURCE_TIMEOUT_DEFAULT_MS } from "@shared/sources.ts";
 import type { MediaMeta, MediaRequest, SourceResult } from "../core/types.ts";
 import { titleKey } from "../engine/text.ts";
+import { fetchText } from "../lib/http.ts";
 import { sha256Hex } from "../lib/kv-cache.ts";
+import { PUBLIC_SOURCE_USER_AGENT, sourceCooldown } from "./cooldown.ts";
 import { decodeHtml, htmlText } from "./html.ts";
 import { infoHashFromMagnet } from "./infohash.ts";
 import { localTitlesFor } from "./local-title.ts";
-import { fetchPublicText } from "./public-site.ts";
 import type { SourceFactory } from "./registry.ts";
 import { readDisplaySize, sizeFields } from "./size.ts";
 import { dedupeResults, searchTitle } from "./source-helpers.ts";
@@ -145,20 +146,23 @@ export function rutorReleaseTitle(raw: string, title: string, russian: readonly 
 export const createRutorSource: SourceFactory<"rutor"> = (config, _secret, ctx, spec) => {
   const base = (config.url ?? RUTOR_DEFAULT_URL).trim().replace(/\/+$/, "");
   const timeoutMs = config.timeoutMs ?? SOURCE_TIMEOUT_DEFAULT_MS;
+  const cooldown = sourceCooldown(ctx, spec.name, new URL(base).host);
 
   async function search(q: string, signal: AbortSignal): Promise<RutorRow[]> {
     const key = `rutor:v1:${(await sha256Hex(`${base}|${q}`)).slice(0, 32)}`;
     const cached = await ctx.cache.get<RutorRow[]>(key);
     if (cached) return cached;
-    const html = await fetchPublicText(`${base}${SEARCH_PATH}${encodeURIComponent(q)}`, {
-      fetch: ctx.fetch,
-      cache: ctx.cache,
-      signal,
-      timeoutMs,
-      label: spec.name,
-      accept: "text/html",
-      now: ctx.now,
-    });
+    const html = await cooldown.run(() =>
+      fetchText(`${base}${SEARCH_PATH}${encodeURIComponent(q)}`, {
+        headers: { "user-agent": PUBLIC_SOURCE_USER_AGENT, accept: "text/html" },
+        fetch: ctx.fetch,
+        signal,
+        timeoutMs,
+        // a refusal pauses the site (cooldown.ts); retries would only add to it
+        retries: 0,
+        label: spec.name,
+      }),
+    );
     const rows = parseRutorPage(html);
     await ctx.cache.put(key, rows, RUTOR_CACHE_TTL_S);
     return rows;
