@@ -16,6 +16,8 @@ export const SOURCE_KINDS = [
   "zilean",
   "torbox-search",
   "dmm",
+  "nyaa",
+  "seadex",
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
@@ -88,7 +90,37 @@ export const SOURCE_CONFIG_SCHEMAS = {
   }),
   /** Debrid Media Manager hash lists, imported into D1 by the scheduled job; no settings */
   dmm: z.object({}),
+  /**
+   * Nyaa (anime torrents) RSS search. url: the site or a mirror (default NYAA_DEFAULT_URL);
+   * categories: Nyaa category ids such as "1_2" (anime, English-translated), "1_0" (all
+   * anime); filter: 0 none, 1 no remakes, 2 trusted uploaders only.
+   */
+  nyaa: z.object({
+    url: httpUrl.optional().describe("Nyaa URL or a mirror (default https://nyaa.si)"),
+    categories: z
+      .array(z.string().regex(/^\d_\d$/, "a Nyaa category such as 1_2"))
+      .min(1)
+      .max(5)
+      .optional()
+      .describe('Nyaa categories, e.g. "1_2" (anime, English-translated) or "1_0" (all anime)'),
+    filter: z
+      .union([z.literal(0), z.literal(1), z.literal(2)])
+      .optional()
+      .describe("0 = no filter, 1 = no remakes, 2 = trusted uploaders only (default 0)"),
+    timeoutMs,
+  }),
+  /** SeaDex best-release lists by AniList id (url default SEADEX_DEFAULT_URL) */
+  seadex: z.object({
+    url: httpUrl.optional().describe("SeaDex URL (default https://seadex.moe)"),
+    timeoutMs,
+  }),
 } satisfies Record<SourceKind, z.ZodType>;
+
+export const NYAA_DEFAULT_URL = "https://nyaa.si";
+/** "1_2": Anime - English-translated */
+export const NYAA_DEFAULT_CATEGORIES: readonly string[] = ["1_2"];
+/** releases.moe, the former host, redirects here */
+export const SEADEX_DEFAULT_URL = "https://seadex.moe";
 
 export type SourceConfigOf<K extends SourceKind> = z.infer<(typeof SOURCE_CONFIG_SCHEMAS)[K]>;
 export type SourceConfig = SourceConfigOf<SourceKind>;
@@ -160,6 +192,21 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     label: "DMM hash lists",
     description:
       "Searches Debrid Media Manager's shared hash lists, imported into the database every 15 minutes.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  nyaa: {
+    label: "Nyaa (anime)",
+    description: "Searches Nyaa's RSS feed for anime by title and episode number; no account.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  seadex: {
+    label: "SeaDex (best anime releases)",
+    description:
+      "Offers SeaDex's recommended public releases of an anime and ranks their groups first.",
     secret: "none",
     secretLabel: "",
     creatable: true,

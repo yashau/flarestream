@@ -139,10 +139,13 @@ const ruleSeasonPhrase: Rule = (name, start) => {
 };
 
 // 1st Season, 2nd Season
-const ORDINAL_SEASON = /(?<![A-Za-z0-9])(\d{1,2})(?:st|nd|rd|th) season(?![A-Za-z0-9])/gi;
+// ... and anime "2nd Season - 05": that season's episode 5
+const ORDINAL_SEASON =
+  /(?<![A-Za-z0-9])(\d{1,2})(?:st|nd|rd|th) season(?![A-Za-z0-9])(?: - (\d{1,4})(?:v\d)?(?=$| |\[|\())?/gi;
 const ruleOrdinal: Rule = (name, start) => {
   const m = execFrom(ORDINAL_SEASON, name, start);
-  return m ? { index: m.index, seasons: [Number(m[1])], episodes: [] } : null;
+  if (!m) return null;
+  return { index: m.index, seasons: [Number(m[1])], episodes: m[2] ? [Number(m[2])] : [] };
 };
 
 // S01-S03, S1-3, S01 to S04
@@ -253,6 +256,7 @@ const COMPLETE_PHRASE =
   /(?<![A-Za-z0-9])(?:the )?(?:complete(?: tv)? (?:series|collection|box ?set)|all seasons|int[eé]grale)(?![A-Za-z0-9])/gi;
 /** Bare COMPLETE only in upper case: "A Complete Unknown" is a movie title. */
 const COMPLETE_BARE = /(?<![A-Za-z0-9])COMPLETE(?![A-Za-z0-9])/g;
+const BATCH = /(?<![A-Za-z0-9])batch(?![A-Za-z0-9])/gi;
 
 export function parseSeries(name: string, start = 0): SeriesInfo {
   let hit: RuleHit | null = null;
@@ -266,8 +270,13 @@ export function parseSeries(name: string, start = 0): SeriesInfo {
 
   const phrase = execFrom(COMPLETE_PHRASE, name, start);
   const bare = execFrom(COMPLETE_BARE, name, start);
-  const isComplete = phrase !== null || (bare !== null && seasons.length === 0);
-  const completeAt = phrase?.index ?? (isComplete ? (bare?.index ?? -1) : -1);
+  // anime "[Group] Show [Batch]": every episode of that show / cour, numbers not stated
+  const batch = execFrom(BATCH, name, start);
+  const batchOnly = batch !== null && seasons.length === 0 && episodes.length === 0;
+  const isComplete = phrase !== null || (bare !== null && seasons.length === 0) || batchOnly;
+  const completeAt =
+    phrase?.index ??
+    (bare !== null && seasons.length === 0 ? bare.index : batchOnly ? batch.index : -1);
   if (completeAt >= 0 && (index < 0 || completeAt < index)) index = completeAt;
 
   const isPack = isComplete || (seasons.length > 0 && episodes.length === 0);

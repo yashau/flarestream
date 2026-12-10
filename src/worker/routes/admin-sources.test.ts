@@ -194,6 +194,21 @@ describe("/api/sources", () => {
     );
   });
 
+  it("tests anime kinds with an anime episode instead of the film", async () => {
+    const h = harness();
+    for (const kind of ["nyaa", "seadex"]) {
+      const created = (await (
+        await h.call("/api/sources", h.json("POST", { kind, name: kind }))
+      ).json()) as Source;
+      await h.call(`/api/sources/${created.id}/test`, { method: "POST" });
+      expect(h.integ.search).toHaveBeenLastCalledWith(
+        expect.objectContaining({ anilistId: 154587, title: "Sousou no Frieren" }),
+        expect.objectContaining({ type: "series", season: 1, episode: 5 }),
+        expect.anything(),
+      );
+    }
+  });
+
   it("reports test failures redacted, and 404s unknown sources", async () => {
     const h = harness();
     h.integ.search.mockRejectedValueOnce(new Error(`HTTP 401 for key ${JACKETT_KEY}`));

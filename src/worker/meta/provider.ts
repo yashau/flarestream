@@ -98,6 +98,14 @@ export function createMetaProviderFrom(sources: MetaSources, ns?: KVNamespace): 
       const abs = resolved.absoluteByEpisode?.[`${req.season}:${req.episode}`];
       if (abs !== undefined) meta.absoluteEpisode = abs;
     }
+    // ids and numbering from a mapped kitsu request (src/worker/anime/request.ts)
+    if (req.anime) {
+      if (req.anime.absoluteEpisode != null) meta.absoluteEpisode = req.anime.absoluteEpisode;
+      meta.anilistId = req.anime.anilistId;
+      meta.malId = req.anime.malId;
+      meta.anidbId = req.anime.anidbId;
+    }
+    if (req.kitsuId != null) meta.kitsuId = req.kitsuId;
     return meta;
   }
 
