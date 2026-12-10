@@ -6,6 +6,9 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
 
 const generated = ["src/web/routeTree.gen.ts"];
+// Unit tests exercise pure modules; booting the Worker runtime (Miniflare) for them is wasted work
+// and makes it demand every production secret.
+const isTest = process.env.VITEST !== undefined;
 
 export default defineConfig({
   plugins: [
@@ -17,7 +20,7 @@ export default defineConfig({
     }),
     react(),
     tailwindcss(),
-    cloudflare(),
+    ...(isTest ? [] : [cloudflare()]),
   ],
   resolve: {
     alias: {
