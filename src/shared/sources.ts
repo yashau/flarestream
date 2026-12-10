@@ -13,6 +13,8 @@ export const SOURCE_KINDS = [
   "stremio-addon",
   "debrid-library",
   "learned",
+  "nyaa",
+  "seadex",
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
@@ -50,7 +52,29 @@ export const SOURCE_CONFIG_SCHEMAS = {
   "debrid-library": z.object({ timeoutMs: timeoutMs.optional() }),
   /** our own database of hashes learned from earlier searches and plays (built in) */
   learned: z.object({}),
+  /**
+   * Nyaa (anime torrents) RSS search. url: the site or a mirror (default NYAA_DEFAULT_URL);
+   * categories: Nyaa category ids such as "1_2" (anime, English-translated), "1_0" (all
+   * anime); filter: 0 none, 1 no remakes, 2 trusted uploaders only.
+   */
+  nyaa: z.object({
+    url: httpUrl.optional(),
+    categories: z
+      .array(z.string().regex(/^\d_\d$/, "a Nyaa category such as 1_2"))
+      .min(1)
+      .max(5)
+      .optional(),
+    filter: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
+    timeoutMs: timeoutMs.optional(),
+  }),
+  /** SeaDex best-release lists by AniList id (url default SEADEX_DEFAULT_URL) */
+  seadex: z.object({ url: httpUrl.optional(), timeoutMs: timeoutMs.optional() }),
 } satisfies Record<SourceKind, z.ZodType>;
+
+export const NYAA_DEFAULT_URL = "https://nyaa.si";
+/** "1_2": Anime - English-translated */
+export const NYAA_DEFAULT_CATEGORIES: readonly string[] = ["1_2"];
+export const SEADEX_DEFAULT_URL = "https://releases.moe";
 
 export type SourceConfigOf<K extends SourceKind> = z.infer<(typeof SOURCE_CONFIG_SCHEMAS)[K]>;
 export type SourceConfig = SourceConfigOf<SourceKind>;
@@ -81,6 +105,13 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     creatable: true,
   },
   learned: { label: "Learned hashes", secret: "none", secretLabel: "", creatable: false },
+  nyaa: { label: "Nyaa (anime)", secret: "none", secretLabel: "", creatable: true },
+  seadex: {
+    label: "SeaDex (best anime releases)",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
 };
 
 const sourceName = z.string().trim().min(1).max(60);

@@ -17,6 +17,12 @@ export interface MediaRequest {
   tmdbId: number | null;
   /** TheTVDB id when the client sent a tvdb: id (optional so existing literals stay valid) */
   tvdbId?: number | null;
+  /**
+   * Kitsu anime id ("kitsu:<id>", "kitsu:<id>:<episode>"). The episode of a kitsu request is
+   * the episode within that Kitsu entry (one season / cour); src/worker/anime maps it to the
+   * TVDB season/episode before searching.
+   */
+  kitsuId?: number | null;
   season: number | null;
   episode: number | null;
 }
@@ -38,6 +44,11 @@ export interface MediaMeta {
   absoluteEpisode?: number;
   /** series only: air date (YYYY-MM-DD) of the requested episode, for date-named daily shows */
   airDate?: string | null;
+  /** anime ids, when known (src/worker/anime): AniList (SeaDex), MyAnimeList, Kitsu, AniDB */
+  anilistId?: number | null;
+  malId?: number | null;
+  kitsuId?: number | null;
+  anidbId?: number | null;
 }
 
 export interface MetaProvider {
