@@ -1,9 +1,11 @@
 /**
- * TMDB catalog rows. One TMDB request per page, no per-item lookups:
- * - "Trending" without filters is /trending/{movie|tv}/week.
- * - Everything else is /discover/{movie|tv}, so a genre, the adult switch, the certification
- *   cap and "hide unreleased" apply the same way to every row (trending switches to discover,
- *   most popular first, when one of those is set).
+ * TMDB catalog rows, without per-item lookups:
+ * - "Trending" is /trending/{movie|tv}/week. With a genre or "hide unreleased" it reads the
+ *   feed a few pages at a time and keeps the matching titles (scan.ts), so it stays a trending
+ *   list; only the certification cap (which the feed cannot filter) switches it to discover,
+ *   most popular first.
+ * - Everything else is /discover/{movie|tv} (one request per page), so a genre, the adult
+ *   switch, the certification cap and "hide unreleased" apply the same way to every row.
  *
  * Items carry `tmdb:<id>` ids (TMDB lists have no IMDb ids; looking them up would cost one
  * request per item). The meta page resolves the IMDb id and hands it to stream addons.
@@ -15,6 +17,7 @@ import type { BrowseType, ResolvedBrowse } from "@shared/browse.ts";
 import type { BrowseCtx, CatalogProvider, CatalogQuery, MetaPreview } from "../types.ts";
 import { createTmdbApi, tmdbImage, type TmdbApi, type TmdbParams } from "./api.ts";
 import { genreId, genreNames, languageCode } from "./genres.ts";
+import { scanPages, type ScanOptions } from "./scan.ts";
 import { serviceParams } from "./services.ts";
 
 export const TMDB_PAGE_SIZE = 20;
@@ -24,8 +27,19 @@ export const POSTER_SIZE = "w342";
 export const BACKDROP_SIZE = "w780";
 /** fewest votes a discover title needs (drops empty stub entries) */
 export const MIN_VOTES = 50;
-/** fewest votes a "Top Rated" title needs */
-export const TOP_RATED_MIN_VOTES = 500;
+/**
+ * "Top Rated": fewest votes, and how long a title must have been out. New titles open with a
+ * few hundred enthusiastic votes and would otherwise sit above the classics.
+ */
+export const TOP_RATED_MIN_VOTES: Record<BrowseType, number> = { movie: 2000, series: 1000 };
+export const TOP_RATED_MIN_AGE_DAYS = 180;
+/**
+ * "Now Playing" / "Upcoming": the title's first release anywhere must be this recent, which
+ * drops re-releases of old films while keeping a film that opens in the region a little later.
+ */
+export const FIRST_RELEASE_MAX_AGE_DAYS = 90;
+/** trending feed pages read for a filtered "Trending" row (5 at a time) */
+export const TRENDING_SCAN_PAGES = 10;
 /** how far back "Now Playing" looks, and how far ahead "Upcoming" looks (days) */
 export const NOW_PLAYING_DAYS = 42;
 export const UPCOMING_DAYS = 60;
@@ -64,6 +78,8 @@ export interface TmdbItem {
   id: number;
   title?: string;
   name?: string;
+  original_title?: string;
+  original_name?: string;
   overview?: string;
   poster_path?: string | null;
   backdrop_path?: string | null;
@@ -138,11 +154,31 @@ export function certificationParams(
 export interface TmdbRequest {
   path: string;
   params: TmdbParams;
+  /** read several pages and keep only these entries (paged by skip, not by TMDB page) */
+  keep?: (item: TmdbItem) => boolean;
 }
 
-/** Trending can use its own list only when nothing has to be filtered. */
-function plainTrending(s: ResolvedBrowse, genre: string | null): boolean {
-  return !genre && !s.maxCertification && !s.hideUnreleased;
+/**
+ * The trending feed request: plain, or filtered (genre, hide unreleased) while reading it.
+ * Null: the certification cap needs discover; undefined: unknown genre.
+ */
+function trendingRequest(
+  type: BrowseType,
+  genre: string | null,
+  s: ResolvedBrowse,
+  now: number,
+  page: number,
+): TmdbRequest | null | undefined {
+  if (s.maxCertification) return null;
+  const path = `/trending/${tmdbPath(type)}/week`;
+  if (!genre && !s.hideUnreleased) return { path, params: { language: s.language, page } };
+  const g = genre ? genreId(type, genre) : null;
+  if (genre && g === null) return undefined;
+  const keep = (i: TmdbItem) =>
+    (g === null || (i.genre_ids ?? []).includes(g)) &&
+    (!s.hideUnreleased || isReleased(i, now)) &&
+    (s.includeAdult || !i.adult);
+  return { path, params: { language: s.language }, keep };
 }
 
 /** Params of the catalog's own selection; null when its genre option is unknown. */
@@ -164,7 +200,11 @@ function selection(
   switch (id) {
     case "fs.tmdb.top_rated":
       p.sort_by = "vote_average.desc";
-      p["vote_count.gte"] = TOP_RATED_MIN_VOTES;
+      p["vote_count.gte"] = TOP_RATED_MIN_VOTES[type];
+      p[movie ? "primary_release_date.lte" : "first_air_date.lte"] = isoDay(
+        now,
+        -TOP_RATED_MIN_AGE_DAYS,
+      );
       p.without_genres = movie ? `${DOCUMENTARY}` : `${DOCUMENTARY},${NEWS},${TALK}`;
       break;
     case "fs.tmdb.now_playing":
@@ -174,6 +214,7 @@ function selection(
       p["release_date.lte"] = now_ ? isoDay(now) : isoDay(now, UPCOMING_DAYS);
       p.with_release_type = "2|3"; // theatrical (limited or wide)
       p.region = s.region;
+      p["primary_release_date.gte"] = isoDay(now, -FIRST_RELEASE_MAX_AGE_DAYS);
       p["vote_count.gte"] = null;
       break;
     }
@@ -182,6 +223,8 @@ function selection(
       p["air_date.gte"] = isoDay(now);
       p["air_date.lte"] = isoDay(now, id === "fs.tmdb.on_the_air" ? ON_THE_AIR_DAYS : 0);
       p.with_type = SHOW_TYPES;
+      // the region's own shows (otherwise every country's daily soaps fill the row)
+      p.with_origin_country = s.region;
       p["vote_count.gte"] = null;
       break;
     case "fs.tmdb.year":
@@ -216,8 +259,9 @@ export function catalogRequest(
   if (!Object.hasOwn(CATALOG_TTLS, id)) return null;
   const genre = q.extra.genre;
   const base: TmdbParams = { language: s.language, page };
-  if (id === "fs.tmdb.trending" && plainTrending(s, genre)) {
-    return { path: `/trending/${tmdbPath(type)}/week`, params: base };
+  if (id === "fs.tmdb.trending") {
+    const t = trendingRequest(type, genre, s, now, page);
+    if (t !== null) return t ?? null;
   }
   const sel = selection(id, type, genre, s, now);
   if (!sel) return null;
@@ -228,8 +272,10 @@ export function catalogRequest(
     ...sel,
     ...certificationParams(s.maxCertification, type),
   };
-  if (s.hideUnreleased && id !== "fs.tmdb.upcoming") {
-    params[type === "movie" ? "primary_release_date.lte" : "first_air_date.lte"] = isoDay(now);
+  const releasedBy = type === "movie" ? "primary_release_date.lte" : "first_air_date.lte";
+  // never loosen a stricter bound the row set itself (Top Rated)
+  if (s.hideUnreleased && id !== "fs.tmdb.upcoming" && params[releasedBy] === undefined) {
+    params[releasedBy] = isoDay(now);
   }
   return { path: `/discover/${tmdbPath(type)}`, params };
 }
@@ -238,16 +284,35 @@ export function catalogRequest(
 const isStub = (item: TmdbItem) =>
   !item.poster_path && !item.backdrop_path && !item.vote_count && !item.genre_ids?.length;
 
-/** The previews of one TMDB result page. */
-export function pagePreviews(type: BrowseType, res: TmdbPage | null, page: number): MetaPreview[] {
-  if (!res?.results || page > Math.min(res.total_pages ?? TMDB_MAX_PAGE, TMDB_MAX_PAGE)) return [];
+/** The previews of TMDB entries (placeholder schedule entries left out). */
+export function previews(type: BrowseType, items: readonly TmdbItem[]): MetaPreview[] {
   const out: MetaPreview[] = [];
-  for (const item of res.results) {
+  for (const item of items) {
     if (type === "series" && isStub(item)) continue;
     const p = toPreview(type, item);
     if (p) out.push(p);
   }
   return out;
+}
+
+/** The previews of one TMDB result page. */
+export function pagePreviews(type: BrowseType, res: TmdbPage | null, page: number): MetaPreview[] {
+  if (!res?.results || page > Math.min(res.total_pages ?? TMDB_MAX_PAGE, TMDB_MAX_PAGE)) return [];
+  return previews(type, res.results);
+}
+
+/** One page (by skip) of the entries a filtered list keeps. */
+export async function scannedPage(
+  api: TmdbApi,
+  type: BrowseType,
+  req: TmdbRequest,
+  keep: (item: TmdbItem) => boolean,
+  skip: number,
+  o: ScanOptions,
+): Promise<MetaPreview[]> {
+  const fetchPage = (page: number) => api.get<TmdbPage>(req.path, { ...req.params, page });
+  const kept = await scanPages(fetchPage, keep, skip + TMDB_PAGE_SIZE, o);
+  return previews(type, kept.slice(skip, skip + TMDB_PAGE_SIZE));
 }
 
 /** The TMDB client for a provider call (null without a key). */
@@ -264,10 +329,13 @@ export const tmdbCatalogs: CatalogProvider = {
     if (!api || page > TMDB_MAX_PAGE) return { metas: [] };
     const req = catalogRequest(q, ctx.settings, ctx.now, page);
     if (!req) return { metas: [] };
+    const ttlSeconds = CATALOG_TTLS[q.def.id] ?? HOUR;
+    if (req.keep) {
+      const scan = { first: 5, batch: 5, maxPages: TRENDING_SCAN_PAGES };
+      const metas = await scannedPage(api, q.def.type, req, req.keep, q.extra.skip, scan);
+      return { metas, ttlSeconds };
+    }
     const res = await api.get<TmdbPage>(req.path, req.params);
-    return {
-      metas: pagePreviews(q.def.type, res, page),
-      ttlSeconds: CATALOG_TTLS[q.def.id] ?? HOUR,
-    };
+    return { metas: pagePreviews(q.def.type, res, page), ttlSeconds };
   },
 };
