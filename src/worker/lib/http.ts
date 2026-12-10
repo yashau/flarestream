@@ -62,6 +62,8 @@ export interface HttpOptions {
   label?: string;
   /** extra strings scrubbed from any message we build (defence in depth) */
   secrets?: string[];
+  /** fetch implementation, e.g. a source's pool-limited fetch; default: global fetch */
+  fetch?: typeof fetch;
 }
 
 /**
@@ -186,7 +188,7 @@ export async function fetchWithRetry(
     let res: Response | null = null;
     let failure: HttpError;
     try {
-      res = await fetch(url, {
+      res = await (opts.fetch ?? fetch)(url, {
         method,
         headers: opts.headers,
         body: opts.body,

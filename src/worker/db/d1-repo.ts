@@ -17,6 +17,7 @@ import {
   type Repo,
   type TemplateRecord,
 } from "./repo.ts";
+import { D1SourceStore, type SourceRecord } from "./source-store.ts";
 
 /** The subset of D1Database we use (lets tests run the same SQL on another SQLite). */
 export interface SqlStatement {
@@ -145,8 +146,26 @@ FROM events WHERE at >= ?1`;
 
 export class D1Repo implements Repo {
   readonly #db: SqlDatabase;
+  readonly #sources: D1SourceStore;
   constructor(db: SqlDatabase) {
     this.#db = db;
+    this.#sources = new D1SourceStore(db);
+  }
+
+  listSources() {
+    return this.#sources.listSources();
+  }
+  getSource(id: string) {
+    return this.#sources.getSource(id);
+  }
+  insertSource(rec: SourceRecord) {
+    return this.#sources.insertSource(rec);
+  }
+  updateSource(rec: SourceRecord) {
+    return this.#sources.updateSource(rec);
+  }
+  deleteSource(id: string) {
+    return this.#sources.deleteSource(id);
   }
 
   async listAccounts() {

@@ -23,4 +23,5 @@ export const FILTER_FIELDS = {
   sort: "sort",
   maxResults: "maxResults",
   maxPerResolution: "maxPerResolution",
+  sources: "sources",
 } as const satisfies Record<keyof FilterProfile, keyof FilterProfile>;
