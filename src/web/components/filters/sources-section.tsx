@@ -30,7 +30,7 @@ export const SourcesSection = withFieldGroup({
     return (
       <FilterSection
         title="Sources"
-        description="Where searches with these filters look for torrents."
+        description="Where searches with these filters look for torrents, and whether the debrid library shows as a catalog."
       >
         <group.Field name="sources">
           {(field) => {
