@@ -54,17 +54,22 @@ describe("library marker", () => {
     playUrl: "https://stream.example.com/u/tok/play/abc/x",
     meta: movieMeta,
     req: movieReq,
+    debrid: "realdebrid",
   };
 
-  it("shows 📚 in the name and a library line in the description", () => {
+  it("counts as cached in the name and adds a library line to the description", () => {
     const s = formatStream(inLibrary(candidate(`${M}.1080p.BluRay`, { cached: null })), ctx);
-    expect(s.name).toBe("FlareStream 📚\n1080p");
+    expect(s.name).toBe("[RD⚡] FlareStream\n1080p");
     expect(s.description.split("\n")).toContain(LIBRARY_NOTE);
+    const reportedUncached = inLibrary(candidate(`${M}.1080p.BluRay`, { cached: false }));
+    expect(formatStream(reportedUncached, { ...ctx, debrid: "torbox" }).name).toBe(
+      "[TB⚡] FlareStream\n1080p",
+    );
   });
 
   it("leaves other streams unmarked", () => {
     const s = formatStream(candidate(`${M}.1080p.BluRay`, { cached: true }), ctx);
-    expect(s.name).toBe("FlareStream ⚡\n1080p");
+    expect(s.name).toBe("[RD⚡] FlareStream\n1080p");
     expect(s.description).not.toContain(LIBRARY_NOTE);
   });
 });
