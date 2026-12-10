@@ -66,21 +66,21 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
     <Item variant="outline" className={ITEM_ROW}>
       <ItemTitle className={ITEM_ROW_TITLE}>{account.name}</ItemTitle>
       <ItemActions className={ITEM_ROW_ACTIONS}>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={test.isPending}
-          onClick={() => test.mutate(account.id, { onSuccess: setResult })}
-        >
-          {test.isPending ? (
-            <Spinner data-icon="inline-start" />
-          ) : (
-            <FlaskConicalIcon data-icon="inline-start" aria-hidden />
-          )}
-          Test
-        </Button>
         {!readOnly && (
           <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={test.isPending}
+              onClick={() => test.mutate(account.id, { onSuccess: setResult })}
+            >
+              {test.isPending ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <FlaskConicalIcon data-icon="inline-start" aria-hidden />
+              )}
+              Test
+            </Button>
             {admin && (
               <Button variant="outline" size="sm" onClick={() => setCleanup(true)}>
                 <BrushCleaningIcon data-icon="inline-start" aria-hidden />

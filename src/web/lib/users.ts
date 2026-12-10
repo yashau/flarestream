@@ -29,11 +29,11 @@ export const ROOT_ONLY_ACCOUNT = "Only the owner manages this account";
 export const ROOT_USES_EVERY_ACCOUNT = "The owner can use every debrid account";
 
 /**
- * An account of the root admin's that only the root manages (`DebridAccount.rootOwned`,
- * optional until the Worker sends it): read-only, and not grantable, for everyone else.
+ * An account of the root admin's that only the root manages (`DebridAccount.rootOwned`):
+ * read-only (no test, edit, clean-up or delete), and not grantable, for everyone else.
  */
 export function rootOnlyAccount(account: DebridAccount, meIsRoot: boolean): boolean {
-  return !meIsRoot && (account as DebridAccount & { rootOwned?: unknown }).rootOwned === true;
+  return !meIsRoot && account.rootOwned === true;
 }
 
 /** What the edit dialog lets the signed-in admin change on this user. */
@@ -91,7 +91,7 @@ export function userRefusal(error: unknown): string {
   const msg = errorMessage(error);
   if (!(error instanceof ApiRequestError) || error.status !== 409) return msg;
   if (error.body.code === ROOT_PROTECTED_CODE) {
-    return "This is the owner of this FlareStream: it can't be deleted, disabled or demoted.";
+    return "Only the owner of this FlareStream can do this: the owner can't be deleted, disabled or demoted, and manages their own debrid accounts.";
   }
   if (/yourself/.test(msg)) return "You can't do this to yourself. Ask another admin.";
   if (/last enabled admin/.test(msg)) {
