@@ -23,12 +23,6 @@ describe("manifest", () => {
   it("declares the signed-off catalogs in the signed-off order", () => {
     const rows = manifestCatalogs(T0).map((c) => `${c.type}/${c.id} ${c.name}`);
     expect(rows).toEqual([
-      "movie/fs.list.1 My List 1",
-      "series/fs.list.1 My List 1",
-      "movie/fs.list.2 My List 2",
-      "series/fs.list.2 My List 2",
-      "movie/fs.list.3 My List 3",
-      "series/fs.list.3 My List 3",
       "movie/fs.tmdb.trending Trending Movies",
       "series/fs.tmdb.trending Trending Series",
       "movie/fs.tmdb.popular Popular Movies",
@@ -46,6 +40,12 @@ describe("manifest", () => {
       "movie/fs.anime.top Anime: Top Movies",
       "series/fs.anime.upcoming Anime: Upcoming",
       "series/fs.tvmaze.schedule Airing Tonight",
+      "movie/fs.list.1 My List 1",
+      "series/fs.list.1 My List 1",
+      "movie/fs.list.2 My List 2",
+      "series/fs.list.2 My List 2",
+      "movie/fs.list.3 My List 3",
+      "series/fs.list.3 My List 3",
       "movie/fslib-library Debrid library",
       "series/fslib-library Debrid library",
       "movie/fs.tmdb.genre By Genre",
@@ -65,6 +65,29 @@ describe("manifest", () => {
       "movie/fs.people.search Movies by Person",
       "series/fs.people.search Series by Person",
     ]);
+  });
+
+  it("opens with rows that always have items (Nuvio's hero banner reads the first two)", () => {
+    const first = manifestCatalogs(T0).slice(0, 2);
+    expect(first.map((c) => `${c.type}/${c.id}`)).toEqual([
+      "movie/fs.tmdb.trending",
+      "series/fs.tmdb.trending",
+    ]);
+    for (const c of first) {
+      const def = CATALOGS.find((d) => d.type === c.type && d.id === c.id);
+      expect(def?.placement).toBe("home");
+      expect(def?.defaultOn).toBe(true);
+      expect(def?.slot).toBeUndefined();
+    }
+  });
+
+  it("puts every list slot after the TMDB, anime and schedule home rows", () => {
+    const home = manifestCatalogs(T0).filter((c) => c.showInHome);
+    const firstSlot = home.findIndex((c) => c.id.startsWith("fs.list."));
+    const lastMain = home.findLastIndex(
+      (c) => !c.id.startsWith("fs.list.") && c.id !== "fslib-library",
+    );
+    expect(firstSlot).toBeGreaterThan(lastMain);
   });
 
   it("puts the debrid library last among the home rows", () => {

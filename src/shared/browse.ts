@@ -344,9 +344,14 @@ for (let n = 1; n <= LIST_SLOTS; n++) {
   );
 }
 
-/** Every catalog in the manifest, in manifest order (owner sign-off 2026-12-10). */
+/**
+ * Every catalog in the manifest, in manifest order (owner sign-off 2026-12-10).
+ *
+ * The first two must always have items with a backdrop: Nuvio builds its home hero banner
+ * from the first two catalogs only, so an unbound (empty) list slot up front blanks it. The
+ * list slots therefore come after the TMDB, anime and schedule rows.
+ */
 export const CATALOGS: readonly CatalogDef[] = [
-  ...slots,
   ...tmdbHome(
     "fs.tmdb.trending",
     { movie: "Trending Movies", series: "Trending Series" },
@@ -396,6 +401,7 @@ export const CATALOGS: readonly CatalogDef[] = [
     description:
       "Tonight's TV schedule (TVmaze) for your region; pick another country in Discover.",
   },
+  ...slots,
   ...pair(
     LIBRARY_CATALOG_ID,
     { movie: "Debrid library", series: "Debrid library" },
