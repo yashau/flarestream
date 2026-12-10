@@ -1,41 +1,27 @@
 /**
  * The "Anime: …" rows and anime search. Each row asks its services in order and keeps the
- * first non-empty answer ("MyAnimeList" is the official API with MAL_CLIENT_ID, else Jikan;
- * Jikan's filtered /anime query has no official equivalent):
- *   trending  airing now, most members first (Jikan) → Kitsu current, most users first
- *             (never an all-time list)
- *   airing    MyAnimeList airing ranking (by score) → Kitsu current, best rated first
+ * first non-empty answer ("MyAnimeList" is its official API, asked only with MAL_CLIENT_ID):
+ *   trending  Kitsu's airing shows, most users first → MyAnimeList this season (never an
+ *             all-time list)
+ *   airing    MyAnimeList airing ranking (by score) → Kitsu's airing shows, best rated first
  *   season    MyAnimeList this season → Kitsu this season
  *   top       MyAnimeList ranking (TV / movies) → Kitsu by rating
  *   upcoming  MyAnimeList upcoming (English titles) → Kitsu upcoming
  *   search    the addon's engine (MyAnimeList or Kitsu), then the other; only titles that
  *             hold every word of the query are kept
- * A genre filter asks Jikan's /anime query (MyAnimeList genre ids), then Kitsu (categories).
- * AniList is not asked: it refuses Cloudflare's addresses.
+ * A genre filter asks Kitsu (its categories), then for the first page MyAnimeList's list
+ * (MAL_GENRE_SCAN items) kept to that genre: MyAnimeList's API cannot filter by genre.
+ * AniList and Jikan are not asked: neither answers Cloudflare's addresses (the AniList API
+ * refuses them; Jikan times out).
  *
  * Items get Kitsu ids (one Kitsu /mappings call per page) so other stream addons understand
  * them. The finished page is kept in KV (stale-on-error, see store.ts).
  */
 import { ANIME_GENRES, type BrowseType } from "@shared/browse.ts";
 import type { BrowseCtx, CatalogProvider, CatalogQuery, MetaPreview } from "../types.ts";
-import {
-  fitsType,
-  matchesQuery,
-  PAGE_SIZE,
-  seasonOf,
-  toPreviews,
-  type AnimeItem,
-  type Season,
-} from "./item.ts";
+import { fitsType, matchesQuery, PAGE_SIZE, seasonOf, toPreviews, type AnimeItem } from "./item.ts";
 import { KITSU_CATEGORY, kitsuIdsFor, kitsuList, type KitsuList } from "./kitsu.ts";
-import {
-  jikanList,
-  jikanQuery,
-  MAL_GENRE_IDS,
-  malList,
-  type JikanQuery,
-  type MalList,
-} from "./mal.ts";
+import { MAL_GENRE_NAMES, malList, type MalList } from "./mal.ts";
 import { staleCached } from "./store.ts";
 
 export const ANIME_CATALOG_IDS = [
@@ -66,15 +52,10 @@ export const EDGE_TTL_S = 3 * HOUR;
 export const PARTIAL_TTL_S = HOUR;
 /** time after which a row asks no further service (each call times out after 2.5 s) */
 export const STEPS_BUDGET_MS = 4500;
+/** MyAnimeList items scanned for a genre (one request) */
+export const MAL_GENRE_SCAN = 100;
 
 type Step = { name: string; run: () => Promise<AnimeItem[]> };
-
-const SEASON_MONTH: Record<Season, string> = {
-  WINTER: "01",
-  SPRING: "04",
-  SUMMER: "07",
-  FALL: "10",
-};
 
 const isGenre = (g: string): g is (typeof ANIME_GENRES)[number] =>
   (ANIME_GENRES as readonly string[]).includes(g);
@@ -86,16 +67,9 @@ function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
   const skip = (page - 1) * PAGE_SIZE;
   const adult = ctx.settings.includeAdult;
   const season = seasonOf(ctx.now);
-  const mal = (list: MalList): Step => {
-    const key = ctx.keys.mal;
-    return key
-      ? { name: "mal", run: () => malList(ctx, key, list, type, skip, PAGE_SIZE, adult) }
-      : { name: "jikan", run: () => jikanList(ctx, list, type, page, PAGE_SIZE, adult) };
-  };
-  const jikan = (query: JikanQuery): Step => ({
-    name: "jikan",
-    run: () => jikanQuery(ctx, query, type, page, PAGE_SIZE, adult),
-  });
+  const key = ctx.keys.mal;
+  const mal = (list: MalList): Step[] =>
+    key ? [{ name: "mal", run: () => malList(ctx, key, list, type, skip, PAGE_SIZE, adult) }] : [];
   const kitsu = (list: KitsuList): Step => ({
     name: "kitsu",
     run: () => kitsuList(ctx, list, type, skip),
@@ -104,35 +78,43 @@ function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
   const genre = q.extra.genre ?? undefined;
   if (genre && id !== "fs.anime.search") {
     if (!isGenre(genre)) return [];
-    const g = { genre: MAL_GENRE_IDS[genre] };
     const category = KITSU_CATEGORY[genre];
+    const name = MAL_GENRE_NAMES[genre];
+    // MyAnimeList cannot filter by genre: one long first page, kept to the genre
+    const malGenre = (list: MalList): Step[] =>
+      key && skip === 0
+        ? [
+            {
+              name: "mal",
+              run: async () =>
+                (await malList(ctx, key, list, type, 0, MAL_GENRE_SCAN, adult)).filter((a) =>
+                  a.genres?.includes(name),
+                ),
+            },
+          ]
+        : [];
     switch (id) {
       case "fs.anime.trending":
         return [
-          jikan({ status: "airing", orderBy: "members", ...g }),
           kitsu({ kind: "status", status: "current", sort: "-userCount", category }),
+          ...malGenre({ kind: "season", ...season }),
         ];
       case "fs.anime.airing":
         return [
-          jikan({ status: "airing", orderBy: "score", ...g }),
           kitsu({ kind: "status", status: "current", sort: "-averageRating", category }),
+          ...malGenre({ kind: "airing" }),
         ];
       case "fs.anime.season":
         return [
           kitsu({ kind: "season", ...season, category }),
-          jikan({
-            status: "airing",
-            orderBy: "members",
-            startDate: `${season.year}-${SEASON_MONTH[season.season]}-01`,
-            ...g,
-          }),
+          ...malGenre({ kind: "season", ...season }),
         ];
       case "fs.anime.top":
-        return [jikan({ orderBy: "score", ...g }), kitsu({ kind: "top", category })];
+        return [kitsu({ kind: "top", category }), ...malGenre({ kind: "top" })];
       case "fs.anime.upcoming":
         return [
-          jikan({ status: "upcoming", orderBy: "members", ...g }),
           kitsu({ kind: "status", status: "upcoming", sort: "-userCount", category }),
+          ...malGenre({ kind: "upcoming" }),
         ];
     }
   }
@@ -141,28 +123,28 @@ function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
       // what is popular right now: airing shows by audience, whenever they started (This
       // Season lists only this season's premieres)
       return [
-        jikan({ status: "airing", orderBy: "members" }),
         kitsu({ kind: "status", status: "current", sort: "-userCount" }),
+        ...mal({ kind: "season", ...season }),
       ];
     case "fs.anime.airing":
       return [
-        mal({ kind: "airing" }),
+        ...mal({ kind: "airing" }),
         kitsu({ kind: "status", status: "current", sort: "-averageRating" }),
       ];
     case "fs.anime.season":
-      return [mal({ kind: "season", ...season }), kitsu({ kind: "season", ...season })];
+      return [...mal({ kind: "season", ...season }), kitsu({ kind: "season", ...season })];
     case "fs.anime.top":
-      return [mal({ kind: "top" }), kitsu({ kind: "top" })];
+      return [...mal({ kind: "top" }), kitsu({ kind: "top" })];
     case "fs.anime.upcoming":
       return [
-        mal({ kind: "upcoming" }),
+        ...mal({ kind: "upcoming" }),
         kitsu({ kind: "status", status: "upcoming", sort: "-userCount" }),
       ];
     case "fs.anime.search": {
       const text = q.extra.search ?? "";
       const byMal = mal({ kind: "search", text });
       const byKitsu = kitsu({ kind: "search", text });
-      return ctx.settings.animeSearch === "kitsu" ? [byKitsu, byMal] : [byMal, byKitsu];
+      return ctx.settings.animeSearch === "kitsu" ? [byKitsu, ...byMal] : [...byMal, byKitsu];
     }
   }
 }
