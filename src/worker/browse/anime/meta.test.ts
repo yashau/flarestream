@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { ANIME_IDS_URL } from "../../anime/ids.ts";
 import { airedFromTmdb } from "./aired.ts";
 import { entry, fakeCtx, json429, mappings, NOW, seedIndex, type Route } from "./fake.ts";
 import { malCertification } from "./mal.ts";
@@ -107,6 +108,78 @@ function route(over: Route = () => undefined): Route {
     return undefined;
   };
 }
+
+/**
+ * One Piece (kitsu:12) as Kitsu and TMDB answer it: Kitsu dates only its first episodes and
+ * lists placeholders up to 1410; TMDB knows it under TVDB 81797 (TMDB 37854), 1155 aired.
+ */
+const onePiece: Route = (u) => {
+  switch (path(u)) {
+    case "kitsu.io/api/edge/anime/12":
+      return {
+        data: {
+          id: "12",
+          attributes: {
+            canonicalTitle: "One Piece",
+            titles: { en: "One Piece", en_jp: "One Piece", ja_jp: "ワンピース" },
+            subtype: "TV",
+            status: "current",
+            startDate: "1999-10-20",
+            episodeCount: null,
+            nextRelease: "2026-12-13T00:15:00.000+09:00",
+          },
+        },
+        included: [
+          {
+            type: "mappings",
+            attributes: { externalSite: "myanimelist/anime", externalId: "21" },
+          },
+        ],
+      };
+    case "kitsu.io/api/edge/anime/12/mappings":
+      return {
+        data: [{ attributes: { externalSite: "myanimelist/anime", externalId: "21" } }],
+      };
+    case "kitsu.io/api/edge/anime/12/episodes": {
+      // 1410 rows: dated at the start, undated placeholders at the end
+      const offset = Number(u.searchParams.get("page[offset]"));
+      const data = Array.from({ length: 20 }, (_, i) => ({
+        attributes: {
+          number: offset + i + 1,
+          canonicalTitle: `Title ${offset + i + 1}`,
+          airdate: offset === 0 ? "1999-10-20" : null,
+        },
+      }));
+      return { data, meta: { count: 1410 } };
+    }
+    case "kitsu.io/api/edge/castings":
+      return { data: [] };
+    case "api.themoviedb.org/3/find/81797":
+      return u.searchParams.get("external_source") === "tvdb_id"
+        ? { tv_results: [{ id: 37854 }] }
+        : undefined;
+    case "api.themoviedb.org/3/tv/37854":
+      return {
+        seasons: [
+          { season_number: 0, episode_count: 50 },
+          { season_number: 1, episode_count: 1088 },
+          { season_number: 2, episode_count: 80 },
+        ],
+        last_episode_to_air: { season_number: 2, episode_number: 67 },
+      };
+  }
+  return undefined;
+};
+
+/** The dataset's real One Piece entry (anidb 69): TVDB id, season -1, no offset, no TMDB id. */
+const ONE_PIECE_ENTRY = entry({
+  anidb: 69,
+  tvdb: 81797,
+  season: -1,
+  offset: 0,
+  mal: [21],
+  anilist: [21],
+});
 
 const MAL_KEY = { mal: "client-123" };
 
@@ -234,70 +307,8 @@ describe("anime meta", () => {
   });
 
   it("counts One Piece (kitsu:12) from TMDB by the TVDB id its real index entry holds", async () => {
-    const f = fakeCtx(
-      (u) => {
-        switch (path(u)) {
-          case "kitsu.io/api/edge/anime/12":
-            return {
-              data: {
-                id: "12",
-                attributes: {
-                  canonicalTitle: "One Piece",
-                  titles: { en: "One Piece", en_jp: "One Piece", ja_jp: "ワンピース" },
-                  subtype: "TV",
-                  status: "current",
-                  startDate: "1999-10-20",
-                  episodeCount: null,
-                  nextRelease: "2026-12-13T00:15:00.000+09:00",
-                },
-              },
-              included: [
-                {
-                  type: "mappings",
-                  attributes: { externalSite: "myanimelist/anime", externalId: "21" },
-                },
-              ],
-            };
-          case "kitsu.io/api/edge/anime/12/mappings":
-            return {
-              data: [{ attributes: { externalSite: "myanimelist/anime", externalId: "21" } }],
-            };
-          case "kitsu.io/api/edge/anime/12/episodes": {
-            // 1410 rows: dated at the start, undated placeholders at the end
-            const offset = Number(u.searchParams.get("page[offset]"));
-            const data = Array.from({ length: 20 }, (_, i) => ({
-              attributes: {
-                number: offset + i + 1,
-                canonicalTitle: `Title ${offset + i + 1}`,
-                airdate: offset === 0 ? "1999-10-20" : null,
-              },
-            }));
-            return { data, meta: { count: 1410 } };
-          }
-          case "kitsu.io/api/edge/castings":
-            return { data: [] };
-          case "api.themoviedb.org/3/find/81797":
-            return u.searchParams.get("external_source") === "tvdb_id"
-              ? { tv_results: [{ id: 37854 }] }
-              : undefined;
-          case "api.themoviedb.org/3/tv/37854":
-            return {
-              seasons: [
-                { season_number: 0, episode_count: 50 },
-                { season_number: 1, episode_count: 1088 },
-                { season_number: 2, episode_count: 80 },
-              ],
-              last_episode_to_air: { season_number: 2, episode_number: 67 },
-            };
-        }
-        return undefined;
-      },
-      { keys: { tmdb: "tmdb-key" } },
-    );
-    // the dataset's real entry (anidb 69): TVDB id, season -1, no offset, no TMDB show id
-    await seedIndex(f.kv, [
-      entry({ anidb: 69, tvdb: 81797, season: -1, offset: 0, mal: [21], anilist: [21] }),
-    ]);
+    const f = fakeCtx(onePiece, { keys: { tmdb: "tmdb-key" } });
+    await seedIndex(f.kv, [ONE_PIECE_ENTRY]);
     const res = await animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
     const videos = res?.meta.videos ?? [];
     // 1155 aired, and 1156 announced for 2026-12-13
@@ -310,6 +321,43 @@ describe("anime meta", () => {
     expect(videos.slice(0, -1).every((v) => Date.parse(v.released ?? "") <= NOW)).toBe(true);
     expect(videos[0]?.title).toBe("Title 1");
     expect(res?.ttlSeconds).toBe(12 * 3600);
+  });
+
+  it("builds a missing id index for a kitsu: id too, from the dataset's real raw entry", async () => {
+    const f = fakeCtx(
+      (u, body) =>
+        u.toString() === ANIME_IDS_URL
+          ? // verbatim from the dataset
+            JSON.parse(
+              '{"69":{"tvdb_id":81797,"tvdb_season":-1,"tvdb_epoffset":0,"mal_id":21,"anilist_id":21}}',
+            )
+          : onePiece(u, body),
+      { keys: { tmdb: "tmdb-key" } },
+    );
+    // no index yet: Kitsu's mappings alone hold no TVDB season, so no TMDB count this time
+    const first = await animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
+    expect(first?.meta.videos).toHaveLength(21);
+    await f.flush();
+    expect(f.calls.some((c) => c.url.toString() === ANIME_IDS_URL)).toBe(true);
+    const again = await animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
+    expect(again?.meta.videos).toHaveLength(1156);
+  });
+
+  it("starts aired counts fresh on every deploy; Kitsu's answers keep their keys", async () => {
+    const f = fakeCtx(onePiece, { keys: { tmdb: "tmdb-key" } });
+    await seedIndex(f.kv, [ONE_PIECE_ENTRY]);
+    const count = (host: string) => f.calls.filter((c) => c.url.host === host).length;
+    f.ctx.deployVersion = "version-1";
+    await animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
+    await animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
+    // /find, then /tv: once for version-1
+    expect(count("api.themoviedb.org")).toBe(2);
+    const kitsu = count("kitsu.io");
+    f.ctx.deployVersion = "version-2";
+    const res = await animeMeta.build({ type: "series", id: "kitsu:12" }, f.ctx);
+    expect(count("api.themoviedb.org")).toBe(4);
+    expect(count("kitsu.io")).toBe(kitsu);
+    expect(res?.meta.videos).toHaveLength(1156);
   });
 
   it("waits for Kitsu's episode titles past META_SOFT_MS, and names no year twice", async () => {

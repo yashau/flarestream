@@ -8,10 +8,19 @@
  *   its Retry-After (at least COOLDOWN_MS) by this isolate; with `shareDown`, by every isolate
  *   (a KV marker), so a down service costs one timeout, not one per isolate.
  */
+import { UNVERSIONED } from "../../lib/env.ts";
 import { fetchJson, HttpError, type HttpOptions } from "../../lib/http.ts";
 import type { BrowseCtx } from "../types.ts";
 
 export const ANIME_KV_PREFIX = "browse:anime:v5:";
+
+/**
+ * The deployed Worker version (lib/env.ts deployVersion), for the keys of what our code decides
+ * (finished catalog pages, aired counts): every deploy starts those fresh. Provider answers
+ * keep keys versioned by their shape (ANIME_KV_PREFIX) only.
+ */
+export const codeVersion = (ctx: Pick<BrowseCtx, "deployVersion">): string =>
+  ctx.deployVersion || UNVERSIONED;
 /** how long a host that failed (429, 5xx, timeout, unreachable) is skipped */
 export const COOLDOWN_MS = 60_000;
 /** timeout of one anime service call (a row may ask three services within the 8 s budget) */

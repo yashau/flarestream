@@ -32,7 +32,7 @@ import {
   type KitsuEpisode,
 } from "./kitsu.ts";
 import { cachedMalDetails, malCertification, type MalDetails } from "./mal.ts";
-import { staleCached } from "./store.ts";
+import { codeVersion, staleCached } from "./store.ts";
 import { buildVideos } from "./videos.ts";
 
 const HOUR = 3600;
@@ -44,7 +44,8 @@ const KEEP_S = 30 * DAY;
 export const META_SOFT_MS = 1800;
 /**
  * time after the request until which a cold build waits for Kitsu's episodes (a mal: id needs
- * Kitsu's id first, then a page, then the rest): without them every title is "Episode N"
+ * Kitsu's id first, then a page, then the rest; without them every title is "Episode N") and
+ * for TMDB's aired count (two calls when the index knows only the TVDB id)
  */
 export const META_EPISODES_MS = 2300;
 /** how long a meta built without some of its parts is kept */
@@ -64,7 +65,8 @@ async function indexIds(ctx: BrowseCtx, site: Site, id: number): Promise<AnimeId
         : index.byAnilist(id, opts);
   try {
     const found = await lookup({ readOnly: true });
-    if (!found && site !== "kitsu") {
+    // Kitsu's mappings answer a kitsu: id without the index: no TVDB season means no entry
+    if (!found || found.tvdbSeason === null) {
       // a missing (or stale) index is built after the response; stream requests build it too
       const background = (work: () => Promise<unknown>) => ctx.background(work);
       ctx.background(() => lookup({ background }).catch(() => null));
@@ -344,8 +346,10 @@ function airedOf(ctx: BrowseCtx, k: KitsuAnime | null, ids: AnimeIds | null) {
   if (!apiKey || !whole || !k || k.attributes?.episodeCount) return Promise.resolve(null);
   if (!show.tmdbShowId && !show.tvdbId) return Promise.resolve(null);
   if (k.attributes?.status !== "current") return Promise.resolve(null);
+  // the count is our reading of TMDB's answer: per deploy
+  const v = codeVersion(ctx);
   const key = JSON.stringify(
-    show.tmdbShowId ? ["ta", show.tmdbShowId] : ["ta", "tvdb", show.tvdbId],
+    show.tmdbShowId ? ["ta", v, show.tmdbShowId] : ["ta", v, "tvdb", show.tvdbId],
   );
   return staleCached(ctx, key, { freshS: 6 * HOUR, keepS: KEEP_S }, () =>
     tmdbAiredCount(ctx, apiKey, show),
@@ -394,7 +398,7 @@ function by<T>(p: Promise<T>, until: number): Promise<{ v: T } | null> {
  * Every call starts at once: the index and Kitsu's entry (via Kitsu's mappings for a
  * mal:/anilist: id), its episodes and characters, MyAnimeList's entry as soon as its id is
  * known, and for an airing long runner TMDB's count. Only Kitsu's entry is waited for past
- * META_SOFT_MS, and the episodes (their titles) until META_EPISODES_MS.
+ * META_SOFT_MS, and the episodes (their titles) and TMDB's count until META_EPISODES_MS.
  */
 async function gather(q: MetaQuery, ctx: BrowseCtx, site: Site, id: number): Promise<Parts | null> {
   const until = Date.now() + META_SOFT_MS;
@@ -421,7 +425,7 @@ async function gather(q: MetaQuery, ctx: BrowseCtx, site: Site, id: number): Pro
   const [episodes, cast, aired, malId, mal] = await Promise.all([
     isSeries ? by(episodesP, episodesUntil) : { v: [] },
     by(castP, until),
-    isSeries ? by(airedP, until) : { v: null },
+    isSeries ? by(airedP, episodesUntil) : { v: null },
     by(malIdP, until),
     by(malP, until),
   ]);

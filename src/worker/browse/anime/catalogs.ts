@@ -24,7 +24,7 @@ import { fitsType, matchesQuery, PAGE_SIZE, seasonOf, toPreviews, type AnimeItem
 import { settledWithLimit } from "../../lib/http.ts";
 import { KITSU_CATEGORY, kitsuIdsFor, kitsuList, type KitsuList } from "./kitsu.ts";
 import { cachedMalDetails, MAL_GENRE_NAMES, malList, type MalList } from "./mal.ts";
-import { staleCached } from "./store.ts";
+import { codeVersion, staleCached } from "./store.ts";
 
 export const ANIME_CATALOG_IDS = [
   "fs.anime.trending",
@@ -254,8 +254,10 @@ export async function animePage(q: CatalogQuery, ctx: BrowseCtx): Promise<AnimeP
   const empty: AnimePage = { metas: [], partial: false };
   if (!ANIME_CATALOG_IDS.includes(id)) return empty;
   const search = id === "fs.anime.search";
+  // a finished page is what our code builds: per deploy (provider answers are not)
   const key = JSON.stringify([
     "page",
+    codeVersion(ctx),
     q.def.type,
     id,
     q.extra.genre,
