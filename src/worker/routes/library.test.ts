@@ -5,7 +5,7 @@ import { engine } from "../engine/index.ts";
 import { MAP_SUBREQUESTS_PER_PAGE } from "../library/mapping.ts";
 import { memoParse, PARSE_MEMO_MAX } from "./library.ts";
 import { json, mockFetch, type RecordedRequest } from "../sources/fetch-mock.ts";
-import { API_KEY, harness, seedAddon, TEST_ORIGIN } from "./test-fakes.ts";
+import { API_KEY, harness, seedAccount, seedAddon, TEST_ORIGIN } from "./test-fakes.ts";
 
 const O = TEST_ORIGIN;
 const H1 = "1".repeat(40);
@@ -214,6 +214,50 @@ describe("library catalog route", () => {
     for (let i = 0; i < 10 && last.fetches > 0; i++) last = await page();
     expect(last.metas.every((m) => m.id.startsWith("tt"))).toBe(true);
     expect((await page()).fetches).toBe(0);
+  });
+
+  it("lists a Real-Debrid series pack's selected files as episodes (torrents/info, cached)", async () => {
+    const calls = mockFetch((req) => {
+      const p = req.url.pathname;
+      if (p === "/rest/1.0/torrents") {
+        return json([
+          {
+            id: "RDPACK",
+            hash: H1,
+            filename: "Rare.Show.S01.1080p",
+            bytes: 9,
+            status: "downloaded",
+          },
+        ]);
+      }
+      if (p === "/rest/1.0/torrents/info/RDPACK") {
+        return json({
+          files: [
+            { id: 1, path: "/Rare.Show.S01/Rare.Show.S01E01.1080p.mkv", bytes: 5e8, selected: 1 },
+            { id: 2, path: "/Rare.Show.S01/Rare.Show.S01E02.1080p.mkv", bytes: 5e8, selected: 1 },
+            { id: 3, path: "/Rare.Show.S01/sample.mkv", bytes: 1, selected: 0 },
+          ],
+        });
+      }
+      return new Response("unexpected", { status: 500 });
+    });
+    const h = harness({ deps: { engine } });
+    await seedAccount(h.repo, { provider: "realdebrid", name: "RD", maxAddons: 1 });
+    const addon = await seedAddon(h.repo);
+    const base = `/u/${addon.token}`;
+    const meta = await h.call(`${base}/meta/series/fslib:rare-show.json`, {}, O);
+    const m = (await meta.json()) as { meta: { videos: { id: string }[] } };
+    expect(m.meta.videos.map((v) => v.id)).toEqual([
+      "fslib:rare-show:s1e1",
+      "fslib:rare-show:s1e2",
+    ]);
+    const res = await h.call(`${base}/stream/series/fslib:rare-show:s1e2.json`, {}, O);
+    const s = (await res.json()) as { streams: { url: string }[] };
+    expect(s.streams.map((x) => x.url)).toEqual([
+      `${O}${base}/play/${H1}/Rare.Show.S01E02.1080p.mkv?s=1&e=2&f=2`,
+    ]);
+    expect(calls.filter((c) => c.url.pathname.includes("/torrents/info/"))).toHaveLength(1);
+    expect(h.integ.availability).not.toHaveBeenCalled();
   });
 
   it("records a library read failure and answers an empty catalog", async () => {

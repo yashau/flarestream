@@ -28,6 +28,8 @@ export interface LibraryItem {
   size: number | null;
   /** when the torrent was added to the account (ISO 8601); absent/null = unknown */
   added?: string | null;
+  /** Real-Debrid torrent id (for torrents/info); absent on TorBox and older cached listings */
+  id?: string;
 }
 
 interface TorboxItem {
@@ -40,6 +42,7 @@ interface TorboxItem {
 }
 
 interface RdItem {
+  id?: unknown;
   hash?: unknown;
   filename?: unknown;
   bytes?: unknown;
@@ -114,7 +117,10 @@ async function readLibrary(
   });
   return (Array.isArray(list) ? (list as RdItem[]) : [])
     .filter((t) => t.status === "downloaded")
-    .map((t) => item(t.hash, t.filename, t.bytes, t.added))
+    .map((t) => {
+      const i = item(t.hash, t.filename, t.bytes, t.added);
+      return i && typeof t.id === "string" && /^\w{1,40}$/.test(t.id) ? { ...i, id: t.id } : i;
+    })
     .filter((i): i is LibraryItem => i !== null);
 }
 

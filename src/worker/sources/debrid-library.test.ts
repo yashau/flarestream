@@ -181,6 +181,7 @@ describe("debrid library source", () => {
         : json([
             {
               hash: H3,
+              id: "ABC123",
               filename: "C",
               bytes: 2,
               added: "2026-12-01T08:00:00.000Z",
@@ -195,7 +196,9 @@ describe("debrid library source", () => {
       [H2, null],
     ]);
     const rd = await loadLibrary({ provider: "realdebrid", apiKey: KEY }, ctx.cache, {});
-    expect(rd).toEqual([{ hash: H3, name: "C", size: 2, added: "2026-12-01T08:00:00.000Z" }]);
+    expect(rd).toEqual([
+      { hash: H3, name: "C", size: 2, added: "2026-12-01T08:00:00.000Z", id: "ABC123" },
+    ]);
     // the stream source reads the same cache entry: no third request
     await make(
       { provider: "torbox", apiKey: KEY },

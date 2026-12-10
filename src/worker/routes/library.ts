@@ -31,6 +31,7 @@ import {
   selectVideos,
   type FslibId,
 } from "../library/meta.ts";
+import { rdLibraryFiles } from "../library/rd-files.ts";
 import { createTmdbSearch } from "../meta/tmdb-search.ts";
 import {
   LIBRARY_CACHE_S,
@@ -159,8 +160,17 @@ async function loadItem(
   const parse = memoParse(sc.deps.engine);
   const group = findGroup(groupLibrary(lib.items, parse), type, id.key);
   if (!group) return null;
+  const accountHash = await accountKeyHash(lib.account.provider, lib.account.apiKey);
   let files = new Map<string, DebridFile[] | undefined>();
-  if (withFiles) {
+  if (withFiles && lib.account.provider === "realdebrid") {
+    // Real-Debrid's availability check lists no files: read the torrents' own file lists
+    files = await rdLibraryFiles(group.entries.slice(0, MAX_GROUP_TORRENTS), {
+      apiKey: lib.account.apiKey,
+      accountHash,
+      cache: lib.cache,
+      signal: c.req.raw.signal,
+    });
+  } else if (withFiles) {
     const debrid = sc.deps.integrations.createDebridProvider(
       lib.account.provider,
       lib.account.apiKey,
@@ -174,11 +184,7 @@ async function loadItem(
       // no file lists: each torrent becomes one video, its main file picked on play
     }
   }
-  const store = mappingStore(
-    lib.cache,
-    await accountKeyHash(lib.account.provider, lib.account.apiKey),
-    type,
-  );
+  const store = mappingStore(lib.cache, accountHash, type);
   const known = knownMapping(group, await store.load(), sc.now());
   return {
     group,
