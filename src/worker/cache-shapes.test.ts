@@ -60,7 +60,6 @@ import {
   ANIMETOSHO_CACHE_PREFIX,
   type CachedPage as AnimetoshoPage,
 } from "./sources/animetosho.ts";
-import { COMANDO_CACHE_PREFIX, type ComandoMagnet } from "./sources/comando.ts";
 import { COOLDOWN_CACHE_PREFIX, type Marker as CooldownMarker } from "./sources/cooldown.ts";
 import { LIBRARY_CACHE_PREFIX, type LibraryItem } from "./sources/debrid-library.ts";
 import { EZTV_CACHE_PREFIX, type EztvList } from "./sources/eztv.ts";
@@ -411,15 +410,6 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
     ANIMETOSHO_CACHE_PREFIX,
     [{ results: [RESULT], full: true } satisfies Full<AnimetoshoPage>],
     { "animetosho:v1:": "f0173b467e587cd2" },
-  ],
-  [
-    COMANDO_CACHE_PREFIX,
-    [
-      [
-        { infoHash: "a".repeat(40), name: "n", size: SIZE, imdbIds: ["tt1"], postTitle: "p" },
-      ] satisfies Full<ComandoMagnet>[],
-    ],
-    { "comando:v2:": "68b39531e05cf06d" },
   ],
   [
     EZTV_CACHE_PREFIX,

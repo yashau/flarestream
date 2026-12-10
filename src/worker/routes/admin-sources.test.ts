@@ -81,13 +81,9 @@ describe("/api/sources: last test and deletion", () => {
 });
 
 describe("/test film sample", () => {
-  it("carries the film's Russian and Brazilian titles for the localized sources", () => {
+  it("carries the film's Russian title for the localized source", () => {
     expect(SOURCE_TEST_SAMPLES.rutor).toBeUndefined();
-    expect(SOURCE_TEST_SAMPLES.comando).toBeUndefined();
-    expect(SOURCE_TEST_META.localTitles).toEqual({
-      "ru-RU": "Побег из Шоушенка",
-      "pt-BR": "Um Sonho de Liberdade",
-    });
+    expect(SOURCE_TEST_META.localTitles).toEqual({ "ru-RU": "Побег из Шоушенка" });
   });
 });
 

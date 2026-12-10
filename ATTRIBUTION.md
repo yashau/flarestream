@@ -88,7 +88,6 @@ reads search results (names, sizes, seeders and info hashes) and hosts no torren
 | [Knaben](https://knaben.org)                                                       | its search API over public trackers (`api.knaben.org`)                | keyless                         |
 | [Torrents-CSV](https://torrents-csv.com)                                           | its open database of public torrents                                  | keyless                         |
 | [Rutor](https://rutor.info)                                                        | Russian-language search pages                                         | keyless                         |
-| [Comando](https://comando1.com)                                                    | Brazilian Portuguese releases through its WordPress API               | keyless                         |
 | [AnimeTosho](https://animetosho.org)                                               | anime by AniDB id or title (`feed.animetosho.net`)                    | keyless                         |
 | [nekoBT](https://nekobt.to)                                                        | anime search API                                                      | keyless                         |
 | [TokyoTosho](https://www.tokyotosho.info)                                          | anime RSS search                                                      | keyless                         |
