@@ -11,6 +11,9 @@ export interface AppEnv {
   ACCESS_AUD?: string;
   ENCRYPTION_KEY?: string;
   TMDB_API_KEY?: string;
+  /** not yet in cloudflare.config.ts (lead adds it); optional */
+  TVDB_API_KEY?: string;
+  TVDB_PIN?: string;
   PROWLARR_URL?: string;
   PROWLARR_API_KEY?: string;
   PROWLARR_ACCESS_CLIENT_ID?: string;
@@ -49,10 +52,28 @@ export function tmdbKey(env: AppEnv): string | undefined {
   return nonEmpty(env.TMDB_API_KEY);
 }
 
+export function tvdbKey(env: AppEnv): string | undefined {
+  return nonEmpty(env.TVDB_API_KEY);
+}
+
+export function tvdbPin(env: AppEnv): string | undefined {
+  return nonEmpty(env.TVDB_PIN);
+}
+
+/**
+ * Meta provider config from the instance secrets.
+ * TODO(lead): when IntegrationFactories.createMetaProvider gains `tvdbKey`/`tvdbPin`, pass
+ * `tvdbKey: tvdbKey(env), tvdbPin: tvdbPin(env)` here (only place that builds the config).
+ */
+export function metaConfig(env: AppEnv): { tmdbKey: string; cache: KVNamespace } {
+  return { tmdbKey: tmdbKey(env) ?? "", cache: env.CACHE };
+}
 const SECRET_NAMES = [
   "ACCESS_AUD",
   "ENCRYPTION_KEY",
   "TMDB_API_KEY",
+  "TVDB_API_KEY",
+  "TVDB_PIN",
   "PROWLARR_API_KEY",
   "PROWLARR_ACCESS_CLIENT_SECRET",
 ] as const;
