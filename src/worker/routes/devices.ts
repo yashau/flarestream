@@ -1,6 +1,8 @@
 /**
  * Which devices (client IPs) use each addon: every request to a valid, enabled addon's
- * /u/<token>/... URLs is counted against (addon, CF-Connecting-IP) in table addon_devices.
+ * /u/<token>/... addon protocol URLs (manifest, catalog, meta, stream, play) is counted against
+ * (addon, CF-Connecting-IP) in table addon_devices. The install page is not: it is a browser
+ * visit, not a streaming device.
  * Requests without that header (not through Cloudflare) are not recorded. IPs are never logged.
  *
  * Writes never slow a request (they run in waitUntil) and are coalesced: at most one D1 upsert

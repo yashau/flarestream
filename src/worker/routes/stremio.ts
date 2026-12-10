@@ -58,15 +58,19 @@ export function stremioRoutes(sc: ServerCtx) {
     corsHeaders(c.res.headers);
   });
 
-  /** Enabled addon for the :token param, or null (unknown and disabled look the same). */
-  async function load(c: C): Promise<{ addon: AddonRecord; repo: Repo } | null> {
+  /**
+   * Enabled addon for the :token param, or null (unknown and disabled look the same).
+   * `device`: count the request as a device (devices.ts); false for the install page, which
+   * is a browser visit, not a streaming device.
+   */
+  async function load(c: C, device = true): Promise<{ addon: AddonRecord; repo: Repo } | null> {
     const token = c.req.param("token") ?? "";
     if (!TOKEN_RE.test(token)) return null;
     const repo = sc.repo(c.env);
     const addon = await repo.getAddonByToken(token);
     if (!addon || !addon.enabled) return null;
     touchLastSeen(c, sc, repo, addon);
-    devices.seen(c, repo, addon);
+    if (device) devices.seen(c, repo, addon);
     return { addon, repo };
   }
 
@@ -79,7 +83,7 @@ export function stremioRoutes(sc: ServerCtx) {
   }
 
   const page = async (c: C) => {
-    const found = await load(c);
+    const found = await load(c, false);
     if (!found) return notFound(c);
     const origin = originOf(c);
     const urls = addonUrls(origin, found.addon.token);
