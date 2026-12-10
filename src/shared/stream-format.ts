@@ -82,7 +82,8 @@ export const PRESET_TEMPLATES: Record<PresetStyle, StreamTemplates> = {
     ].join("\n"),
   },
   tv: {
-    name: `{addon}{?service} {service}{/service}\n{join:" "}${RES_OR_SD}{|}{hdr}{/join}\n{cacheText}`,
+    // service and cache state first, like the Default tag, in words: "[TB Cached] FlareStream"
+    name: `[{join:" "}{service}{|}{cacheText}{/join}] {addon}\n{join:" "}${RES_OR_SD}{|}{hdr}{/join}`,
     description: [
       "{file}",
       '{join:" | "}{resolution}{|}{source}{|}{codec}{|}{visual}{/join}',

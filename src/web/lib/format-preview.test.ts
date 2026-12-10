@@ -186,7 +186,7 @@ describe("previewSamples: stream style", () => {
       return out?.kind === "shown" ? out.name : "";
     };
     expect(shown(undefined)).toBe("[TB⚡] FlareStream\n2160p DV");
-    expect(shown({ style: "tv" })).toBe("FlareStream TB\n2160p DV\nCached");
+    expect(shown({ style: "tv" })).toBe("[TB Cached] FlareStream\n2160p DV");
     expect(shown({ style: "custom", name: "{addon}: {resolution}" })).toBe("FlareStream: 2160p");
   });
 });

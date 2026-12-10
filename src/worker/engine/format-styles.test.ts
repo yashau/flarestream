@@ -58,7 +58,7 @@ describe("stream styles", () => {
   it("TV-safe: plain text, no emoji anywhere", () => {
     const remuxTv = styled(remux(), { style: "tv" });
     expect(remuxTv).toEqual({
-      name: "FlareStream TB\n2160p DV\nCached",
+      name: "[TB Cached] FlareStream\n2160p DV",
       description: [
         "Inception.2010.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos.MULTi-FGT",
         "2160p | BluRay REMUX | HEVC | DV · HDR10",
@@ -68,13 +68,18 @@ describe("stream styles", () => {
       ].join("\n"),
     });
     const packTv = styled(pack(), { style: "tv" }, series);
-    expect(packTv.name).toBe("FlareStream TB\n1080p\nNot cached");
+    expect(packTv.name).toBe("[TB Not cached] FlareStream\n1080p");
     expect(packTv.description.split("\n").at(-1)).toBe("Season 1 pack");
     for (const s of [remuxTv, packTv]) {
       expect(`${s.name}${s.description}`).not.toMatch(/\p{Extended_Pictographic}/u);
     }
     const unknown = styled(candidate("Inception.2010.720p", { cached: null }), { style: "tv" });
-    expect(unknown.name).toBe("FlareStream TB\n720p\nCache unknown");
+    expect(unknown.name).toBe("[TB Cache unknown] FlareStream\n720p");
+    // service and state first; without a known service, the state alone
+    const rd = formatStream(remux(), { ...ctx, debrid: "realdebrid", format: { style: "tv" } });
+    expect(rd.name).toBe("[RD Cached] FlareStream\n2160p DV");
+    const none = formatStream(remux(), { ...ctx, debrid: undefined, format: { style: "tv" } });
+    expect(none.name).toBe("[Cached] FlareStream\n2160p DV");
   });
 
   it("Detailed: every fact, including bitrate and release group", () => {
