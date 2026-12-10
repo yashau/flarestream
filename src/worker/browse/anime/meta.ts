@@ -65,6 +65,7 @@ async function indexIds(
   site: Site,
   id: number,
   until: number,
+  trace?: Trace,
 ): Promise<AnimeIds | null> {
   const index = animeIdIndex(ctx.kv);
   const lookup = (opts: LookupOptions) =>
@@ -76,36 +77,55 @@ async function indexIds(
   let found: AnimeIds | null = null;
   try {
     found = await lookup({ readOnly: true });
-  } catch {
+    trace?.(`index ${site}:${id} (read)`, found ?? "no entry");
+  } catch (err) {
     // Kitsu's mappings failed (kitsu: ids): the full lookup below asks again
+    trace?.(`index ${site}:${id} (read)`, { error: errorText(err) });
   }
   // Kitsu's mappings answer a kitsu: id without the index: no TVDB season means no entry
   if (found && found.tvdbSeason !== null) return found;
   const background = (work: () => Promise<unknown>) => ctx.background(work);
-  const full = lookup({ background }).catch(() => null);
+  const full = lookup({ background }).catch((err: unknown) => {
+    trace?.(`index ${site}:${id} (build)`, { error: errorText(err) });
+    return null;
+  });
   ctx.background(() => full);
   const built = await by(full, until);
+  trace?.(`index ${site}:${id} (build)`, built ? (built.v ?? "no entry") : "not in time");
   return built?.v ?? found;
 }
 
+/** An index entry: one with a TVDB season (Kitsu's mappings alone carry none). */
+const indexed = (ids: AnimeIds | null): boolean => ids !== null && ids.tvdbSeason !== null;
+
 /**
- * A kitsu: id's index entry through its MyAnimeList id (from Kitsu's mappings, else Kitsu's
- * entry) when the lookup by Kitsu id failed: that lookup needs a separate Kitsu mappings call,
- * which can fail where the anime's own entry (fetched anyway) carries the same id. (A lookup
- * that got Kitsu's mappings already tried the index by the MyAnimeList id.)
+ * A kitsu: id's ids: the index by Kitsu id (Kitsu's mappings of it, then the index by AniDB /
+ * MyAnimeList / AniList id) and, side by side, the index by the MyAnimeList id Kitsu's own
+ * entry carries (the meta fetches that entry anyway; it is what a mal: id would find). The
+ * first with an index entry wins, the lookup by Kitsu id first.
  */
-async function viaMal(
+async function kitsuIndexIds(
   ctx: BrowseCtx,
   kitsuId: number,
-  found: AnimeIds | null,
   kitsuP: Promise<KitsuAnime | null>,
   until: number,
+  trace?: Trace,
 ): Promise<AnimeIds | null> {
-  if (found) return found;
-  const malId = (await kitsuP)?.malId ?? null;
-  const byMal = malId ? await indexIds(ctx, "mal", malId, until) : null;
-  return byMal ? { ...byMal, kitsuId } : found;
+  const byKitsuP = indexIds(ctx, "kitsu", kitsuId, until, trace);
+  const byMalP = kitsuP.then((k) =>
+    k?.malId ? indexIds(ctx, "mal", k.malId, until, trace) : null,
+  );
+  const [byKitsu, byMal] = await Promise.all([by(byKitsuP, until), by(byMalP, until)]);
+  const k = byKitsu?.v ?? null;
+  const m = byMal?.v ? { ...byMal.v, kitsuId } : null;
+  if (indexed(k)) return k;
+  if (indexed(m)) trace?.("ids", `by the MyAnimeList id of Kitsu's entry (${m?.malId})`);
+  return indexed(m) ? m : (k ?? m);
 }
+
+/** Steps of a diagnosed build (see diagnoseAnimeMeta). */
+type Trace = (step: string, detail: unknown) => void;
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 async function kitsuIdOf(ctx: BrowseCtx, site: "mal" | "anilist", id: number) {
   const k = await staleCached(
@@ -368,13 +388,30 @@ function castOf(ctx: BrowseCtx, kitsuId: number | null): Promise<AnimeCredit[]> 
  * show (TVDB season -1 or 1, no offset), by TMDB's id or else its TVDB id (the index knows only
  * the TVDB id of One Piece); null otherwise or without TMDB_API_KEY.
  */
-function airedOf(ctx: BrowseCtx, k: KitsuAnime | null, ids: AnimeIds | null) {
+function airedOf(
+  ctx: BrowseCtx,
+  k: KitsuAnime | null,
+  ids: AnimeIds | null,
+  trace?: Trace,
+): Promise<number | null> {
   const apiKey = ctx.keys.tmdb;
   const show = { tmdbShowId: ids?.tmdbShowId ?? null, tvdbId: ids?.tvdbId ?? null };
   const whole = (ids?.tvdbSeason === -1 || ids?.tvdbSeason === 1) && ids.episodeOffset === 0;
-  if (!apiKey || !whole || !k || k.attributes?.episodeCount) return Promise.resolve(null);
-  if (!show.tmdbShowId && !show.tvdbId) return Promise.resolve(null);
-  if (k.attributes?.status !== "current") return Promise.resolve(null);
+  const skip = !apiKey
+    ? "no TMDB_API_KEY"
+    : !k
+      ? "no Kitsu entry"
+      : !whole
+        ? `not a whole show in the index (TVDB season ${ids?.tvdbSeason ?? "none"}, offset ${ids?.episodeOffset ?? "none"})`
+        : k.attributes?.episodeCount
+          ? `a planned total (${k.attributes.episodeCount})`
+          : !show.tmdbShowId && !show.tvdbId
+            ? "no TMDB or TVDB id"
+            : k.attributes?.status !== "current"
+              ? `not airing on Kitsu (${k.attributes?.status ?? "no status"})`
+              : null;
+  trace?.("aired count", skip ? `not asked: ${skip}` : { asked: "TMDB", ...show });
+  if (skip || !apiKey) return Promise.resolve(null);
   // the count is our reading of TMDB's answer: per deploy
   const v = codeVersion(ctx);
   const key = JSON.stringify(
@@ -442,15 +479,22 @@ function by<T>(p: Promise<T>, until: number): Promise<{ v: T } | null> {
  * META_SOFT_MS, and the episodes (their titles), the id index (built now when missing) and
  * TMDB's count until META_EPISODES_MS.
  */
-async function gather(q: MetaQuery, ctx: BrowseCtx, site: Site, id: number): Promise<Parts | null> {
+async function gather(
+  q: MetaQuery,
+  ctx: BrowseCtx,
+  site: Site,
+  id: number,
+  trace?: Trace,
+): Promise<Parts | null> {
   const until = Date.now() + META_SOFT_MS;
   const episodesUntil = until - META_SOFT_MS + META_EPISODES_MS;
   const series = q.type === "series";
   const kitsuIdP = site === "kitsu" ? Promise.resolve(id) : kitsuIdOf(ctx, site, id);
   const kitsuP = kitsuIdP.then((k) => kitsuDetails(ctx, k));
-  const idsP = indexIds(ctx, site, id, episodesUntil).then((found) =>
-    site === "kitsu" ? viaMal(ctx, id, found, kitsuP, episodesUntil) : found,
-  );
+  const idsP =
+    site === "kitsu"
+      ? kitsuIndexIds(ctx, id, kitsuP, episodesUntil, trace)
+      : indexIds(ctx, site, id, episodesUntil, trace);
   const malIdP =
     site === "mal"
       ? Promise.resolve(id)
@@ -459,7 +503,7 @@ async function gather(q: MetaQuery, ctx: BrowseCtx, site: Site, id: number): Pro
   const episodesP = series ? kitsuIdP.then((k) => episodesOf(ctx, k)) : Promise.resolve([]);
   const castP = kitsuIdP.then((k) => castOf(ctx, k));
   const airedP = series
-    ? Promise.all([kitsuP, idsP]).then(([k, ids]) => airedOf(ctx, k, ids))
+    ? Promise.all([kitsuP, idsP]).then(([k, ids]) => airedOf(ctx, k, ids, trace))
     : Promise.resolve(null);
   // what is late is still stored (KV) for the next build
   ctx.background(() => Promise.allSettled([malP, episodesP, castP, airedP]));
@@ -473,6 +517,17 @@ async function gather(q: MetaQuery, ctx: BrowseCtx, site: Site, id: number): Pro
     by(malIdP, until),
     by(malP, until),
   ]);
+  trace?.("parts", {
+    kitsuId,
+    status: kitsu.attributes?.status ?? null,
+    episodeCount: kitsu.attributes?.episodeCount ?? null,
+    kitsuMalId: kitsu.malId ?? null,
+    ids,
+    aired: aired ? aired.v : "not in time",
+    episodes: episodes ? episodes.v.length : "not in time",
+    cast: cast ? cast.v.length : "not in time",
+    mal: mal ? (mal.v?.status ?? null) : "not in time",
+  });
   return {
     q,
     site,
@@ -502,6 +557,37 @@ export async function buildAnimeMeta(q: MetaQuery, ctx: BrowseCtx): Promise<Meta
   ctx.background(() => work.catch(() => null));
   const parts = await work;
   return parts ? { meta: assemble(parts), ttlSeconds: metaTtl(parts) } : null;
+}
+
+/** One step of a diagnosed build, `ms` after it started. */
+export interface AnimeMetaStep {
+  ms: number;
+  step: string;
+  detail: unknown;
+}
+
+/**
+ * The anime meta build of `q` with every step written down (admin diagnostic): ids from the
+ * index (and how), the aired-count decision, which parts came in time, the result.
+ */
+export async function diagnoseAnimeMeta(
+  q: MetaQuery,
+  ctx: BrowseCtx,
+): Promise<{ steps: AnimeMetaStep[]; result: MetaResult | null; partial: boolean | null }> {
+  const started = Date.now();
+  const steps: AnimeMetaStep[] = [];
+  const trace: Trace = (step, detail) => steps.push({ ms: Date.now() - started, step, detail });
+  const match = META_ID_RE.exec(q.id);
+  if (!match)
+    return {
+      steps: [{ ms: 0, step: "id", detail: "not an anime id" }],
+      result: null,
+      partial: null,
+    };
+  const parts = await gather(q, ctx, match[1] as Site, Number(match[2]), trace);
+  if (!parts) trace("result", "no Kitsu entry: 404");
+  const result = parts ? { meta: assemble(parts), ttlSeconds: metaTtl(parts) } : null;
+  return { steps, result, partial: parts?.partial ?? null };
 }
 
 export const animeMeta: MetaBuilder = {
