@@ -173,7 +173,12 @@ export function AddonsTable({ addons, accounts, showPerson = false }: AddonsTabl
                 ))}
                 <TableCell className="pr-4">
                   <div className="flex items-center justify-end gap-1">
-                    <CopyButton value={addon.pageUrl} label="Copy link" />
+                    {/* icon only: with the Person column the table needs the room */}
+                    <CopyButton
+                      value={addon.pageUrl}
+                      label={showPerson ? "Copy install link" : "Copy link"}
+                      iconOnly={showPerson}
+                    />
                     <AddonActionsMenu addon={addon} onDelete={setDeleting} />
                   </div>
                 </TableCell>
