@@ -10,6 +10,7 @@ import type { BrowseCtx } from "../types.ts";
 import type { ArtImage } from "./pick.ts";
 
 export const TMDB_ART_TTL_S = 7 * 86_400;
+export const TMDB_ART_CACHE_PREFIX = "browse:tmdbart:v1:";
 export const TMDB_LOGO_SIZE = "w500";
 export const TMDB_BACKDROP_SIZE = "w1280";
 
@@ -44,7 +45,7 @@ export function tmdbArt(
 ) {
   const path = `/${type === "series" ? "tv" : "movie"}/${tmdbId}/images`;
   return cachedLookup<TmdbArt>(ctx, {
-    key: `browse:tmdbart:v1:${lang}:${type}:${tmdbId}`,
+    key: `${TMDB_ART_CACHE_PREFIX}${lang}:${type}:${tmdbId}`,
     ttlSeconds: () => TMDB_ART_TTL_S,
     async load() {
       const api = createTmdbApi(key, {

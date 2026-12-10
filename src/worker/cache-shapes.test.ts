@@ -23,7 +23,19 @@ import {
   type CachedMeta as BrowseCachedMeta,
   type CachedPage as BrowseCachedPage,
 } from "./browse/cache.ts";
+import { RATING_SOURCES } from "@shared/browse.ts";
 import type { MetaDetail, MetaPreview } from "./browse/types.ts";
+import { FANART_CACHE_PREFIX, type FanartArt } from "./browse/art/fanart.ts";
+import type { ArtImage } from "./browse/art/pick.ts";
+import { TMDB_ART_CACHE_PREFIX, type TmdbArt } from "./browse/art/tmdb.ts";
+import type { StoredLookup } from "./browse/enrich.ts";
+import { CINEMETA_CACHE_PREFIX, type CinemetaFacts } from "./browse/ratings/cinemeta.ts";
+import {
+  MDBLIST_CACHE_PREFIX,
+  PAUSE_KEY,
+  type MdblistRatings,
+  type Scores,
+} from "./browse/ratings/mdblist.ts";
 import type {
   Availability,
   Candidate,
@@ -244,6 +256,8 @@ describe("cache shapes", () => {
 });
 
 const SIZE: Full<DisplaySize> = { bytes: 1, tolerance: 1 };
+const SCORES = Object.fromEntries(RATING_SOURCES.map((s) => [s, 1])) as Full<Scores>;
+const ART: Full<ArtImage> = { url: "https://img.example.com/a.png", lang: "en", rank: 1 };
 const CAP: Full<SearchCap> = { available: true, params: ["q"] };
 const FILE: Full<DebridFile> = { id: "1", name: "a.mkv", sizeBytes: 1 };
 
@@ -451,6 +465,41 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
     BROWSE_CATALOG_EDGE_NS,
     [{ metas: [PREVIEW], ttlSeconds: 1 } satisfies Full<BrowseCachedPage>],
     { "browse-catalog-v1": "7fed3841c02633a9" },
+  ],
+  // browse enrichers: id-keyed lookups ({ v: null } = the service had none)
+  [
+    CINEMETA_CACHE_PREFIX,
+    [
+      { v: { imdbRating: "9.5", tvdb: 1, tmdb: 1 } } satisfies StoredLookup<Full<CinemetaFacts>>,
+      { v: null },
+    ],
+    { "browse:cinemeta:v1:": "5904efbd1a1eb9c8" },
+  ],
+  [
+    MDBLIST_CACHE_PREFIX,
+    [
+      {
+        v: { scores: SCORES, tvdb: 1, tmdb: 1 },
+      } satisfies StoredLookup<Full<MdblistRatings>>,
+      { v: null },
+    ],
+    { "browse:mdblist:v1:": "cbdfd9360459761b" },
+  ],
+  [PAUSE_KEY, [{ until: 1 }], { "browse:mdblist:pause": "2f737c338d7b513f" }],
+  [
+    FANART_CACHE_PREFIX,
+    [
+      {
+        v: { logo: [ART], background: [ART], poster: [ART], clearArt: [ART] },
+      } satisfies StoredLookup<Full<FanartArt>>,
+      { v: null },
+    ],
+    { "browse:fanart:v1:": "3d6ede95d2d9568e" },
+  ],
+  [
+    TMDB_ART_CACHE_PREFIX,
+    [{ v: { logo: [ART], background: [ART] } } satisfies StoredLookup<Full<TmdbArt>>, { v: null }],
+    { "browse:tmdbart:v1:": "10cf5b90758010d8" },
   ],
   [
     ANIME_IDS_PREFIX,

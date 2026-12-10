@@ -139,6 +139,11 @@ export function previewBits(type: string, id: string, now: number): PreviewBits 
 
 // ----- cached lookups -----
 
+/** What a lookup stores in KV: the answer, null when the remote service had none. */
+export interface StoredLookup<T> {
+  v: T | null;
+}
+
 export interface CachedLookup<T> {
   /** KV key ("browse:<area>:v1:…"); never contains a secret */
   key: string;
@@ -156,7 +161,7 @@ export async function cachedLookup<T>(ctx: BrowseCtx, l: CachedLookup<T>): Promi
   if (running) return (await running) as T | null;
   const work = (async () => {
     try {
-      const hit = await ctx.kv.get<{ v: T | null }>(l.key, "json");
+      const hit = await ctx.kv.get<StoredLookup<T>>(l.key, "json");
       if (hit && "v" in hit) {
         memory.set(l.key, hit, ctx.now);
         return hit.v;
@@ -169,7 +174,8 @@ export async function cachedLookup<T>(ctx: BrowseCtx, l: CachedLookup<T>): Promi
     memory.set(l.key, { v }, ctx.now, ttl * 1000);
     ctx.background(async () => {
       try {
-        await ctx.kv.put(l.key, JSON.stringify({ v }), { expirationTtl: ttl });
+        const stored: StoredLookup<T> = { v };
+        await ctx.kv.put(l.key, JSON.stringify(stored), { expirationTtl: ttl });
       } catch {
         // best-effort
       }

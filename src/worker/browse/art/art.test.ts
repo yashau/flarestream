@@ -84,7 +84,6 @@ describe("art enricher", () => {
     expect(out.logo).toBe(`${A}logo-de.png`);
     expect(out.background).toBe(`${A}bg-b.jpg`);
     expect(out.poster).toBe(MOVIE.poster); // poster source defaults to TMDB
-    expect(out.app_extras?.clearArt).toBe(`${A}clear.png`);
     expect(f.calls).toHaveLength(1);
   });
 

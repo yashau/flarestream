@@ -10,6 +10,7 @@ import type { BrowseCtx } from "../types.ts";
 
 export const CINEMETA_TTL_S = 3 * 86_400;
 export const CINEMETA_MISS_TTL_S = 86_400;
+export const CINEMETA_CACHE_PREFIX = "browse:cinemeta:v1:";
 
 export interface CinemetaFacts {
   imdbRating?: string;
@@ -33,7 +34,7 @@ export function ratingText(v: unknown): string | undefined {
 
 export function cinemetaFacts(type: BrowseType, imdb: string, ctx: BrowseCtx) {
   return cachedLookup<CinemetaFacts>(ctx, {
-    key: `browse:cinemeta:v1:${type}:${imdb}`,
+    key: `${CINEMETA_CACHE_PREFIX}${type}:${imdb}`,
     ttlSeconds: (v) => (v ? CINEMETA_TTL_S : CINEMETA_MISS_TTL_S),
     async load() {
       let res: CinemetaMeta | null;

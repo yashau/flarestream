@@ -19,6 +19,7 @@ export const MDBLIST_MISS_TTL_S = 86_400;
 /** pause after a quota error that names no reset time */
 export const MDBLIST_PAUSE_S = 3600;
 export const PAUSE_KEY = "browse:mdblist:pause";
+export const MDBLIST_CACHE_PREFIX = "browse:mdblist:v1:";
 /** how often an isolate re-reads the shared pause flag */
 const PAUSE_RECHECK_MS = 60_000;
 
@@ -163,7 +164,7 @@ export function mdblistRatings(type: BrowseType, ids: TitleIds, key: string, ctx
   const path = mdblistPath(type, ids);
   if (!path) return Promise.resolve(null);
   return cachedLookup<MdblistRatings>(ctx, {
-    key: `browse:mdblist:v1:${path.replaceAll("/", ":")}`,
+    key: `${MDBLIST_CACHE_PREFIX}${path.replaceAll("/", ":")}`,
     ttlSeconds: (v) => (v && Object.keys(v.scores).length > 0 ? MDBLIST_TTL_S : MDBLIST_MISS_TTL_S),
     load: () => load(path, key, ctx),
   });

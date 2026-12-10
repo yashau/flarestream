@@ -12,6 +12,7 @@ import type { ArtImage } from "./pick.ts";
 export const FANART_BASE = "https://webservice.fanart.tv/v3";
 export const FANART_TTL_S = 7 * 86_400;
 export const FANART_MISS_TTL_S = 86_400;
+export const FANART_CACHE_PREFIX = "browse:fanart:v1:";
 
 export type FanartKind = "movies" | "tv";
 
@@ -81,7 +82,7 @@ export function slimFanart(raw: RawArt | null, kind: FanartKind): FanartArt | nu
 /** The art lists for a title (null: fanart.tv has none). Throws on a failed call. */
 export function fanartArt(kind: FanartKind, id: string, key: string, ctx: BrowseCtx) {
   return cachedLookup<FanartArt>(ctx, {
-    key: `browse:fanart:v1:${kind}:${id}`,
+    key: `${FANART_CACHE_PREFIX}${kind}:${id}`,
     ttlSeconds: (v) => (v ? FANART_TTL_S : FANART_MISS_TTL_S),
     async load() {
       try {

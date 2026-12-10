@@ -96,8 +96,6 @@ export interface MetaDetail extends MetaPreview {
     certificationLocal?: string;
     seasonPosters?: string[];
     ratings?: Record<string, string>;
-    /** fanart.tv clear art (no client reads it yet) */
-    clearArt?: string;
   };
 }
 

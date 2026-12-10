@@ -4,7 +4,8 @@
  *   IMDb id, series by TVDB id, which Cinemeta supplies for IMDb ids);
  * - "tmdb": the built meta's own image (the TMDB builder already picks it by language).
  * Whatever is still missing — no key, no fanart.tv entry, or a builder without a logo — comes
- * from TMDB images when the TMDB id is known. fanart.tv clear art goes in app_extras.clearArt.
+ * from TMDB images when the TMDB id is known. fanart.tv clear art is cached with the rest but
+ * not emitted: no client reads it.
  * Catalog previews get a logo only when this isolate already knows it.
  */
 import type { BrowseType } from "@shared/browse.ts";
@@ -61,11 +62,9 @@ export async function decorate(
     const logo = a.logo === "fanart" ? pickImage(fan.logo, lang) : undefined;
     const background = a.background === "fanart" ? pickImage(fan.background, lang) : undefined;
     const poster = a.poster === "fanart" ? pickImage(fan.poster, lang) : undefined;
-    const clearArt = pickImage(fan.clearArt, lang);
     if (logo) out.logo = logo;
     if (background) out.background = background;
     if (poster) out.poster = poster;
-    if (clearArt) out.app_extras = { ...meta.app_extras, clearArt };
   }
   const tmdbKey = ctx.keys.tmdb;
   if ((!out.logo || !out.background) && tmdbKey) {
