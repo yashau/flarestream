@@ -141,6 +141,17 @@ describe("seadex source", () => {
     expect(p.languages).toContain("multi");
   });
 
+  it("asks the current SeaDex host by default", async () => {
+    const fetch = vi.fn(async () => Response.json(body));
+    const src = createSeadexClient(
+      {},
+      { fetch: fetch as unknown as typeof globalThis.fetch, cache: memoryCache() },
+    );
+    await src.bestGroups(154587);
+    const url = new URL(String((fetch.mock.calls[0] as unknown[] | undefined)?.[0]));
+    expect(url.origin + url.pathname).toBe("https://seadex.moe/api/collections/entries/records");
+  });
+
   it("exposes best / alternative groups (private ones included) and caches the entry", async () => {
     const { fetch, src } = source();
     expect(await src.bestGroups(154587)).toEqual({

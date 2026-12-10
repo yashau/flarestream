@@ -74,7 +74,8 @@ export const SOURCE_CONFIG_SCHEMAS = {
 export const NYAA_DEFAULT_URL = "https://nyaa.si";
 /** "1_2": Anime - English-translated */
 export const NYAA_DEFAULT_CATEGORIES: readonly string[] = ["1_2"];
-export const SEADEX_DEFAULT_URL = "https://releases.moe";
+/** releases.moe, the former host, redirects here */
+export const SEADEX_DEFAULT_URL = "https://seadex.moe";
 
 export type SourceConfigOf<K extends SourceKind> = z.infer<(typeof SOURCE_CONFIG_SCHEMAS)[K]>;
 export type SourceConfig = SourceConfigOf<SourceKind>;

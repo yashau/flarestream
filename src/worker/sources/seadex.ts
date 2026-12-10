@@ -1,5 +1,5 @@
 /**
- * SeaDex (releases.moe): hand-curated best releases per anime, keyed by AniList id.
+ * SeaDex (seadex.moe): hand-curated best releases per anime, keyed by AniList id.
  * API (PocketBase): GET {url}/api/collections/entries/records?filter=(alID=<id>)&expand=trs
  *   → {items: [{alID, incomplete, notes, expand: {trs: [{releaseGroup, tracker, infoHash,
  *      isBest, dualAudio, url, tags, files: [{name, length}]}]}}]}
