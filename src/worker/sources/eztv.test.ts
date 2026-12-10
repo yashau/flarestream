@@ -113,6 +113,11 @@ describe("eztv source", () => {
     expect(calls[0]?.url.origin).toBe("https://eztvx.to");
     expect(res.map((r) => r.infoHash)).toEqual([hash(1), hash(2)]);
 
+    // a short page is the last one, whatever the total says
+    const short = testContext(() => page(filler(0, 40), 900));
+    await createSource(spec("eztv"), short.ctx).search(seriesMeta, seriesReq, signal());
+    expect(short.calls).toHaveLength(1);
+
     // a huge show: never past EZTV_MAX_PAGES
     const big = testContext((req) => page(filler(pageNo(req) * 1000, EZTV_PAGE_SIZE), 5000));
     await createSource(spec("eztv"), big.ctx).search(seriesMeta, seriesReq, signal());
