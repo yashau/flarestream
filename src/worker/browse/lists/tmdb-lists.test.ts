@@ -60,6 +60,20 @@ describe("TMDB list slots", () => {
     expect(await tmdbListPage(t.api, 8136, "movie", 20, t.ctx)).toEqual([]);
   });
 
+  it("pages a list after filtering, so the next skip neither repeats nor skips items", async () => {
+    const items = Array.from({ length: 25 }, (_, i) => movie(i + 1, { adult: i === 1 }));
+    const t = setup((u) =>
+      u.pathname === "/3/list/7" ? { page: 1, total_pages: 1, items } : undefined,
+    );
+    const first = await tmdbListPage(t.api, 7, "movie", 0, t.ctx);
+    const second = await tmdbListPage(t.api, 7, "movie", first.length, t.ctx);
+    const names = [...first, ...second].map((m) => m.name);
+    expect(first).toHaveLength(20);
+    expect(names).toHaveLength(24);
+    expect(new Set(names).size).toBe(24);
+    expect(names).not.toContain("M2");
+  });
+
   it("orders a collection by release date, undated last, and falls back to tmdb: ids", async () => {
     const t = setup((u) =>
       u.pathname === "/3/collection/645"

@@ -23,6 +23,10 @@ import {
   type CachedMeta as BrowseCachedMeta,
   type CachedPage as BrowseCachedPage,
 } from "./browse/cache.ts";
+import { MDBLIST_EDGE_NS, type MdblistItem } from "./browse/lists/mdblist.ts";
+import { IMDB_ID_EDGE_NS, type TmdbItem } from "./browse/lists/tmdb-items.ts";
+import { TMDB_LISTS_EDGE_NS } from "./browse/lists/tmdb-lists.ts";
+import { TVMAZE_EDGE_NS } from "./browse/misc/tvmaze.ts";
 import type { MetaDetail, MetaPreview } from "./browse/types.ts";
 import type {
   Availability,
@@ -452,6 +456,53 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
     [{ metas: [PREVIEW], ttlSeconds: 1 } satisfies Full<BrowseCachedPage>],
     { "browse-catalog-v1": "7fed3841c02633a9" },
   ],
+  // browse list slots and Airing Tonight, in the Cache API (hours to a month)
+  [
+    MDBLIST_EDGE_NS,
+    [
+      [
+        {
+          id: 1,
+          title: "t",
+          imdb_id: "tt1",
+          tvdb_id: 1,
+          mediatype: "movie",
+          release_year: 2008,
+          poster: "p",
+          adult: 0,
+        },
+      ] satisfies Full<MdblistItem>[],
+    ],
+    { "browse-mdblist-v1": "02a1d358a8181480" },
+  ],
+  [
+    TMDB_LISTS_EDGE_NS,
+    [
+      [
+        {
+          id: 1,
+          media_type: "movie",
+          title: "t",
+          name: "n",
+          original_title: "o",
+          original_name: "o",
+          overview: "o",
+          poster_path: "/p.jpg",
+          backdrop_path: "/b.jpg",
+          release_date: "2008-01-20",
+          first_air_date: "2008-01-20",
+          adult: false,
+        },
+      ] satisfies Full<TmdbItem>[],
+    ],
+    { "browse-tmdb-lists-v1": "2d1fc16bf4490d6b" },
+  ],
+  [
+    IMDB_ID_EDGE_NS,
+    [{ imdb: "tt1" }, { imdb: null }],
+    { "browse-tmdb-imdb-v1": "ac177d573bc23aad" },
+  ],
+  [TVMAZE_EDGE_NS, [[PREVIEW]], { "browse-tvmaze-v1": "d8671f89e5c0e1b2" }],
   [
     ANIME_IDS_PREFIX,
     [

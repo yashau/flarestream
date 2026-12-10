@@ -51,6 +51,12 @@ describe("misc providers", () => {
       genres: ["Action"],
     });
     expect(cinemetaPreview({ id: "kitsu:1", name: "x" }, "series")).toBeNull();
+    // kept (not dropped) when only TMDB knows it, so paging stays aligned
+    expect(cinemetaPreview({ moviedb_id: 42 }, "movie")).toEqual({
+      id: "tmdb:42",
+      type: "movie",
+      name: "tmdb:42",
+    });
   });
 
   it("serves IMDb Top in one subrequest per page", async () => {

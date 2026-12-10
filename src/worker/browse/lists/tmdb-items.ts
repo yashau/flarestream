@@ -13,7 +13,8 @@ import type { BrowseCtx, MetaPreview } from "../types.ts";
 
 /** how long a TMDB → IMDb id answer is kept (ids do not change) */
 export const IMDB_ID_TTL_S = 30 * 86_400;
-const ID_NS = "browse-tmdb-imdb-v1";
+/** Cache API namespace of TMDB → IMDb answers ({imdb}): bump when the stored shape changes */
+export const IMDB_ID_EDGE_NS = "browse-tmdb-imdb-v1";
 
 /** The fields of a TMDB list/collection/discover result we read. */
 export interface TmdbItem {
@@ -45,7 +46,7 @@ async function imdbIdOf(
   tmdbId: number,
   ctx: BrowseCtx,
 ): Promise<string | null> {
-  const store = edgeJson(ctx.edge, ctx.origin, ID_NS);
+  const store = edgeJson(ctx.edge, ctx.origin, IMDB_ID_EDGE_NS);
   const key = `${tmdbKind(type)}:${tmdbId}`;
   const hit = await store.get<{ imdb: string | null }>(key);
   if (hit) return hit.imdb;
@@ -58,9 +59,14 @@ async function imdbIdOf(
   return imdb;
 }
 
-function preview(item: TmdbItem, type: BrowseType, id: string): MetaPreview | null {
-  const name = item.title ?? item.name ?? item.original_title ?? item.original_name;
-  if (!name) return null;
+/** Whether a whole-list item may be shown (filter BEFORE cutting pages, see paging.ts). */
+export function usableItem(item: TmdbItem, ctx: BrowseCtx): boolean {
+  return Number.isInteger(item.id) && (ctx.settings.includeAdult || !item.adult);
+}
+
+function preview(item: TmdbItem, type: BrowseType, id: string): MetaPreview {
+  const name =
+    item.title || item.name || item.original_title || item.original_name || `TMDB ${item.id}`;
   const date = type === "movie" ? item.release_date : item.first_air_date;
   const year = date?.slice(0, 4);
   const out: MetaPreview = { id, type, name };
@@ -73,25 +79,22 @@ function preview(item: TmdbItem, type: BrowseType, id: string): MetaPreview | nu
   return out;
 }
 
-/** Previews for `items` (already filtered to `type`), in order, adult titles left out unless allowed. */
+/**
+ * Previews for `items` (already filtered and cut to one page), one per item and in order: a
+ * page never shrinks here, so the client's next skip stays aligned with the source.
+ */
 export async function tmdbPreviews(
   api: TmdbApi,
   items: readonly TmdbItem[],
   type: BrowseType,
   ctx: BrowseCtx,
 ): Promise<MetaPreview[]> {
-  const kept = items.filter(
-    (i) => Number.isInteger(i.id) && (ctx.settings.includeAdult || !i.adult),
-  );
-  const ids = await settledWithLimit(kept, MAX_OUTBOUND_CONNECTIONS, (i) =>
+  const ids = await settledWithLimit(items, MAX_OUTBOUND_CONNECTIONS, (i) =>
     imdbIdOf(api, type, i.id, ctx),
   );
-  const out: MetaPreview[] = [];
-  kept.forEach((item, n) => {
+  return items.map((item, n) => {
     const r = ids[n];
     const imdb = r?.status === "fulfilled" ? r.value : null;
-    const p = preview(item, type, imdb ?? `tmdb:${item.id}`);
-    if (p) out.push(p);
+    return preview(item, type, imdb ?? `tmdb:${item.id}`);
   });
-  return out;
 }
