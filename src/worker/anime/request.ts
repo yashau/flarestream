@@ -1,27 +1,45 @@
 /**
- * Kitsu requests ("kitsu:<id>" movies, "kitsu:<id>:<episode>" episodes) → ordinary requests
- * with IMDb / TVDB / TMDB ids and TVDB season/episode numbering, so metadata, sources and
- * matching work as for any other title. The raw id stays "kitsu:…" (cache keys, events).
+ * Anime requests ("kitsu:<id>", "mal:<id>", "anilist:<id>" movies; the same plus ":<episode>"
+ * for episodes) → ordinary requests with IMDb / TVDB / TMDB ids and TVDB season/episode
+ * numbering, so metadata, sources and matching work as for any other title. The raw id stays
+ * as sent (cache keys, events).
  */
 import type { MediaRequest, MetaProvider } from "../core/types.ts";
 import { mapKitsuEpisode } from "./episodes.ts";
-import type { AnimeIdResolver, LookupOptions } from "./ids.ts";
+import type { AnimeIdIndex, AnimeIds, LookupOptions } from "./ids.ts";
+
+/** The ids of a kitsu request, or of a mal:/anilist: one (its MAL / AniList id in req.anime). */
+async function idsOf(
+  req: MediaRequest,
+  ids: AnimeIdIndex,
+  opts: LookupOptions,
+): Promise<AnimeIds | null> {
+  if (req.kitsuId != null) return ids.byKitsu(req.kitsuId, opts);
+  const mal = req.anime?.malId;
+  const anilist = req.anime?.anilistId;
+  if (mal) return ids.byMal(mal, opts);
+  if (anilist) return ids.byAnilist(anilist, opts);
+  return null;
+}
 
 export async function resolveKitsuRequest(
   req: MediaRequest,
-  deps: { ids: AnimeIdResolver; meta: MetaProvider } & LookupOptions,
+  deps: { ids: AnimeIdIndex; meta: MetaProvider } & LookupOptions,
 ): Promise<MediaRequest | null> {
-  if (req.kitsuId == null) return req;
-  const a = await deps.ids.byKitsu(req.kitsuId, { background: deps.background });
+  if (req.kitsuId == null && req.anime == null) return req;
+  const a = await idsOf(req, deps.ids, { background: deps.background });
   if (!a) return null;
   const anime = { anilistId: a.anilistId, malId: a.malId, anidbId: a.anidbId };
+  // the real Kitsu id when known; null for an unmapped mal:/anilist: request
+  const kitsuId = a.kitsuId;
 
   if (req.episode === null) {
-    // an episode-less kitsu id is a movie
+    // an episode-less anime id is a movie
     if (!a.imdbId && !a.tmdbMovieId) return null;
     return {
       ...req,
       type: "movie",
+      kitsuId,
       imdbId: a.imdbId,
       tmdbId: a.tmdbMovieId,
       tvdbId: null,
@@ -32,11 +50,12 @@ export async function resolveKitsuRequest(
   }
 
   if (!a.tvdbId && !a.imdbId && !a.tmdbShowId) return null;
-  const kitsuEpisode = req.episode;
-  let mapped = mapKitsuEpisode(a, kitsuEpisode, undefined);
+  const entryEpisode = req.episode;
+  let mapped = mapKitsuEpisode(a, entryEpisode, undefined);
   const series: MediaRequest = {
     ...req,
     type: "series",
+    kitsuId,
     imdbId: a.imdbId,
     tmdbId: a.tmdbShowId,
     tvdbId: a.tvdbId,
@@ -46,7 +65,7 @@ export async function resolveKitsuRequest(
   // later seasons and absolutely numbered shows need the per-season episode counts
   if (a.tvdbSeason === -1 || (a.tvdbSeason ?? 0) > 1) {
     const meta = await deps.meta.resolve(series).catch(() => null);
-    mapped = mapKitsuEpisode(a, kitsuEpisode, meta?.seasonEpisodeCounts);
+    mapped = mapKitsuEpisode(a, entryEpisode, meta?.seasonEpisodeCounts);
   }
   return {
     ...series,
