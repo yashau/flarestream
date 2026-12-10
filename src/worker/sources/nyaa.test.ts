@@ -142,7 +142,12 @@ describe("nyaa source", () => {
     const results = await src.search(one, req, signal);
     // 3 queries x 2 categories
     expect(fetch).toHaveBeenCalledTimes(6);
-    const first = new URL(String(fetch.mock.calls[0]?.[0]));
+    // Requests run in parallel, so call order isn't fixed: pick the first query's 1_2 request.
+    const urls = fetch.mock.calls.map((c) => new URL(String(c[0])));
+    const first = urls.find(
+      (u) => u.searchParams.get("c") === "1_2" && u.searchParams.get("q") === "One Piece 1080",
+    );
+    if (!first) throw new Error("no 1_2 request for the first query");
     expect(first.origin + first.pathname).toBe("https://nyaa.example/");
     expect(Object.fromEntries(first.searchParams)).toEqual({
       page: "rss",
