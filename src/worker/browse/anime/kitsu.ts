@@ -1,0 +1,240 @@
+/**
+ * Kitsu (keyless JSON:API, https://kitsu.io/api/edge): fallback catalogs and search, episode
+ * lists for meta, and the MyAnimeList / AniList → Kitsu id lookup (GET /mappings filtered by
+ * site and a comma list of ids: up to KITSU_PAGE ids per request).
+ */
+import type { BrowseType } from "@shared/browse.ts";
+import { KITSU_API } from "../../anime/ids.ts";
+import { settledWithLimit } from "../../lib/http.ts";
+import type { BrowseCtx } from "../types.ts";
+import { idNum, plainText, yearOf, type AnimeItem, type AnimeKind } from "./item.ts";
+import { animeJson } from "./store.ts";
+
+/** Kitsu's largest page */
+export const KITSU_PAGE = 20;
+/** most episode pages read for one meta (KITSU_PAGE episodes each) */
+export const KITSU_EPISODE_PAGES = 5;
+const HEADERS = { accept: "application/vnd.api+json" };
+type FetchCtx = Pick<BrowseCtx, "fetch" | "signal" | "now">;
+
+interface KitsuImage {
+  tiny?: string;
+  small?: string;
+  medium?: string;
+  large?: string;
+  original?: string;
+}
+
+export interface KitsuAnime {
+  id?: string;
+  attributes?: {
+    canonicalTitle?: string | null;
+    titles?: Record<string, string | null | undefined>;
+    synopsis?: string | null;
+    subtype?: string | null;
+    status?: string | null;
+    startDate?: string | null;
+    endDate?: string | null;
+    episodeCount?: number | null;
+    episodeLength?: number | null;
+    posterImage?: KitsuImage | null;
+    coverImage?: KitsuImage | null;
+    youtubeVideoId?: string | null;
+  };
+}
+
+export interface KitsuEpisode {
+  number: number;
+  title?: string;
+  overview?: string;
+  airdate?: string;
+  thumbnail?: string;
+  length?: number;
+}
+
+export function kitsuKind(subtype: string | null | undefined): AnimeKind {
+  switch ((subtype ?? "").toLowerCase()) {
+    case "movie":
+      return "movie";
+    case "tv":
+    case "ona":
+      return "series";
+    case "ova":
+    case "special":
+      return "special";
+    default:
+      return "other";
+  }
+}
+
+export function kitsuTitle(a: KitsuAnime): string {
+  const t = a.attributes;
+  return (t?.titles?.en || t?.titles?.en_us || t?.canonicalTitle || t?.titles?.en_jp || "").trim();
+}
+
+export function fromKitsu(a: KitsuAnime): AnimeItem {
+  const t = a.attributes;
+  const poster = t?.posterImage?.large ?? t?.posterImage?.medium ?? t?.posterImage?.original;
+  const background = t?.coverImage?.large ?? t?.coverImage?.original;
+  const description = plainText(t?.synopsis);
+  return {
+    kitsuId: idNum(a.id),
+    malId: null,
+    anilistId: null,
+    title: kitsuTitle(a),
+    kind: kitsuKind(t?.subtype),
+    ...(poster ? { poster } : {}),
+    ...(background ? { background } : {}),
+    ...(description ? { description } : {}),
+    year: yearOf(t?.startDate),
+  };
+}
+
+async function get<T>(ctx: FetchCtx, path: string, params: Record<string, string>): Promise<T> {
+  const url = new URL(`${KITSU_API}${path}`);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+  return animeJson<T>(ctx, url.toString(), "Kitsu", { headers: HEADERS });
+}
+
+const subtypes = (type: BrowseType, search: boolean) =>
+  type === "movie" ? "movie" : search ? "TV,ONA,OVA,special" : "TV,ONA";
+
+export type KitsuList =
+  | { kind: "trending" }
+  | { kind: "status"; status: "current" | "upcoming"; sort: "-userCount" }
+  | { kind: "season"; season: string; year: number }
+  | { kind: "top" }
+  | { kind: "search"; text: string };
+
+/** One page (KITSU_PAGE items) of a Kitsu list. Trending has one page only. */
+export async function kitsuList(
+  ctx: FetchCtx,
+  list: KitsuList,
+  type: BrowseType,
+  offset: number,
+): Promise<AnimeItem[]> {
+  let body: { data?: KitsuAnime[] };
+  if (list.kind === "trending") {
+    if (offset > 0) return [];
+    body = await get(ctx, "/trending/anime", { limit: String(KITSU_PAGE) });
+  } else {
+    const p: Record<string, string> = {
+      "filter[subtype]": subtypes(type, list.kind === "search"),
+      "page[limit]": String(KITSU_PAGE),
+      "page[offset]": String(offset),
+    };
+    if (list.kind === "status")
+      Object.assign(p, { "filter[status]": list.status, sort: list.sort });
+    if (list.kind === "season") {
+      Object.assign(p, {
+        "filter[season]": list.season.toLowerCase(),
+        "filter[seasonYear]": String(list.year),
+        sort: "-userCount",
+      });
+    }
+    if (list.kind === "top") p.sort = "ratingRank";
+    if (list.kind === "search") p["filter[text]"] = list.text;
+    body = await get(ctx, "/anime", p);
+  }
+  return (Array.isArray(body?.data) ? body.data : []).map(fromKitsu);
+}
+
+export async function kitsuAnime(ctx: FetchCtx, kitsuId: number): Promise<KitsuAnime | null> {
+  const body = await get<{ data?: KitsuAnime }>(ctx, `/anime/${kitsuId}`, {});
+  return body?.data ?? null;
+}
+
+interface EpisodeRow {
+  attributes?: {
+    number?: number | null;
+    canonicalTitle?: string | null;
+    synopsis?: string | null;
+    airdate?: string | null;
+    length?: number | null;
+    thumbnail?: { original?: string } | null;
+  };
+}
+
+function episodeOf(row: EpisodeRow): KitsuEpisode | null {
+  const a = row.attributes;
+  const number = idNum(a?.number);
+  if (!number) return null;
+  const overview = plainText(a?.synopsis);
+  return {
+    number,
+    ...(a?.canonicalTitle?.trim() ? { title: a.canonicalTitle.trim() } : {}),
+    ...(overview ? { overview } : {}),
+    ...(a?.airdate ? { airdate: a.airdate } : {}),
+    ...(a?.thumbnail?.original ? { thumbnail: a.thumbnail.original } : {}),
+    ...(a?.length ? { length: a.length } : {}),
+  };
+}
+
+const EPISODE_FIELDS = "number,canonicalTitle,synopsis,airdate,length,thumbnail";
+
+/**
+ * Episode details of a Kitsu entry: the first page, then up to KITSU_EPISODE_PAGES pages in
+ * all: the following ones, or for a long runner the newest ones.
+ */
+export async function kitsuEpisodes(ctx: FetchCtx, kitsuId: number): Promise<KitsuEpisode[]> {
+  const page = (offset: number) =>
+    get<{ data?: EpisodeRow[]; meta?: { count?: number } }>(ctx, `/anime/${kitsuId}/episodes`, {
+      "fields[episodes]": EPISODE_FIELDS,
+      sort: "number",
+      "page[limit]": String(KITSU_PAGE),
+      "page[offset]": String(offset),
+    });
+  const first = await page(0);
+  const rows = [...(first?.data ?? [])];
+  const count = Number(first?.meta?.count ?? rows.length);
+  const pages = Math.ceil(count / KITSU_PAGE);
+  if (pages > 1) {
+    const start = pages > KITSU_EPISODE_PAGES ? pages - (KITSU_EPISODE_PAGES - 1) : 1;
+    const offsets: number[] = [];
+    for (let p = start; p < pages && offsets.length < KITSU_EPISODE_PAGES - 1; p++) {
+      offsets.push(p * KITSU_PAGE);
+    }
+    const more = await settledWithLimit(offsets, 4, page);
+    for (const r of more) if (r.status === "fulfilled") rows.push(...(r.value?.data ?? []));
+  }
+  return rows.map(episodeOf).filter((e): e is KitsuEpisode => e !== null);
+}
+
+export type MappingSite = "myanimelist/anime" | "anilist/anime";
+
+interface MappingRow {
+  attributes?: { externalSite?: string; externalId?: string };
+  relationships?: { item?: { data?: { type?: string; id?: string } } };
+}
+
+/** Kitsu ids of MyAnimeList / AniList ids (absent: Kitsu has no such mapping). */
+export async function kitsuIdsFor(
+  ctx: FetchCtx,
+  site: MappingSite,
+  ids: readonly number[],
+): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  const unique = [...new Set(ids)];
+  const chunks: number[][] = [];
+  for (let i = 0; i < unique.length; i += KITSU_PAGE) chunks.push(unique.slice(i, i + KITSU_PAGE));
+  const results = await settledWithLimit(chunks, 3, (chunk) =>
+    get<{ data?: MappingRow[] }>(ctx, "/mappings", {
+      "filter[externalSite]": site,
+      "filter[externalId]": chunk.join(","),
+      "page[limit]": String(KITSU_PAGE),
+      // the item linkage (the Kitsu id) is only sent with the item included
+      include: "item",
+      "fields[anime]": "slug",
+    }),
+  );
+  for (const r of results) {
+    if (r.status !== "fulfilled") continue;
+    for (const row of r.value?.data ?? []) {
+      const ext = idNum(row.attributes?.externalId);
+      const item = row.relationships?.item?.data;
+      const kitsu = item?.type === "anime" ? idNum(item.id) : null;
+      if (ext && kitsu && !out.has(ext)) out.set(ext, kitsu);
+    }
+  }
+  return out;
+}
