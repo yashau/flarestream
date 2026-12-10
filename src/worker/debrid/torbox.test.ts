@@ -488,10 +488,10 @@ describe("TorBox resolve: adding", () => {
           [REQUESTDL]: () => ok("https://cdn.example/raced"),
         }),
       );
-      expect(await createTorboxProvider(KEY, { selectFile }).resolve(target())).toMatchObject({
-        status: "ok",
-        url: "https://cdn.example/raced",
-      });
+      const res = await createTorboxProvider(KEY, { selectFile }).resolve(target());
+      expect(res).toMatchObject({ status: "ok", url: "https://cdn.example/raced" });
+      // someone else added it: not recorded as FlareStream's (library clean-up)
+      expect(res).not.toHaveProperty("added");
     }
   });
 
