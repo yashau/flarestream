@@ -219,6 +219,37 @@ export interface AddonStats {
   recentErrors: { at: string; detail: string }[];
 }
 
+// ---------- Devices ----------
+
+/** devices not seen for this many days are forgotten (daily retention) */
+export const DEVICE_RETENTION_DAYS = 90;
+
+/** A device (client IP) that used an addon's URLs (GET /api/addons/:id/devices). */
+export interface AddonDevice {
+  /** as Cloudflare saw it (CF-Connecting-IP); IPv6 as-is */
+  ip: string;
+  firstSeen: string;
+  lastSeen: string;
+  /** requests to the addon's URLs: approximate, a lower bound (writes are coalesced per device) */
+  requests: number;
+  /** plays resolved for this device */
+  plays: number;
+  /** last User-Agent seen (truncated) */
+  userAgent: string | null;
+  /** ISO 3166-1 alpha-2 country code, from Cloudflare */
+  country: string | null;
+  city: string | null;
+  asn: number | null;
+  /** network operator name, from Cloudflare */
+  asOrg: string | null;
+}
+
+/** GET /api/addons/:id/devices: newest first (lastSeen descending) */
+export interface AddonDevices {
+  addonId: string;
+  devices: AddonDevice[];
+}
+
 // ---------- Instance ----------
 
 export interface IntegrationStatus {

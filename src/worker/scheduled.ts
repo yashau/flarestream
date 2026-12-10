@@ -9,6 +9,7 @@ import { runSourceImports, type SourceImporter } from "./sources/importers.ts";
 import { createLibraryAdmin, type LibraryAdmin } from "./debrid/library-admin.ts";
 import { runAutoCleanup } from "./library-cleanup.ts";
 import { openAccount } from "./routes/debrid-account.ts";
+import { DEVICE_RETENTION_DAYS } from "./routes/devices.ts";
 import { pinSince } from "./pack-pin.ts";
 import { LEARNED_RETENTION_DAYS } from "./sources/learned.ts";
 import type { Warmup } from "./warmup.ts";
@@ -19,7 +20,8 @@ const DAY_MS = 86_400_000;
 
 /**
  * Deletes events older than EVENT_RETENTION_DAYS before `nowMs`, expired failed-hash marks,
- * learned hashes not seen for LEARNED_RETENTION_DAYS and pack pins older than PACK_PIN_TTL_DAYS.
+ * learned hashes not seen for LEARNED_RETENTION_DAYS, pack pins older than PACK_PIN_TTL_DAYS and
+ * addon devices not seen for DEVICE_RETENTION_DAYS.
  * Returns the number of events deleted.
  */
 export async function runRetention(repo: Repo, nowMs: number): Promise<number> {
@@ -35,6 +37,9 @@ export async function runRetention(repo: Repo, nowMs: number): Promise<number> {
   const pinCutoff = pinSince(nowMs);
   const unpinned = await repo.deletePackPinsBefore(pinCutoff);
   console.log(`retention: deleted ${unpinned} pack pins last played before ${pinCutoff}`);
+  const deviceCutoff = new Date(nowMs - DEVICE_RETENTION_DAYS * DAY_MS).toISOString();
+  const pruned = await repo.deleteDevicesBefore(deviceCutoff);
+  console.log(`retention: deleted ${pruned} addon devices not seen since ${deviceCutoff}`);
   return deleted;
 }
 

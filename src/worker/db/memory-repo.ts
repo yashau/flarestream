@@ -24,6 +24,7 @@ import {
   type LibraryAddRecord,
   type LibraryCleanupSetting,
 } from "./library-store.ts";
+import { MemoryDeviceStore, type DeviceSighting } from "./device-store.ts";
 import { MemoryPackPinStore } from "./pack-pin-store.ts";
 import { MemorySourceStore, type SourceRecord } from "./source-store.ts";
 
@@ -37,6 +38,7 @@ export class MemoryRepo implements Repo {
   readonly learned = new MemoryLearnedStore();
   readonly pins = new MemoryPackPinStore();
   readonly library = new MemoryLibraryStore();
+  readonly deviceStore = new MemoryDeviceStore((id) => this.addons.has(id));
 
   recordLibraryAdd(rec: LibraryAddRecord) {
     return this.library.recordLibraryAdd(rec);
@@ -58,6 +60,16 @@ export class MemoryRepo implements Repo {
   }
   listCleanupAccounts() {
     return this.library.listCleanupAccounts();
+  }
+
+  recordDevice(s: DeviceSighting) {
+    return this.deviceStore.recordDevice(s);
+  }
+  listDevices(addonId: string) {
+    return this.deviceStore.listDevices(addonId);
+  }
+  deleteDevicesBefore(before: string) {
+    return this.deviceStore.deleteDevicesBefore(before);
   }
 
   setPackPin(addonId: string, titleId: string, hash: string | null, at: string) {
@@ -209,6 +221,7 @@ export class MemoryRepo implements Repo {
   async deleteAddon(id: string) {
     this.events = this.events.filter((e) => e.addonId !== id);
     this.pins.deleteAddonPins(id);
+    this.deviceStore.deleteAddonDevices(id);
     return this.addons.delete(id);
   }
   async touchAddon(id: string, at: string) {

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { MemoryRepo } from "./db/memory-repo.ts";
 import type { LibraryAdmin } from "./debrid/library-admin.ts";
-import { makeEnv } from "./routes/test-fakes.ts";
+import { DEVICE_RETENTION_DAYS } from "./routes/devices.ts";
+import { makeEnv, seedAddon } from "./routes/test-fakes.ts";
 import {
   DAILY_CRON,
   EVENT_RETENTION_DAYS,
@@ -65,6 +66,32 @@ describe("runRetention", () => {
     await repo.setPackPin("a", "tt2", "b".repeat(40), new Date(now - 29 * day).toISOString());
     await runRetention(repo, now);
     expect([...repo.pins.pins.keys()]).toEqual(["a|tt2"]);
+  });
+
+  it(`forgets addon devices not seen for ${DEVICE_RETENTION_DAYS} days`, async () => {
+    const repo = new MemoryRepo();
+    const addon = await seedAddon(repo);
+    const now = Date.parse("2026-12-10T03:17:00.000Z");
+    const day = 86_400_000;
+    for (const [ip, age] of [
+      ["198.51.100.1", 91],
+      ["198.51.100.2", 89],
+    ] as const) {
+      await repo.recordDevice({
+        addonId: addon.id,
+        ip,
+        at: new Date(now - age * day).toISOString(),
+        requests: 1,
+        plays: 0,
+        userAgent: null,
+        country: null,
+        city: null,
+        asn: null,
+        asOrg: null,
+      });
+    }
+    await runRetention(repo, now);
+    expect((await repo.listDevices(addon.id)).map((d) => d.ip)).toEqual(["198.51.100.2"]);
   });
 
   it("deletes expired failed-hash marks", async () => {
