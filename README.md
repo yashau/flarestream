@@ -162,8 +162,9 @@ only see a hint.
 - **Rutor**: Russian films and TV (mostly Russian audio, usually with English titles too),
   searched by the Russian title (from TMDB's translations) and the English title.
 - **Comando**: Brazilian Portuguese dubbed films and TV through its WordPress API; only
-  magnets named for the requested title and year (or season) are kept. Its domain changes
-  often: point the source's URL at the current one.
+  magnets named for the requested title and year (or season) are kept, using the Portuguese
+  title from TMDB or the IMDb link on the site's own post. Its domain changes often: point the
+  source's URL at the current one.
 - **AnimeTosho** (anime): its JSON feed, an index of Nyaa, nekoBT and TokyoTosho releases
   tagged with AniDB ids. Looked up by AniDB id (Kitsu requests, or shows in the anime id
   index) and the episode number, else by title; only releases that can hold the episode are
