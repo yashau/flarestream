@@ -1,5 +1,5 @@
 /** Repository records -> shared API response types. */
-import type { Addon, AddonSummaryStats, DebridAccount, Template } from "@shared/api.ts";
+import type { Addon, AddonSummaryStats, DebridAccount, OwnerRef, Template } from "@shared/api.ts";
 import {
   EMPTY_SUMMARY,
   type AccountRecord,
@@ -8,7 +8,11 @@ import {
 } from "../db/repo.ts";
 import { addonUrls } from "./urls.ts";
 
-export function accountDto(a: AccountRecord, addonCount: number): DebridAccount {
+export function accountDto(
+  a: AccountRecord,
+  addonCount: number,
+  extra: { owner?: OwnerRef; grantedTo?: string[] } = {},
+): DebridAccount {
   return {
     id: a.id,
     name: a.name,
@@ -17,10 +21,13 @@ export function accountDto(a: AccountRecord, addonCount: number): DebridAccount 
     createdAt: a.createdAt,
     addonCount,
     maxAddons: a.maxAddons,
+    ownerUserId: a.ownerUserId,
+    ...(extra.owner ? { owner: extra.owner } : {}),
+    grantedTo: extra.grantedTo ?? [],
   };
 }
 
-export function templateDto(t: TemplateRecord): Template {
+export function templateDto(t: TemplateRecord, owner?: OwnerRef): Template {
   return {
     id: t.id,
     name: t.name,
@@ -29,10 +36,18 @@ export function templateDto(t: TemplateRecord): Template {
     builtin: false,
     createdAt: t.createdAt,
     updatedAt: t.updatedAt,
+    ownerUserId: t.ownerUserId,
+    ...(owner ? { owner } : {}),
+    isDefault: t.isDefault,
   };
 }
 
-export function addonDto(a: AddonRecord, origin: string, stats?: AddonSummaryStats): Addon {
+export function addonDto(
+  a: AddonRecord,
+  origin: string,
+  stats?: AddonSummaryStats,
+  extra: { owner?: OwnerRef; accountUsable?: boolean } = {},
+): Addon {
   return {
     id: a.id,
     name: a.name,
@@ -47,5 +62,8 @@ export function addonDto(a: AddonRecord, origin: string, stats?: AddonSummarySta
     lastSeenAt: a.lastSeenAt,
     ...addonUrls(origin, a.token),
     stats: { ...(stats ?? EMPTY_SUMMARY) },
+    ownerUserId: a.ownerUserId,
+    ...(extra.owner ? { owner: extra.owner } : {}),
+    ...(extra.accountUsable !== undefined ? { accountUsable: extra.accountUsable } : {}),
   };
 }

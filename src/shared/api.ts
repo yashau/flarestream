@@ -9,6 +9,9 @@ import { filterProfileSchema, type FilterProfile } from "./filters.ts";
 
 // torrent sources (/api/sources): kinds, per-kind config schemas, DTOs
 export * from "./sources.ts";
+// users, roles, ownership (/api/me, /api/users): see users.ts
+export * from "./users.ts";
+import type { OwnerRef } from "./users.ts";
 
 export const DEBRID_PROVIDERS = ["torbox", "realdebrid"] as const;
 export type DebridProviderId = (typeof DEBRID_PROVIDERS)[number];
@@ -20,7 +23,17 @@ export interface ApiError {
   error: string;
   /** zod issues for 400s */
   issues?: unknown;
+  /** machine-readable reason, e.g. NO_ACCESS_CODE / ADMIN_ONLY_CODE (users.ts) */
+  code?: string;
+  /** NO_ACCESS_CODE only: the email Access signed in (so the UI can say who is refused) */
+  email?: string;
 }
+
+/**
+ * Optional on create bodies (addons, templates, accounts): the user the new row belongs to.
+ * Admins only (403 for a user naming anyone but themselves); default: the caller.
+ */
+const ownerUserIdSchema = z.string().min(1).max(100).optional();
 
 // ---------- Debrid accounts ----------
 
@@ -38,6 +51,11 @@ export interface DebridAccount {
    * for TorBox an owner-set number (default 1), editable via PATCH.
    */
   maxAddons: number;
+  /** owning user's id (always sent by this Worker; optional only for older fixtures) */
+  ownerUserId?: string;
+  owner?: OwnerRef;
+  /** admins: ids of the users this account is granted to; [] when the caller is a user */
+  grantedTo?: string[];
 }
 
 export const MAX_ADDONS_LIMIT = 100;
@@ -57,6 +75,7 @@ export const createAccountSchema = z
     apiKey: apiKeySchema,
     /** TorBox: owner-set, default 1. Real-Debrid accepts only 1 (400 otherwise). */
     maxAddons: maxAddonsSchema.optional(),
+    ownerUserId: ownerUserIdSchema,
   })
   .refine(
     (v) =>
@@ -96,12 +115,24 @@ export interface Template {
   builtin: boolean;
   createdAt: string | null;
   updatedAt: string | null;
+  /** owning user's id; null for builtins (always sent by this Worker) */
+  ownerUserId?: string | null;
+  owner?: OwnerRef | null;
+  /** the template new users start with (a copy); admins set it on an admin's template */
+  isDefault?: boolean;
 }
 
 export const templateInputSchema = z.object({
   name: z.string().trim().min(1).max(60),
   description: z.string().trim().max(300),
   filters: filterProfileSchema,
+  /**
+   * Admins only (403 otherwise), on a template an admin owns (400 otherwise): true makes it
+   * the template new users get a copy of (clears the mark elsewhere). Absent: unchanged.
+   */
+  isDefault: z.boolean().optional(),
+  /** POST only (PUT ignores it): see ownerUserIdSchema */
+  ownerUserId: ownerUserIdSchema,
 });
 export type TemplateInput = z.infer<typeof templateInputSchema>;
 
@@ -137,6 +168,14 @@ export interface Addon {
   pageUrl: string;
   /** last 30 days */
   stats: AddonSummaryStats;
+  /** owning user's id (always sent by this Worker) */
+  ownerUserId?: string;
+  owner?: OwnerRef;
+  /**
+   * false when the owner may no longer use debridAccountId (grant revoked, owner disabled):
+   * the addon then answers with a "no account" notice instead of streams until it is moved.
+   */
+  accountUsable?: boolean;
 }
 
 /** A dedicated debrid account created together with an addon (POST /api/addons). */
@@ -166,6 +205,11 @@ export const createAddonSchema = z
     /** copy filters from this template; ignored when `filters` is given */
     templateId: z.string().min(1).nullable().default(null),
     filters: filterProfileSchema.optional(),
+    /**
+     * see ownerUserIdSchema. debridAccountId must be that user's own account or one granted
+     * to them; templateId must be a builtin or theirs (admins may use any template).
+     */
+    ownerUserId: ownerUserIdSchema,
   })
   .refine((v) => (v.debridAccountId === undefined) !== (v.newAccount === undefined), {
     path: ["debridAccountId"],

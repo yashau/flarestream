@@ -43,7 +43,7 @@ import {
 import { MAX_OUTBOUND_CONNECTIONS } from "../lib/http.ts";
 import { createConnectionPool, pooledCache, SOURCE_CACHE_PREFIX } from "../sources/pool.ts";
 import { originOf, type C, type ServerCtx } from "./context.ts";
-import { openAccount, type OpenAccount } from "./debrid-account.ts";
+import { openAddonAccount, type OpenAccount } from "./debrid-account.ts";
 import { recordEvent } from "./events.ts";
 
 /** neutral poster for library items without one (public/library-poster.png) */
@@ -99,7 +99,7 @@ export async function openLibrary(
   repo: Repo,
   addon: AddonRecord,
 ): Promise<Opened | null> {
-  const opened = await openAccount(c.env, repo, addon.debridAccountId);
+  const opened = await openAddonAccount(c.env, repo, addon);
   if (!opened.ok) {
     recordEvent(c, sc, repo, addon, { kind: "error", detail: opened.message });
     return null;

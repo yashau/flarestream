@@ -22,7 +22,13 @@ export function defaultAccountName(recipient: string, provider: DebridProviderId
 
 /** Builds a new account record with the key encrypted (throws EncryptionKeyError). */
 export async function sealNewAccount(
-  input: { name: string; provider: DebridProviderId; apiKey: string; maxAddons: number },
+  input: {
+    name: string;
+    provider: DebridProviderId;
+    apiKey: string;
+    maxAddons: number;
+    ownerUserId: string;
+  },
   encryptionKey: string | undefined,
   createdAt: string,
 ): Promise<AccountRecord> {
@@ -34,6 +40,7 @@ export async function sealNewAccount(
     keyHint: input.apiKey.slice(-4),
     createdAt,
     maxAddons: input.maxAddons,
+    ownerUserId: input.ownerUserId,
   };
 }
 

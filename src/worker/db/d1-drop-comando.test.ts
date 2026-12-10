@@ -9,7 +9,14 @@ import { fakeIntegrations, makeEnv } from "../routes/test-fakes.ts";
 import { loadSources } from "../sources/load.ts";
 import { D1Repo } from "./d1-repo.ts";
 import type { SourceRecord } from "./source-store.ts";
-import { adapter, freshDb, MIGRATIONS_DIR, readFileSync, type NodeDb } from "./sqlite-test.ts";
+import {
+  adapter,
+  applyUsersMigration,
+  freshDb,
+  MIGRATIONS_DIR,
+  readFileSync,
+  type NodeDb,
+} from "./sqlite-test.ts";
 
 const T0 = "2026-01-01T00:00:00.000Z";
 const MIGRATION = "0014_drop_comando.sql";
@@ -51,6 +58,7 @@ function legacyDb(): NodeDb {
 
 function migrate(db: NodeDb): D1Repo {
   db.exec(readFileSync(`${MIGRATIONS_DIR}/${MIGRATION}`, "utf8"));
+  applyUsersMigration(db);
   return new D1Repo(adapter(db));
 }
 

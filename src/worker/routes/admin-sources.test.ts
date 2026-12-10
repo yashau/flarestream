@@ -56,6 +56,8 @@ describe("/api/sources: last test and deletion", () => {
       filters: { ...DEFAULT_FILTERS, sources: ["gone"] },
       createdAt: at,
       updatedAt: at,
+      ownerUserId: "bootstrap",
+      isDefault: false,
     });
     await seedAddon(h.repo, { filters: { ...DEFAULT_FILTERS, sources: ["gone", "kept"] } });
     await h.repo.insertSource({

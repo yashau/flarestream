@@ -64,3 +64,12 @@ export function freshDb(upTo = "~"): NodeDb {
   }
   return db;
 }
+
+/**
+ * The repo reads today's schema: tests of an older migration add migration 0016's owner
+ * columns (it touches no existing data) before reading through D1Repo.
+ */
+export const USERS_MIGRATION = "0016_users.sql";
+export function applyUsersMigration(db: NodeDb): void {
+  db.exec(readFileSync(`${MIGRATIONS_DIR}/${USERS_MIGRATION}`, "utf8"));
+}

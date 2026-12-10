@@ -175,7 +175,25 @@ function cookieValue(header: string | undefined, name: string): string | undefin
   return undefined;
 }
 
-/** Hono middleware: requires a valid Access JWT; sets `userEmail`. */
+/**
+ * Who Access let in. A person is known by the JWT `email` claim only (never by domain or
+ * identity provider); a token without an email but with a `common_name` is a service token.
+ */
+export type AccessIdentity =
+  | { kind: "human"; email: string }
+  | { kind: "service"; clientId: string }
+  | { kind: "dev" }
+  | { kind: "none" };
+
+export function identityOf(claims: AccessClaims): AccessIdentity {
+  const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
+  if (email) return { kind: "human", email };
+  const cn = typeof claims.common_name === "string" ? claims.common_name.trim() : "";
+  if (cn) return { kind: "service", clientId: cn };
+  return { kind: "none" };
+}
+
+/** Hono middleware: requires a valid Access JWT; sets `identity` and `userEmail`. */
 export function accessAuth(verifier: AccessVerifier): MiddlewareHandler<HonoEnv> {
   return async (c, next) => {
     const team = c.env.ACCESS_TEAM_DOMAIN?.trim();
@@ -183,6 +201,7 @@ export function accessAuth(verifier: AccessVerifier): MiddlewareHandler<HonoEnv>
       const host = new URL(c.req.url).hostname;
       if (LOCAL_HOSTS.has(host) || LOCAL_HOSTS.has(`[${host}]`)) {
         c.set("userEmail", DEV_USER);
+        c.set("identity", { kind: "dev" });
         await next();
         return;
       }
@@ -203,6 +222,7 @@ export function accessAuth(verifier: AccessVerifier): MiddlewareHandler<HonoEnv>
       throw err;
     }
     c.set("userEmail", claims.email ?? claims.common_name ?? claims.sub ?? "unknown");
+    c.set("identity", identityOf(claims));
     await next();
   };
 }

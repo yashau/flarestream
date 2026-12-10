@@ -30,6 +30,7 @@ const ADDON: AddonRecord = {
   createdAt: "2026-12-10T00:00:00.000Z",
   updatedAt: "2026-12-10T00:00:00.000Z",
   lastSeenAt: null,
+  ownerUserId: "bootstrap",
 };
 
 const REQ: MediaRequest = {

@@ -10,7 +10,7 @@ import { FRESHNESS } from "../freshness.ts";
 import { pinSince } from "../pack-pin.ts";
 import { searchStreams } from "../pipeline.ts";
 import { apiError, defer, originOf, type C, type ServerCtx } from "./context.ts";
-import { openAccount } from "./debrid-account.ts";
+import { openAddonAccount } from "./debrid-account.ts";
 import { MANIFEST_DEDUPE_S, recordEvent, recordEventOnce, touchLastSeen } from "./events.ts";
 import { browseCatalog, browseMeta } from "../browse/dispatch.ts";
 import { buildManifest } from "../browse/manifest.ts";
@@ -138,7 +138,7 @@ export function stremioRoutes(sc: ServerCtx) {
     const req = await animeRequest(c, sc, parsed);
     if (!req) return c.json({ streams: [] });
 
-    const opened = await openAccount(c.env, repo, addon.debridAccountId);
+    const opened = await openAddonAccount(c.env, repo, addon);
     if (!opened.ok) {
       recordEvent(c, sc, repo, addon, {
         ...mediaFields(req),

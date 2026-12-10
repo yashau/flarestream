@@ -24,6 +24,7 @@ async function seeded(repo: Repo): Promise<Repo> {
       keyHint: "abcd",
       createdAt: T0,
       maxAddons: 3,
+      ownerUserId: "bootstrap",
     });
   }
   return repo;

@@ -13,6 +13,7 @@ import type { LearnedStore } from "./learned-store.ts";
 import type { LibraryStore } from "./library-store.ts";
 import type { PackPinStore } from "./pack-pin-store.ts";
 import type { SourceStore } from "./source-store.ts";
+import type { UserStore } from "./user-store.ts";
 import { upgradeStoredBrowse } from "@shared/browse.ts";
 import { DEFAULT_FILTERS, filterProfileSchema, type FilterProfile } from "@shared/filters.ts";
 
@@ -26,6 +27,8 @@ export interface AccountRecord {
   createdAt: string;
   /** how many addons may use this account (>= 1) */
   maxAddons: number;
+  /** users.id; set on insert, never changed */
+  ownerUserId: string;
 }
 
 export interface TemplateRecord {
@@ -35,6 +38,10 @@ export interface TemplateRecord {
   filters: FilterProfile;
   createdAt: string;
   updatedAt: string;
+  /** users.id; set on insert, never changed */
+  ownerUserId: string;
+  /** the template new users get a copy of (written by setDefaultTemplate only) */
+  isDefault: boolean;
 }
 
 export interface AddonRecord {
@@ -50,6 +57,8 @@ export interface AddonRecord {
   createdAt: string;
   updatedAt: string;
   lastSeenAt: string | null;
+  /** users.id; set on insert, never changed */
+  ownerUserId: string;
   /**
    * Read with the addon by getAddonByToken only (no extra query): changes whenever a
    * configured source is added, edited (config, secret, enabled, order) or removed, so the
@@ -70,9 +79,14 @@ export interface EventInput {
   detail?: string | null;
 }
 
-export interface Repo extends SourceStore, LearnedStore, PackPinStore, LibraryStore {
+export interface Repo extends SourceStore, LearnedStore, PackPinStore, LibraryStore, UserStore {
   listAccounts(): Promise<(AccountRecord & { addonCount: number })[]>;
   getAccount(id: string): Promise<AccountRecord | null>;
+  /**
+   * The account when an addon of `userId` may use it right now (one query, on every stream
+   * request): the user is enabled and owns the account or holds a grant for it. Else null.
+   */
+  getUsableAccount(userId: string, accountId: string): Promise<AccountRecord | null>;
   insertAccount(rec: AccountRecord): Promise<void>;
   /**
    * Writes name, key and maxAddons in one statement that only applies while the account's
@@ -88,6 +102,8 @@ export interface Repo extends SourceStore, LearnedStore, PackPinStore, LibrarySt
   insertTemplate(rec: TemplateRecord): Promise<void>;
   updateTemplate(rec: TemplateRecord): Promise<boolean>;
   deleteTemplate(id: string): Promise<boolean>;
+  /** marks `id` as the default template and clears the mark everywhere else (null: none) */
+  setDefaultTemplate(id: string | null): Promise<void>;
 
   listAddons(): Promise<AddonRecord[]>;
   getAddon(id: string): Promise<AddonRecord | null>;
