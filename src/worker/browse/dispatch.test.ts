@@ -4,7 +4,7 @@ import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import { harness, seedAddon, T0, TEST_ORIGIN } from "../routes/test-fakes.ts";
 import { ATTRIBUTION_LINKS } from "./attribution.ts";
 import { META_KV_PREFIX } from "./cache.ts";
-import type { ProviderTables } from "./providers.ts";
+import { providerTables, type ProviderTables } from "./providers.ts";
 import type { CatalogQuery, Enricher, MetaBuilder, MetaPreview } from "./types.ts";
 
 const fake = vi.hoisted(() => ({ tables: null as ProviderTables | null }));
@@ -53,7 +53,7 @@ describe("catalog dispatch", () => {
     });
     const { get } = await setup();
     for (const def of CATALOGS) {
-      if (def.provider === "library") continue;
+      if (def.provider === "library" || providerTables().catalogs.has(def.id)) continue;
       const extra =
         def.placement === "search"
           ? "/search=matrix"

@@ -124,6 +124,32 @@ describe("anime id resolver", () => {
     expect((await resolver.byTvdb(81797))[0]).toMatchObject({ anidb: 69, season: -1 });
   });
 
+  it("maps MyAnimeList and AniList ids through the same index, with no Kitsu call", async () => {
+    const { fetch, resolver } = setup();
+    expect(await resolver.byMal(165)).toEqual({
+      kitsuId: null,
+      anidbId: 7,
+      malId: 165,
+      anilistId: 164,
+      tvdbId: null,
+      tvdbSeason: null,
+      episodeOffset: 0,
+      imdbId: "tt0119698",
+      tmdbMovieId: null,
+      tmdbShowId: null,
+    });
+    expect(await resolver.byAnilist(1225)).toMatchObject({
+      anidbId: 3,
+      malId: 1225,
+      anilistId: 1225,
+      tvdbId: 70973,
+      tvdbSeason: 2,
+      episodeOffset: 12,
+    });
+    expect(await resolver.byMal(999_999)).toBeNull();
+    expect(fetch.mock.calls.filter((c) => String(c[0]).includes("kitsu"))).toHaveLength(0);
+  });
+
   it("never downloads the dataset for read-only lookups", async () => {
     const { fetch, resolver } = setup();
     expect(await resolver.byTvdb(81797, { readOnly: true })).toEqual([]);
