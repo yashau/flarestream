@@ -77,6 +77,29 @@ export const RankingSection = withFieldGroup({
               }}
             </group.Field>
           ))}
+          <group.Field name="maxPerLanguage">
+            {(field) => {
+              const errors = visibleErrors(field.state.meta);
+              return (
+                <Field data-invalid={errors.length > 0}>
+                  <FieldLabel htmlFor={`${id}-per-language`}>Max per audio language</FieldLabel>
+                  <NumberInput
+                    id={`${id}-per-language`}
+                    inputMode="numeric"
+                    value={field.state.value ?? 0}
+                    onValueChange={(v) => field.handleChange(v ?? 0)}
+                    onBlur={field.handleBlur}
+                    aria-invalid={errors.length > 0}
+                  />
+                  <FieldDescription>
+                    Keeps one dub from crowding out the rest; a release counts under its most
+                    preferred language. 0 = unlimited.
+                  </FieldDescription>
+                  <FieldError errors={errors} />
+                </Field>
+              );
+            }}
+          </group.Field>
         </div>
       </FilterSection>
     );

@@ -48,13 +48,18 @@ export const DROP_REASON_LABEL: Record<DropReason, string> = {
   codec: "Excluded codec",
   visual: "Excluded video tag",
   audio: "Excluded audio",
+  channels: "Excluded audio channels",
   hdr: "HDR / Dolby Vision rule",
   uncached: "Cached only",
   "season-pack": "Season packs excluded",
   size: "Outside the size range",
+  bitrate: "Outside the bitrate range",
   seeders: "Too few seeders",
   "excluded-keyword": "Excluded keyword",
   "missing-keyword": "Missing a required keyword",
+  "excluded-group": "Excluded release group",
+  "excluded-regex": "Matches an excluded pattern",
+  "missing-regex": "Matches no required pattern",
   "missing-language": "Not in a required audio language",
   "excluded-language": "Excluded audio language",
 };
@@ -148,6 +153,9 @@ function originalMeta(original: PreviewOriginal): Partial<MediaMeta> {
   return { originalLanguage: original };
 }
 
+/** Running time the preview assumes (minutes), for bitrate limits and the Bitrate sort key. */
+export const PREVIEW_RUNTIME: Record<PreviewType, number> = { movie: 120, series: 50 };
+
 /** Metadata matching the samples. Request matching is skipped in the preview (no real title). */
 function previewContext(
   type: PreviewType,
@@ -162,6 +170,7 @@ function previewContext(
       title: "Example",
       aliases: [],
       year: 2023,
+      runtimeMinutes: series ? PREVIEW_RUNTIME.series : PREVIEW_RUNTIME.movie,
       ...originalMeta(original),
     },
     req: {

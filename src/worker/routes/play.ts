@@ -23,6 +23,7 @@ import type { PlayTarget, ResolveErrorCode, ResolveResult } from "../core/types.
 import { queuesUncached, UNCACHED_ADDS_PER_PERSON_PER_HOUR } from "../debrid/uncached.ts";
 import type { AddonRecord, FailedHashRecord, Repo } from "../db/repo.ts";
 import { edgeJson } from "../lib/edge-cache.ts";
+import { pinAfterPlay } from "../pack-pin.ts";
 import { errorMessage, redact } from "../lib/env.ts";
 import { defer, originOf, type C, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
@@ -132,6 +133,12 @@ export function playHandler(sc: ServerCtx, load: LoadAddon) {
         // the learned database counts plays (no-op for hashes it never saw)
         const playedAt = new Date(sc.now()).toISOString();
         defer(c, () => repo.recordLearnedPlay(target.infoHash, playedAt));
+        // an episode from a pack pins that pack for the show's next episodes (pack-pin.ts)
+        if (fields.imdbId && season !== null && episode !== null && name) {
+          const pin = pinAfterPlay(sc.deps.engine.parseRelease(name), target.infoHash);
+          const show = fields.imdbId;
+          if (pin !== undefined) defer(c, () => repo.setPackPin(addon.id, show, pin, playedAt));
+        }
         recordEventOnce(
           c,
           sc,

@@ -13,8 +13,8 @@ export const META_CACHE_TTL_SECONDS = 7 * 24 * 3600;
 /** when a source errored, keep the partial result for less time so it is retried soon */
 export const META_PARTIAL_TTL_SECONDS = 6 * 3600;
 export const META_MISS_TTL_SECONDS = 3600;
-/** v2: meta carries localTitles (TMDB translations); v3: originalLanguage and animation */
-const CACHE_VERSION = "v3";
+/** v2: meta carries localTitles (TMDB translations); v3: originalLanguage and animation; v4: runtimeMinutes */
+const CACHE_VERSION = "v4";
 
 type CacheEntry = { hit: ResolvedMeta } | { miss: true };
 

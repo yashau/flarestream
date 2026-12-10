@@ -4,6 +4,7 @@
  * This file is the contract — extend it additively; never rename values.
  */
 import { z } from "zod";
+import { MAX_PATTERN_LENGTH, MAX_PATTERNS, patternProblem } from "./regex-rules.ts";
 
 export const RESOLUTIONS = ["2160p", "1440p", "1080p", "720p", "576p", "480p", "unknown"] as const;
 export type Resolution = (typeof RESOLUTIONS)[number];
@@ -46,6 +47,14 @@ export const AUDIO_TAGS = [
 export type AudioTag = (typeof AUDIO_TAGS)[number];
 
 /**
+ * Audio channel layouts, most channels first. A release's parsed channels ("6.1", "2.1", …)
+ * fall into the class of their main channel count: 7+ → 7.1, 5–6 → 5.1, 2–4 → 2.0, 1 → 1.0;
+ * "unknown" when the name doesn't say.
+ */
+export const CHANNEL_LAYOUTS = ["7.1", "5.1", "2.0", "1.0", "unknown"] as const;
+export type ChannelLayout = (typeof CHANNEL_LAYOUTS)[number];
+
+/**
  * How to treat HDR / Dolby Vision for the viewer's display.
  * - any: no restriction.
  * - no-dv-only: drop Dolby Vision releases WITHOUT an HDR10/HDR10+ fallback layer
@@ -66,6 +75,14 @@ export const SORT_KEYS = [
   "size",
   "seeders",
   "language",
+  /** preferGroups order (added automatically above the quality keys when absent) */
+  "group",
+  /** preferRegex order (added automatically above the quality keys when absent) */
+  "regex",
+  /** estimated bitrate (size ÷ runtime), higher first */
+  "bitrate",
+  /** audio channels (preferChannels order, else more channels first) */
+  "channels",
 ] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 
@@ -105,6 +122,35 @@ export const originalLanguageRuleSchema = z.object({
 export type OriginalLanguageRule = z.infer<typeof originalLanguageRuleSchema>;
 export const MAX_ORIGINAL_LANGUAGE_RULES = 10;
 
+/** One release-name pattern; rejected when patternProblem finds anything wrong with it. */
+export const regexPatternSchema = z
+  .string()
+  .max(MAX_PATTERN_LENGTH)
+  .superRefine((value, ctx) => {
+    const problem = patternProblem(value);
+    if (problem) ctx.addIssue({ code: "custom", message: `${problem}: ${value}` });
+  });
+const patternList = z.array(regexPatternSchema).max(MAX_PATTERNS);
+
+/** A min/max pair; null = unbounded on that side. */
+export const rangeSchema = z.object({
+  min: z.number().min(0).nullable(),
+  max: z.number().min(0).nullable(),
+});
+export type Range = z.infer<typeof rangeSchema>;
+
+/** Size bounds for one resolution (GB): movies, and single episodes (as for episodeSizeGb). */
+export const resolutionSizeSchema = z.object({
+  movie: rangeSchema.optional(),
+  episode: rangeSchema.optional(),
+});
+export type ResolutionSize = z.infer<typeof resolutionSizeSchema>;
+
+export const MAX_GROUPS = 50;
+/** A release-group name as parsed from release names (no spaces at either end). */
+export const releaseGroupSchema = z.string().trim().min(1).max(64);
+const groupList = z.array(releaseGroupSchema).max(MAX_GROUPS);
+
 export const filterProfileSchema = z.object({
   /** Allowed resolutions. Order is irrelevant; ranking uses RESOLUTIONS order. */
   resolutions: z.array(z.enum(RESOLUTIONS)).min(1),
@@ -116,8 +162,8 @@ export const filterProfileSchema = z.object({
   /** Prefer HDR/DV over SDR at equal resolution (ignored when sdr-only). */
   preferHdr: z.boolean(),
   /** Size bounds in GB; null = unbounded. Episode bounds apply to single-episode releases. */
-  movieSizeGb: z.object({ min: z.number().min(0).nullable(), max: z.number().min(0).nullable() }),
-  episodeSizeGb: z.object({ min: z.number().min(0).nullable(), max: z.number().min(0).nullable() }),
+  movieSizeGb: rangeSchema,
+  episodeSizeGb: rangeSchema,
   seasonPacks: z.enum(SEASON_PACK_MODES),
   /** Only show results the debrid service already has cached (where checkable). */
   cachedOnly: z.boolean(),
@@ -159,6 +205,50 @@ export const filterProfileSchema = z.object({
    * Unknown or disabled ids are ignored; the built-in learned source is always searched.
    */
   sources: z.array(z.string().min(1).max(64)).min(1).max(50).optional(),
+  /**
+   * Regular expressions on the release name (and the selected file's name), checked by
+   * patternProblem (src/shared/regex-rules.ts) so none can backtrack catastrophically.
+   * requireRegex: at least one must match (if non-empty). excludeRegex: any match drops it.
+   * preferRegex: ordered, the first pattern that matches ranks highest ("regex" sort key).
+   */
+  requireRegex: patternList.optional(),
+  excludeRegex: patternList.optional(),
+  preferRegex: patternList.optional(),
+  /** patterns are case-insensitive unless this is true */
+  regexCaseSensitive: z.boolean().optional(),
+  /**
+   * Release groups (scene "-GROUP" suffix or fansub "[Group]" prefix), case-insensitive.
+   * preferGroups: ordered, first ranks highest ("group" sort key). excludeGroups: dropped.
+   */
+  preferGroups: groupList.optional(),
+  excludeGroups: groupList.optional(),
+  /**
+   * Extra size bounds (GB) per resolution, on top of movieSizeGb / episodeSizeGb: e.g. 4K
+   * movies 15–80 GB, 1080p movies 4–20 GB. Absent resolution or bound = unbounded.
+   */
+  sizeByResolution: z.partialRecord(z.enum(RESOLUTIONS), resolutionSizeSchema).optional(),
+  /**
+   * Bitrate bounds in Mb/s, estimated from the playable size and the runtime in the title's
+   * metadata. Releases whose bitrate can't be estimated (no runtime or size) are kept.
+   */
+  bitrateMbps: rangeSchema.optional(),
+  /** channel layouts to hide; e.g. ["2.0", "1.0"] keeps 5.1 and up (and unknown, unless listed) */
+  excludeChannels: z.array(z.enum(CHANNEL_LAYOUTS)).optional(),
+  /**
+   * Ordered preferences per value, best first. They change how the matching sort key ranks:
+   * listed values first in list order, then the rest in the key's usual order. Absent or
+   * empty = the key's usual order. Ranking only; nothing is hidden.
+   */
+  preferSources: z.array(z.enum(SOURCES)).optional(),
+  preferCodecs: z.array(z.enum(CODECS)).optional(),
+  preferVisual: z.array(z.enum(VISUAL_TAGS)).optional(),
+  preferAudio: z.array(z.enum(AUDIO_TAGS)).optional(),
+  preferChannels: z.array(z.enum(CHANNEL_LAYOUTS)).optional(),
+  /**
+   * At most this many results per audio language (a release counts under its most preferred
+   * language, else its first). 0 or absent = unlimited.
+   */
+  maxPerLanguage: z.number().int().min(0).max(100).optional(),
   /**
    * Show the debrid account's finished downloads as the "Debrid library" catalog in
    * Stremio/Nuvio. Absent = on. Off empties the catalog; the manifest never changes.

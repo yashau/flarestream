@@ -19,6 +19,19 @@ export interface MetaFragment {
   originalLanguage?: string | null;
   /** listed under Animation */
   animation?: boolean;
+  /** movie runtime / typical episode runtime, minutes */
+  runtimeMinutes?: number | null;
+}
+
+/** A plausible running time in minutes (1 minute to 24 hours), else null. */
+export function parseRuntime(value: unknown): number | null {
+  const n =
+    typeof value === "number"
+      ? value
+      : typeof value === "string"
+        ? Number(/(\d+)\s*min/i.exec(value)?.[1] ?? Number.NaN)
+        : Number.NaN;
+  return Number.isFinite(n) && n >= 1 && n <= 24 * 60 ? Math.round(n) : null;
 }
 
 /** Cached, request-independent meta (absolute numbers are resolved per request). */
@@ -98,6 +111,8 @@ export function mergeFragments(fragments: MetaFragment[]): ResolvedMeta | null {
   const original = pick("originalLanguage");
   if (original) meta.originalLanguage = original;
   if (all.some((f) => f.animation === true)) meta.animation = true;
+  const runtime = pick("runtimeMinutes");
+  if (runtime) meta.runtimeMinutes = runtime;
   const abs = all.find(
     (f) => f.absoluteByEpisode && Object.keys(f.absoluteByEpisode).length > 0,
   )?.absoluteByEpisode;

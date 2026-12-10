@@ -6,6 +6,7 @@ import type { MediaRequest } from "../core/types.ts";
 import type { AddonRecord, Repo } from "../db/repo.ts";
 import { metaConfig, type HonoEnv } from "../lib/env.ts";
 import { renderInstallPage } from "../pages/install.ts";
+import { pinSince } from "../pack-pin.ts";
 import { searchStreams } from "../pipeline.ts";
 import { apiError, defer, originOf, type C, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
@@ -184,6 +185,7 @@ export function stremioRoutes(sc: ServerCtx) {
       background: (work) => defer(c, work),
       failedHashes: (hashes) => repo.failedHashes(hashes, new Date(sc.now()).toISOString()),
       repo,
+      packPin: (titleId) => repo.packPin(addon.id, titleId, pinSince(sc.now())),
     });
     const fields = { ...mediaFields(req), imdbId: req.imdbId ?? out.meta?.imdbId ?? null };
     recordEvent(c, sc, repo, addon, {

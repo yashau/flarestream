@@ -29,7 +29,9 @@ import type {
 import type { AddonRecord, Repo } from "./db/repo.ts";
 import { DebridError } from "./debrid/common.ts";
 import type { AppDeps } from "./deps.ts";
+import { debridTier } from "./engine/rank.ts";
 import { sha256Hex } from "./lib/crypto.ts";
+import { keepPinned, pinnedFirst, withPinned } from "./pack-pin.ts";
 import { errorMessage, metaConfig, redact, type AppEnv } from "./lib/env.ts";
 import { learnedEntries, freshAfter } from "./sources/learned.ts";
 import { mergeDuplicates } from "./sources/merge.ts";
@@ -84,6 +86,11 @@ export interface SearchInput {
    * nothing is learned.
    */
   repo?: Repo;
+  /**
+   * Info hash of the pack this addon last played for the show (title id as in play URLs), or
+   * null; series only. That pack is kept through every result cap (pack-pin.ts). Absent: none.
+   */
+  packPin?: (titleId: string) => Promise<string | null>;
 }
 
 export interface SearchOutput {
@@ -167,6 +174,17 @@ interface CacheEntry {
   /** when the result was computed, ms */
   at: number;
   out: CachedOutput;
+  /** the show's pinned pack when the result was computed (pack-pin.ts); absent: none / older entry */
+  pinned?: string | null;
+}
+
+/**
+ * A cached list computed before the show's current pin was set may have cut the pinned pack
+ * (pipeline caps): it is recomputed once with the pin. A list computed with the same pin that
+ * still lacks the pack (filters hide it, it doesn't cover the episode) is served as it is.
+ */
+function missesPin(entry: CacheEntry, pinned: string | null): boolean {
+  return pinned !== null && !entry.out.hashes.includes(pinned) && entry.pinned !== pinned;
 }
 
 const degraded = (out: CachedOutput) => out.streams.length === 0 || out.warnings.length > 0;
@@ -175,8 +193,23 @@ const degraded = (out: CachedOutput) => out.streams.length === 0 || out.warnings
 const refreshing = new Set<string>();
 
 export async function searchStreams(input: SearchInput): Promise<SearchOutput> {
-  const pool = await withoutFailed(await searchPool(input), input.failedHashes);
-  const p = withLimits(pool, input.addon.filters);
+  const lookup = input.packPin;
+  // one pin lookup per request (the pipeline and the serving step both ask)
+  const pins = new Map<string, Promise<string | null>>();
+  const packPin = lookup
+    ? (id: string) => {
+        let pin = pins.get(id);
+        if (!pin) {
+          pin = lookup(id);
+          pins.set(id, pin);
+        }
+        return pin;
+      }
+    : undefined;
+  const pinInput: SearchInput = { ...input, packPin };
+  const pool = await withoutFailed(await searchPool(pinInput), input.failedHashes);
+  const pinned = await pinnedHash(pinInput, pool.meta);
+  const p = withLimits(pool, input.addon.filters, pinned);
   return {
     meta: p.meta,
     streams: p.streams,
@@ -190,6 +223,18 @@ export async function searchStreams(input: SearchInput): Promise<SearchOutput> {
     ...(p.matched !== undefined ? { matched: p.matched } : {}),
     ...(p.debridIssue ? { debridIssue: p.debridIssue } : {}),
   };
+}
+
+/** the show's pinned pack (lowercase hash), or null; a failing lookup counts as none */
+async function pinnedHash(input: SearchInput, meta: MediaMeta | null): Promise<string | null> {
+  if (!input.packPin || input.req.type !== "series" || !meta) return null;
+  const id = titleId(input.req, meta);
+  if (!id) return null;
+  try {
+    return (await input.packPin(id))?.toLowerCase() ?? null;
+  } catch {
+    return null;
+  }
 }
 
 type ServedPool = StreamPool & Pick<SearchOutput, "fromCache" | "refreshing">;
@@ -209,7 +254,7 @@ async function searchPool(input: SearchInput): Promise<ServedPool> {
   const store = async (out: CachedOutput, previous: CacheEntry | null) => {
     // a degraded refresh never replaces a good result (stale-if-error)
     if (previous && degraded(out) && !degraded(previous.out)) return;
-    const entry: CacheEntry = { at: now(), out };
+    const entry: CacheEntry = { at: now(), out, pinned: await pinnedHash(input, out.meta) };
     try {
       await env.CACHE.put(key, JSON.stringify(entry), {
         expirationTtl: degraded(out) ? EMPTY_KV_TTL_S : STREAM_KV_TTL_S,
@@ -219,7 +264,7 @@ async function searchPool(input: SearchInput): Promise<ServedPool> {
     }
   };
 
-  if (hit?.out) {
+  if (hit?.out && !missesPin(hit, await pinnedHash(input, hit.out.meta))) {
     const entry = hit;
     const ageS = (now() - entry.at) / 1000;
     const limit = degraded(entry.out) ? EMPTY_REFRESH_AFTER_S : STREAM_REFRESH_AFTER_S;
@@ -238,8 +283,9 @@ async function searchPool(input: SearchInput): Promise<ServedPool> {
     }
     return { ...entry.out, fromCache: true, refreshing: false };
   }
+  // a miss, or a cached list that may have cut the newly pinned pack
   const out = await runPipeline(input);
-  await store(out, null);
+  await store(out, hit?.out ? hit : null);
   return { ...out, fromCache: false, refreshing: false };
 }
 
@@ -330,8 +376,12 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     maxResults: PREFILTER_MAX_RESULTS,
     maxPerResolution: 0,
   };
-  const pre = preCollapse(matching, (kept) =>
-    engine.applyFilters(kept, preProfile, req, meta, stage.hints),
+  // the pack this person last played for the show rides past the caps (pack-pin.ts)
+  const pinned = await pinnedHash(input, meta);
+  const pre = withPinned(
+    preCollapse(matching, (kept) => engine.applyFilters(kept, preProfile, req, meta, stage.hints)),
+    matching,
+    pinned,
   );
 
   // 5. info hashes
@@ -398,13 +448,15 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   };
   // second dedupe pass: the same file / release under different hashes (same-release.ts);
   // the other torrents of a release stay in the pool as hidden backups (sources/twins.ts)
-  const releases = collapseGroups(candidates);
-  const final = engine.applyFilters(
-    releases.flatMap((g) => g.slice(0, 1)),
-    poolProfile,
-    req,
-    meta,
-    stage.hints,
+  const releases = pinnedFirst(collapseGroups(candidates), pinned);
+  const kept = releases.flatMap((g) => g.slice(0, 1));
+  const final = keepPinned(
+    engine.applyFilters(kept, poolProfile, req, meta, stage.hints),
+    kept,
+    pinned,
+    // the filters win: only a pack that passes them on its own is kept past the cap
+    (c) => engine.applyFilters([c], { ...poolProfile, maxResults: 1 }, req, meta).length > 0,
+    REFILL_POOL_MAX,
   );
   const twins = releases.flatMap((g) => g.slice(1));
   const twinsOk = new Set(
@@ -417,6 +469,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   const hashes: string[] = [];
   const resolutions: string[] = [];
   const groups: number[] = [];
+  const tiers: number[] = [];
   const m = titleId(req, meta);
   const entries = poolWithTwins(releases, final, (t) => twinsOk.has(t.infoHash), REFILL_POOL_MAX);
   for (const { item: c, group } of entries) {
@@ -433,6 +486,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     hashes.push(c.infoHash);
     resolutions.push(c.parsed.resolution);
     groups.push(group);
+    tiers.push(debridTier(c));
     previewRows.push({
       name: stream.name,
       description: stream.description,
@@ -449,6 +503,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     hashes,
     resolutions,
     groups,
+    tiers,
     warnings,
     sourceRuns,
     matched,

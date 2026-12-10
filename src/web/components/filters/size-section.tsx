@@ -13,6 +13,7 @@ import { visibleErrors, withFieldGroup } from "@/lib/form";
 import { NumberInput } from "../number-input.tsx";
 import { ChoiceCards } from "./choice-cards.tsx";
 import { FilterSection } from "./filter-section.tsx";
+import { ResolutionSizes } from "./resolution-sizes.tsx";
 import { SwitchRow } from "../switch-row.tsx";
 
 const SIZE_FIELDS = [
@@ -69,6 +70,66 @@ export const SizeSection = withFieldGroup({
             </div>
           </FieldSet>
         ))}
+
+        <group.Field name="sizeByResolution">
+          {(field) => (
+            <FieldSet>
+              <FieldLegend variant="label" id={`${id}-per-res`}>
+                Size per resolution
+              </FieldLegend>
+              <FieldDescription>
+                Extra limits for one resolution, e.g. 4K movies of at least 15 GB. They apply on top
+                of the limits above.
+              </FieldDescription>
+              <ResolutionSizes
+                value={field.state.value}
+                onChange={field.handleChange}
+                aria-labelledby={`${id}-per-res`}
+              />
+            </FieldSet>
+          )}
+        </group.Field>
+
+        <group.Field name="bitrateMbps">
+          {(field) => {
+            const range = field.state.value ?? { min: null, max: null };
+            const set = (bound: "min" | "max", v: number | null) => {
+              const next = { ...range, [bound]: v };
+              field.handleChange(next.min === null && next.max === null ? undefined : next);
+            };
+            return (
+              <FieldSet>
+                <FieldLegend variant="label">Bitrate</FieldLegend>
+                <FieldDescription>
+                  Estimated from the file size and the running time in the title's metadata (a
+                  typical episode's for series). Results whose bitrate can't be estimated are kept.
+                  Roughly: 1080p web 5–10 Mb/s, 1080p BluRay 15–30, 4K REMUX 50+.
+                </FieldDescription>
+                <div className="grid grid-cols-2 gap-3">
+                  {(["min", "max"] as const).map((bound) => (
+                    <Field key={bound}>
+                      <FieldLabel
+                        htmlFor={`${id}-bitrate-${bound}`}
+                        className="text-muted-foreground"
+                      >
+                        {bound === "min" ? "Minimum" : "Maximum"}
+                      </FieldLabel>
+                      <NumberInput
+                        id={`${id}-bitrate-${bound}`}
+                        nullable
+                        suffix="Mb/s"
+                        placeholder="No limit"
+                        value={range[bound]}
+                        onValueChange={(v) => set(bound, v)}
+                        onBlur={field.handleBlur}
+                      />
+                    </Field>
+                  ))}
+                </div>
+              </FieldSet>
+            );
+          }}
+        </group.Field>
 
         <group.Field name="seasonPacks">
           {(field) => (

@@ -48,3 +48,89 @@ describe("filterProfileSchema", () => {
     expect(bad({ originalLanguageRules: Array.from({ length: 11 }, () => rule) })).toBe(false);
   });
 });
+
+describe("size per resolution and bitrate", () => {
+  const parse = (patch: object) => filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, ...patch });
+
+  it("accepts per-resolution bounds and a bitrate range", () => {
+    const p = {
+      ...DEFAULT_FILTERS,
+      sizeByResolution: {
+        "2160p": { movie: { min: 15, max: 80 } },
+        "720p": { episode: { min: null, max: 1.5 } },
+      },
+      bitrateMbps: { min: 3, max: null },
+      sort: ["cached", "bitrate"],
+    };
+    expect(filterProfileSchema.parse(p)).toEqual(p);
+  });
+
+  it("rejects unknown resolutions and negative bounds", () => {
+    expect(parse({ sizeByResolution: { "4320p": { movie: { min: 1, max: 2 } } } }).success).toBe(
+      false,
+    );
+    expect(parse({ sizeByResolution: { "1080p": { movie: { min: -1, max: 2 } } } }).success).toBe(
+      false,
+    );
+    expect(parse({ bitrateMbps: { min: -1, max: null } }).success).toBe(false);
+  });
+});
+
+describe("prefer lists, channels and the per-language limit", () => {
+  const parse = (patch: object) => filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, ...patch });
+
+  it("accepts ordered preferences and the channel filter", () => {
+    const p = {
+      ...DEFAULT_FILTERS,
+      preferSources: ["webdl", "bluray"],
+      preferCodecs: ["hevc"],
+      preferVisual: ["hdr10plus", "dv"],
+      preferAudio: ["ddp", "truehd"],
+      preferChannels: ["5.1", "7.1"],
+      excludeChannels: ["2.0", "1.0"],
+      maxPerLanguage: 3,
+      sort: ["cached", "channels"],
+    };
+    expect(filterProfileSchema.parse(p)).toEqual(p);
+  });
+
+  it("rejects unknown values and out-of-range limits", () => {
+    expect(parse({ preferSources: ["vhs"] }).success).toBe(false);
+    expect(parse({ excludeChannels: ["9.1"] }).success).toBe(false);
+    expect(parse({ maxPerLanguage: 101 }).success).toBe(false);
+    expect(parse({ maxPerLanguage: 1.5 }).success).toBe(false);
+  });
+});
+
+describe("release-name rules", () => {
+  const parse = (patch: object) => filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, ...patch });
+
+  it("accepts safe patterns and release groups", () => {
+    const p = {
+      ...DEFAULT_FILTERS,
+      requireRegex: ["\\b(?:REMUX|BluRay)\\b"],
+      excludeRegex: ["\\bHC\\b"],
+      preferRegex: ["HDR10\\+", "\\bDV\\b"],
+      regexCaseSensitive: false,
+      preferGroups: ["FraMeSToR", "SubsPlease"],
+      excludeGroups: ["YIFY"],
+    };
+    expect(filterProfileSchema.parse(p)).toEqual(p);
+  });
+
+  it("rejects invalid or catastrophic patterns on save, naming the pattern", () => {
+    for (const bad of ["(unclosed", "(a+)+$", "(a)\\1"]) {
+      const result = parse({ excludeRegex: [bad] });
+      expect(result.success, bad).toBe(false);
+      expect(result.error?.issues[0]?.message).toContain(bad);
+    }
+    expect(parse({ preferRegex: Array.from({ length: 31 }, (_, i) => `p${i}`) }).success).toBe(
+      false,
+    );
+  });
+
+  it("rejects blank or over-long group names", () => {
+    expect(parse({ excludeGroups: ["  "] }).success).toBe(false);
+    expect(parse({ preferGroups: ["x".repeat(65)] }).success).toBe(false);
+  });
+});
