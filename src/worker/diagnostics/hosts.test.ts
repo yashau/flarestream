@@ -3,6 +3,7 @@
  * line below saying why it is not a provider. A new provider without a check fails here.
  * node:fs is imported dynamically because the Worker tsconfig has no Node types.
  */
+import { debridDescriptors } from "@shared/debrid-providers.ts";
 import { describe, expect, it } from "vite-plus/test";
 import { diagnosedHosts } from "./index.ts";
 
@@ -33,6 +34,10 @@ const NOT_PROVIDERS: Record<string, string> = {
   "api.cloudflare.com":
     "Access policy sync (auth/access-sync.ts), opt-in with an API token; its own status route",
   x: "placeholder base for parsing relative URLs",
+  // every debrid service's "where to get the API key" page, linked in the admin UI
+  ...Object.fromEntries(
+    debridDescriptors().map((d) => [new URL(d.key.url).host, `${d.name} API key page link`]),
+  ),
 };
 
 /** hosts that no longer serve anything, and why: the Worker must not name them again */

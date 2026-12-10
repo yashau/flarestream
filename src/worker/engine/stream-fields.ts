@@ -2,7 +2,7 @@
  * The facts a stream's text is made of (the template fields of src/shared/stream-format.ts),
  * as display text: "" for anything unknown. Pure; computed once per served stream.
  */
-import type { DebridProviderId } from "@shared/api.ts";
+import { DEBRID_PROVIDERS, debridInfo, type DebridProviderId } from "@shared/debrid-providers.ts";
 import type { AudioTag, Codec, Source, VisualTag } from "@shared/filters.ts";
 import { VISUAL_TAGS } from "@shared/filters.ts";
 import type { StreamField } from "@shared/stream-format.ts";
@@ -32,11 +32,10 @@ export const CACHE_TEXT: Record<CacheState, string> = {
   unknown: "Cache unknown",
 };
 
-/** short service names in the stream name's tag: "[TB⚡]", "[RD❓]" */
-export const SERVICE_SHORT: Record<DebridProviderId, string> = {
-  torbox: "TB",
-  realdebrid: "RD",
-};
+/** short service names in the stream name's tag: "[TB⚡]", "[RD❓]" (descriptor `short`) */
+export const SERVICE_SHORT = Object.fromEntries(
+  DEBRID_PROVIDERS.map((id) => [id, debridInfo(id).short]),
+) as Record<DebridProviderId, string>;
 
 /** the library field's text (the Default style shows it as LIBRARY_NOTE) */
 export const LIBRARY_TEXT = "In your library";

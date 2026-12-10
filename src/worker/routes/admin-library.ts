@@ -6,8 +6,7 @@
 import { Hono } from "hono";
 import {
   createAccountSchema,
-  REALDEBRID_MAX_ADDONS,
-  REALDEBRID_MAX_ADDONS_MESSAGE,
+  debridInfo,
   updateAccountSchema,
   type AccountTestResult,
 } from "@shared/api.ts";
@@ -93,12 +92,9 @@ export function accountRoutes(sc: ServerCtx) {
     const body = await parseBody(c, updateAccountSchema);
     if (!body.ok) return body.res;
     const patch = body.data;
-    if (
-      cur.provider === "realdebrid" &&
-      patch.maxAddons !== undefined &&
-      patch.maxAddons !== REALDEBRID_MAX_ADDONS
-    ) {
-      return apiError(c, 400, REALDEBRID_MAX_ADDONS_MESSAGE);
+    const fixed = debridInfo(cur.provider).maxAddons;
+    if (fixed && patch.maxAddons !== undefined && patch.maxAddons !== fixed.fixed) {
+      return apiError(c, 400, fixed.reason);
     }
     const next: AccountRecord = { ...cur };
     if (patch.name !== undefined) next.name = patch.name;

@@ -10,6 +10,7 @@
  */
 import type { MediaRequest, ParsedRelease } from "./core/types.ts";
 import type { AddonRecord, Repo } from "./db/repo.ts";
+import { debridCapabilities } from "./debrid/registry.ts";
 import type { AppDeps } from "./deps.ts";
 import type { AppEnv } from "./lib/env.ts";
 import { pinSince } from "./pack-pin.ts";
@@ -93,7 +94,9 @@ export async function precacheNext(p: PrecacheInput): Promise<PrecacheOutcome> {
   const top = out.previewRows[0];
   if (!hash || !top) return "no-next";
   if (top.cached === true) return "cached";
-  if (top.cached === null || account.provider !== "torbox") return "unknown";
+  if (top.cached === null || !debridCapabilities(account.provider).uncachedDownloads) {
+    return "unknown";
+  }
   if (!(await p.underPersonCap())) return "person-limit";
   const debrid = deps.integrations.createDebridProvider(account.provider, account.apiKey, {
     selectFile: (files, t) => deps.engine.selectFile(files, t),
