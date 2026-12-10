@@ -81,7 +81,10 @@ describe("anime episode list", () => {
   });
 
   it("falls back to Kitsu's episode count when the total is unknown", () => {
-    expect(buildVideos(src({ count: 0, kitsu: [{ number: 1 }, { number: 2 }] }))).toHaveLength(2);
-    expect(buildVideos(src({ count: 0 }))).toEqual([]);
+    expect(buildVideos(src({ count: 0, kitsu: [{ number: 1 }] }))).toEqual([]);
+    expect(buildVideos(src({ count: null, kitsu: [{ number: 1 }, { number: 2 }] }))).toHaveLength(
+      2,
+    );
+    expect(buildVideos(src({ count: null }))).toEqual([]);
   });
 });

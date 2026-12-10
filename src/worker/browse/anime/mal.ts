@@ -2,8 +2,9 @@
  * MyAnimeList: the official API v2 (https://api.myanimelist.net/v2, header X-MAL-CLIENT-ID)
  * when the optional MAL_CLIENT_ID secret is set, else Jikan v4 (https://api.jikan.moe/v4,
  * keyless; 3 requests/s and 60/min, shared by every Cloudflare tenant: callers cache hard).
+ * Filtered lists (genre, status, order), characters and episode lists exist on Jikan only.
  */
-import type { BrowseType } from "@shared/browse.ts";
+import type { ANIME_GENRES, BrowseType } from "@shared/browse.ts";
 import type { BrowseCtx } from "../types.ts";
 import { idNum, plainText, yearOf, type AnimeItem, type AnimeKind } from "./item.ts";
 import { animeJson } from "./store.ts";
@@ -12,6 +13,30 @@ export const MAL_API = "https://api.myanimelist.net/v2";
 export const JIKAN_API = "https://api.jikan.moe/v4";
 const MAL_FIELDS = "alternative_titles,start_date,synopsis,genres,media_type,main_picture";
 type FetchCtx = Pick<BrowseCtx, "fetch" | "signal" | "now">;
+type JikanCtx = FetchCtx & Pick<BrowseCtx, "kv">;
+type AnimeGenre = (typeof ANIME_GENRES)[number];
+
+/** MyAnimeList's genre (and theme) ids of the manifest's genres ("Thriller" is "Suspense"). */
+export const MAL_GENRE_IDS: Record<AnimeGenre, number> = {
+  Action: 1,
+  Adventure: 2,
+  Comedy: 4,
+  Drama: 8,
+  Ecchi: 9,
+  Fantasy: 10,
+  Horror: 14,
+  "Mahou Shoujo": 66,
+  Mecha: 18,
+  Music: 19,
+  Mystery: 7,
+  Psychological: 40,
+  Romance: 22,
+  "Sci-Fi": 24,
+  "Slice of Life": 36,
+  Sports: 30,
+  Supernatural: 37,
+  Thriller: 41,
+};
 
 export type MalList =
   | { kind: "airing" }
@@ -19,6 +44,15 @@ export type MalList =
   | { kind: "top" }
   | { kind: "upcoming" }
   | { kind: "search"; text: string };
+
+/** A Jikan /anime query (Jikan only): by status, genre and first air date, in an order. */
+export interface JikanQuery {
+  status?: "airing" | "upcoming";
+  orderBy: "members" | "score";
+  genre?: number;
+  /** YYYY-MM-DD: started on or after */
+  startDate?: string;
+}
 
 export function malKind(mediaType: string | null | undefined): AnimeKind {
   switch ((mediaType ?? "").toLowerCase().replace(/\s+/g, "_")) {
@@ -36,10 +70,14 @@ export function malKind(mediaType: string | null | undefined): AnimeKind {
   }
 }
 
+const texts = (values: (string | null | undefined)[]) => [
+  ...new Set(values.map((v) => v?.trim() ?? "").filter(Boolean)),
+];
+
 interface MalNode {
   id?: number;
   title?: string;
-  alternative_titles?: { en?: string | null } | null;
+  alternative_titles?: { en?: string | null; ja?: string | null; synonyms?: string[] } | null;
   main_picture?: { medium?: string; large?: string } | null;
   synopsis?: string | null;
   start_date?: string | null;
@@ -50,11 +88,12 @@ interface MalNode {
 function fromMal(n: MalNode): AnimeItem {
   const poster = n.main_picture?.large ?? n.main_picture?.medium;
   const description = plainText(n.synopsis);
+  const alt = n.alternative_titles;
   return {
     kitsuId: null,
     malId: idNum(n.id),
-    anilistId: null,
-    title: (n.alternative_titles?.en || n.title || "").trim(),
+    title: (alt?.en || n.title || "").trim(),
+    titles: texts([n.title, alt?.ja, ...(alt?.synonyms ?? [])]),
     kind: malKind(n.media_type),
     ...(poster ? { poster } : {}),
     ...(description ? { description } : {}),
@@ -100,6 +139,8 @@ interface JikanAnime {
   mal_id?: number;
   title?: string;
   title_english?: string | null;
+  title_japanese?: string | null;
+  title_synonyms?: string[] | null;
   images?: { jpg?: { large_image_url?: string; image_url?: string } } | null;
   synopsis?: string | null;
   type?: string | null;
@@ -114,8 +155,8 @@ function fromJikan(a: JikanAnime): AnimeItem {
   return {
     kitsuId: null,
     malId: idNum(a.mal_id),
-    anilistId: null,
     title: (a.title_english || a.title || "").trim(),
+    titles: texts([a.title, a.title_japanese, ...(a.title_synonyms ?? [])]),
     kind: malKind(a.type),
     ...(poster ? { poster } : {}),
     ...(description ? { description } : {}),
@@ -124,9 +165,19 @@ function fromJikan(a: JikanAnime): AnimeItem {
   };
 }
 
+async function jikanPage(ctx: JikanCtx, url: URL, page: number, limit: number, adult: boolean) {
+  url.searchParams.set("page", String(page));
+  url.searchParams.set("limit", String(limit));
+  if (!adult) url.searchParams.set("sfw", "true");
+  const body = await animeJson<{ data?: JikanAnime[] }>(ctx, url.toString(), "Jikan", {
+    shareDown: ctx.kv,
+  });
+  return (body?.data ?? []).map(fromJikan);
+}
+
 /** One page of a list from Jikan (pages of `limit`, numbered from 1). */
-export async function jikanList(
-  ctx: FetchCtx & Pick<BrowseCtx, "kv">,
+export function jikanList(
+  ctx: JikanCtx,
   list: MalList,
   type: BrowseType,
   page: number,
@@ -149,13 +200,26 @@ export async function jikanList(
     url.searchParams.set("type", jikanType);
     if (list.kind !== "top") url.searchParams.set("filter", list.kind);
   }
-  url.searchParams.set("page", String(page));
-  url.searchParams.set("limit", String(limit));
-  if (!includeAdult) url.searchParams.set("sfw", "true");
-  const body = await animeJson<{ data?: JikanAnime[] }>(ctx, url.toString(), "Jikan", {
-    shareDown: ctx.kv,
-  });
-  return (body?.data ?? []).map(fromJikan);
+  return jikanPage(ctx, url, page, limit, includeAdult);
+}
+
+/** One page of a Jikan /anime query, most members (or best score) first. */
+export function jikanQuery(
+  ctx: JikanCtx,
+  q: JikanQuery,
+  type: BrowseType,
+  page: number,
+  limit: number,
+  includeAdult: boolean,
+): Promise<AnimeItem[]> {
+  const url = new URL(`${JIKAN_API}/anime`);
+  url.searchParams.set("type", type === "movie" ? "movie" : "tv");
+  if (q.status) url.searchParams.set("status", q.status);
+  if (q.genre) url.searchParams.set("genres", String(q.genre));
+  if (q.startDate) url.searchParams.set("start_date", q.startDate);
+  url.searchParams.set("order_by", q.orderBy);
+  url.searchParams.set("sort", "desc");
+  return jikanPage(ctx, url, page, limit, includeAdult);
 }
 
 /** most characters a meta lists */
@@ -183,10 +247,7 @@ export function displayName(name: string | undefined): string {
 }
 
 /** Main characters first, from Jikan (GET /anime/<mal id>/characters, keyless). */
-export async function jikanCast(
-  ctx: FetchCtx & Pick<BrowseCtx, "kv">,
-  malId: number,
-): Promise<AnimeCredit[]> {
+export async function jikanCast(ctx: JikanCtx, malId: number): Promise<AnimeCredit[]> {
   const body = await animeJson<{ data?: JikanCharacter[] }>(
     ctx,
     `${JIKAN_API}/anime/${malId}/characters`,
@@ -208,4 +269,31 @@ export async function jikanCast(
     if (out.length >= MAX_CAST) break;
   }
   return out;
+}
+
+interface EpisodesPage {
+  data?: { mal_id?: number; aired?: string | null }[];
+  pagination?: { last_visible_page?: number };
+}
+
+/**
+ * How many episodes have aired, from MyAnimeList's episode list (GET /anime/<id>/episodes,
+ * 100 a page; MyAnimeList lists an episode once it airs): the highest number on the last
+ * page that is not dated later than now. Null when MyAnimeList lists none.
+ */
+export async function jikanAiredCount(ctx: JikanCtx, malId: number): Promise<number | null> {
+  const page = (n: number) =>
+    animeJson<EpisodesPage>(ctx, `${JIKAN_API}/anime/${malId}/episodes?page=${n}`, "Jikan", {
+      shareDown: ctx.kv,
+    });
+  const first = await page(1);
+  const last = Math.max(1, Math.floor(Number(first?.pagination?.last_visible_page) || 1));
+  const rows = (last > 1 ? await page(last) : first)?.data ?? [];
+  let count = 0;
+  for (const r of rows) {
+    const n = idNum(r.mal_id);
+    const at = r.aired ? Date.parse(r.aired) : NaN;
+    if (n && !(at > ctx.now)) count = Math.max(count, n);
+  }
+  return count || null;
 }

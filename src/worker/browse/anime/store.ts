@@ -1,5 +1,5 @@
 /**
- * Caching and politeness for the anime services (AniList ~90 req/min, Jikan 3/s and 60/min,
+ * Caching and politeness for the anime services (Jikan 3/s and 60/min,
  * Kitsu), all reached from Cloudflare's shared egress addresses:
  * - staleCached: a KV entry is fresh for `freshS` (or what `freshFor` says of the value), then
  *   served stale while one background refresh runs; it is kept for `keepS`, so a failing or
@@ -11,7 +11,7 @@
 import { fetchJson, HttpError, type HttpOptions } from "../../lib/http.ts";
 import type { BrowseCtx } from "../types.ts";
 
-export const ANIME_KV_PREFIX = "browse:anime:v3:";
+export const ANIME_KV_PREFIX = "browse:anime:v4:";
 /** how long a host that failed (429, 5xx, timeout, unreachable) is skipped */
 export const COOLDOWN_MS = 60_000;
 /** timeout of one anime service call (a row may ask three services within the 8 s budget) */
@@ -112,7 +112,7 @@ export async function staleCached<T>(
 /** 403, 429, 5xx, timeouts and network failures: the service refuses us, is overloaded or down. */
 function restsHost(err: HttpError): boolean {
   if (err.kind === "timeout" || err.kind === "network") return true;
-  // 403: AniList answers a blocked or "temporarily disabled" address so
+  // 403: a service that blocks an address (as AniList does Cloudflare's) answers so
   return err.status === 403 || err.status === 429 || (err.status !== null && err.status >= 500);
 }
 

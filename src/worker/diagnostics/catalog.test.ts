@@ -26,7 +26,6 @@ const GOOD: Record<string, unknown> = {
   "api.myanimelist.net": { title: "Cowboy Bebop" },
   "api.jikan.moe": { data: { title: "Cowboy Bebop" } },
   "kitsu.io": { data: { attributes: { canonicalTitle: "Cowboy Bebop" } } },
-  "graphql.anilist.co": { data: { Media: { title: { romaji: "Cowboy Bebop" } } } },
   "raw.githubusercontent.com": '{\n  "1": { "tvdb_id": 76885, "mal_id": "1" },',
   "api.github.com": "a".repeat(40),
   "movies-api.accel.li": {
@@ -62,7 +61,6 @@ const EMPTY: Record<string, unknown> = {
   "api.myanimelist.net": {},
   "api.jikan.moe": { data: { title: "Trigun" } },
   "kitsu.io": { data: null },
-  "graphql.anilist.co": { data: { Media: null } },
   "raw.githubusercontent.com": "<html>not here</html>",
   "api.github.com": "not a sha",
   "movies-api.accel.li": { data: { movie_count: 0 } },
@@ -131,7 +129,6 @@ describe("provider checks against normal answers", () => {
       "mal",
       "jikan",
       "kitsu",
-      "anilist",
       "anime-ids",
       "github",
       "yts",

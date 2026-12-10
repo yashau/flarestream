@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { findCatalog, type BrowseType } from "@shared/browse.ts";
 import type { CatalogQuery } from "../types.ts";
 import { animeCatalogs, FRESH_S } from "./catalogs.ts";
-import { fakeCtx, json429, mappings, media, NOW, type Route } from "./fake.ts";
+import { fakeCtx, jikanAnime, json429, mappings, NOW, type Fake, type Route } from "./fake.ts";
 import { resetAnimeStore } from "./store.ts";
 
 function query(
@@ -15,15 +15,22 @@ function query(
   return { def, extra: { genre: null, search: null, skip: 0, ...extra } };
 }
 
-const isAnilist = (u: URL) => u.host === "graphql.anilist.co";
+const isJikan = (u: URL) => u.host === "api.jikan.moe";
 const isKitsuMap = (u: URL) => u.host === "kitsu.io" && u.pathname.endsWith("/mappings");
+const isKitsuList = (u: URL) => u.host === "kitsu.io" && u.pathname === "/api/edge/anime";
+const kitsuItem = (id: string, title: string, subtype = "TV") => ({
+  id,
+  attributes: { canonicalTitle: title, subtype },
+});
+const jikanCalls = (f: Fake) => f.calls.filter((c) => isJikan(c.url));
 
-/** AniList lists answer `items`; Kitsu maps MAL 1001 → kitsu 77; everything else 404. */
-const anilistRoute =
+/** Jikan answers `items`; Kitsu maps MAL 1001 → kitsu 77 and lists one entry; else 404. */
+const jikanRoute =
   (items: unknown[]): Route =>
   (u) => {
-    if (isAnilist(u)) return { data: { Page: { media: items } } };
+    if (isJikan(u)) return { data: items };
     if (isKitsuMap(u)) return mappings([[1001, 77]]);
+    if (isKitsuList(u)) return { data: [kitsuItem("9", "Kitsu Nine")] };
     return undefined;
   };
 
@@ -31,57 +38,66 @@ beforeEach(() => resetAnimeStore());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("anime catalogs", () => {
-  it("lists AniList trending with Kitsu ids where Kitsu maps them, then serves KV", async () => {
-    const f = fakeCtx(anilistRoute([media(1), media(2), media(3, { format: "MOVIE" })]));
+  it("lists Trending as what airs now by audience, with Kitsu ids, then serves KV", async () => {
+    const f = fakeCtx(
+      jikanRoute([jikanAnime(1001), jikanAnime(1002), jikanAnime(1003, { type: "Movie" })]),
+    );
     const page = await animeCatalogs.list(query("fs.anime.trending"), f.ctx);
     expect(page.metas.map((m) => m.id)).toEqual(["kitsu:77", "mal:1002"]);
     expect(page.metas[0]).toEqual({
       id: "kitsu:77",
       type: "series",
-      name: "Anime 1",
-      poster: "https://img.example/1.jpg",
+      name: "Anime 1001",
+      poster: "https://img.example/1001.jpg",
       posterShape: "poster",
-      description: "A story.\nMore & more.",
+      description: "A story.",
       releaseInfo: "2026",
       genres: ["Action"],
     });
-    const gql = f.calls[0]?.body as { variables: Record<string, unknown> };
-    expect(gql.variables).toMatchObject({ sort: ["TRENDING_DESC"], page: 1, perPage: 20 });
-    expect(gql.variables).toMatchObject({ isAdult: false, format: ["TV", "TV_SHORT", "ONA"] });
-    expect(gql.variables).not.toHaveProperty("genre");
+    const list = f.calls[0]?.url;
+    expect(list?.pathname).toBe("/v4/anime");
+    expect(Object.fromEntries(list?.searchParams ?? [])).toMatchObject({
+      status: "airing",
+      order_by: "members",
+      sort: "desc",
+      type: "tv",
+      page: "1",
+      limit: "20",
+      sfw: "true",
+    });
     const mapUrl = f.calls[1]?.url;
     expect(mapUrl?.searchParams.get("filter[externalId]")).toBe("1001,1002");
     // Kitsu only sends the mapping's item (the Kitsu id) when it is included
     expect(mapUrl?.searchParams.get("include")).toBe("item");
-    // measured: a cold page costs 2 remote calls (AniList + one Kitsu mapping batch)
+    // measured: a cold page costs 2 remote calls (Jikan + one Kitsu mapping batch)
     expect(f.calls).toHaveLength(2);
     await animeCatalogs.list(query("fs.anime.trending"), f.ctx);
     expect(f.calls).toHaveLength(2);
+    // This Season is another list: this season's premieres
+    await animeCatalogs.list(query("fs.anime.season"), f.ctx);
+    expect(f.calls[2]?.url.pathname).toBe("/v4/seasons/2026/fall");
+    expect(f.calls.some((c) => c.url.host === "graphql.anilist.co")).toBe(false);
   });
 
-  it("falls back to this season's most followed titles for Trending, never an all-time list", async () => {
-    const f = fakeCtx((u) => {
-      if (u.host === "graphql.anilist.co") return new Response("{}", { status: 403 });
-      if (u.host === "api.jikan.moe") return { data: [{ mal_id: 6, title: "Six", type: "TV" }] };
-      if (isKitsuMap(u)) return { data: [] };
-      return { data: [{ id: "1", attributes: { canonicalTitle: "All-time", subtype: "TV" } }] };
-    });
+  it("falls back to Kitsu's airing shows for Trending, never an all-time list", async () => {
+    const f = fakeCtx((u) => (isJikan(u) ? json429() : jikanRoute([])(u, null)));
     const page = await animeCatalogs.list(query("fs.anime.trending"), f.ctx);
-    expect(page.metas.map((m) => m.id)).toEqual(["mal:6"]);
-    const jikan = f.calls.find((c) => c.url.host === "api.jikan.moe")?.url;
-    expect(jikan?.pathname).toBe("/v4/seasons/2026/fall");
-    expect(f.calls.some((c) => c.url.pathname.includes("/trending/"))).toBe(false);
-    // AniList refused (403): it rests, so the next row goes straight to its next service
-    const before = f.calls.filter((c) => c.url.host === "graphql.anilist.co").length;
-    await animeCatalogs.list(query("fs.anime.upcoming"), f.ctx);
-    expect(f.calls.filter((c) => c.url.host === "graphql.anilist.co")).toHaveLength(before);
+    expect(page.metas.map((m) => m.id)).toEqual(["kitsu:9"]);
+    const kitsu = f.calls.find((c) => isKitsuList(c.url))?.url;
+    expect(kitsu?.searchParams.get("filter[status]")).toBe("current");
+    expect(kitsu?.searchParams.get("sort")).toBe("-userCount");
+    expect(f.calls.some((c) => c.url.pathname.includes("/trending"))).toBe(false);
+    // Airing Now falls back to Kitsu's airing shows too, best rated first: a different list
+    await animeCatalogs.list(query("fs.anime.airing"), f.ctx);
+    const airing = f.calls.filter((c) => isKitsuList(c.url))[1]?.url;
+    expect(airing?.searchParams.get("sort")).toBe("-averageRating");
   });
 
   it("uses the official MyAnimeList API with MAL_CLIENT_ID, Jikan without it", async () => {
     const malRoute: Route = (u) => {
       if (u.host === "api.myanimelist.net")
         return { data: [{ node: { id: 5, title: "Five", media_type: "tv" } }] };
-      if (u.host === "api.jikan.moe") return { data: [{ mal_id: 6, title: "Six", type: "TV" }] };
+      if (isJikan(u)) return { data: [jikanAnime(6)] };
       if (isKitsuMap(u)) return { data: [] };
       return undefined;
     };
@@ -104,45 +120,39 @@ describe("anime catalogs", () => {
     expect(jikan?.searchParams.get("sfw")).toBe("true");
   });
 
-  it("falls through to AniList when Jikan is rate-limited, and rests Jikan after", async () => {
-    const route: Route = (u) => {
-      if (u.host === "api.jikan.moe") return json429();
-      return anilistRoute([media(1)])(u, null);
-    };
-    const f = fakeCtx(route);
+  it("falls through to Kitsu when Jikan is rate-limited, and rests Jikan after", async () => {
+    const f = fakeCtx((u) => (isJikan(u) ? json429() : jikanRoute([])(u, null)));
     const page = await animeCatalogs.list(query("fs.anime.season"), f.ctx);
-    expect(page.metas.map((m) => m.id)).toEqual(["kitsu:77"]);
-    const gql = f.calls.find((c) => isAnilist(c.url))?.body as { variables: object };
-    expect(gql.variables).toMatchObject({ season: "FALL", seasonYear: 2026 });
-    const jikanCalls = () => f.calls.filter((c) => c.url.host === "api.jikan.moe").length;
-    expect(jikanCalls()).toBe(1);
+    expect(page.metas.map((m) => m.id)).toEqual(["kitsu:9"]);
+    const kitsu = f.calls.find((c) => isKitsuList(c.url))?.url;
+    expect(kitsu?.searchParams.get("filter[season]")).toBe("fall");
+    expect(kitsu?.searchParams.get("filter[seasonYear]")).toBe("2026");
+    expect(jikanCalls(f)).toHaveLength(1);
     await animeCatalogs.list(query("fs.anime.top"), f.ctx);
-    expect(jikanCalls()).toBe(1);
+    expect(jikanCalls(f)).toHaveLength(1);
   });
 
   it("marks Jikan down for every isolate, so other rows skip it at once", async () => {
-    const route: Route = (u) => {
-      if (u.host === "api.jikan.moe") return new Response("{}", { status: 504 });
-      return anilistRoute([media(1)])(u, null);
-    };
-    const f = fakeCtx(route);
+    const f = fakeCtx((u) =>
+      isJikan(u) ? new Response("{}", { status: 504 }) : jikanRoute([])(u, null),
+    );
     await animeCatalogs.list(query("fs.anime.airing"), f.ctx);
     resetAnimeStore(); // another isolate: no in-memory cooldown, same KV
     const page = await animeCatalogs.list(query("fs.anime.top"), f.ctx);
-    expect(page.metas.map((m) => m.id)).toEqual(["kitsu:77"]);
-    expect(f.calls.filter((c) => c.url.host === "api.jikan.moe")).toHaveLength(1);
+    expect(page.metas.map((m) => m.id)).toEqual(["kitsu:9"]);
+    expect(jikanCalls(f)).toHaveLength(1);
     // once the marker has passed, Jikan is asked again
     resetAnimeStore();
     f.ctx.now = NOW + 61_000;
     await animeCatalogs.list(query("fs.anime.season"), f.ctx);
-    expect(f.calls.filter((c) => c.url.host === "api.jikan.moe")).toHaveLength(2);
+    expect(jikanCalls(f)).toHaveLength(2);
   });
 
   it("gives a page built while Kitsu's id lookup failed a one-hour life", async () => {
     let kitsuUp = false;
     const f = fakeCtx((u) => {
       if (isKitsuMap(u) && !kitsuUp) return new Response("{}", { status: 503 });
-      return anilistRoute([media(1)])(u, null);
+      return jikanRoute([jikanAnime(1001)])(u, null);
     });
     const q = query("fs.anime.trending");
     const partial = await animeCatalogs.list(q, f.ctx);
@@ -166,7 +176,7 @@ describe("anime catalogs", () => {
 
   it("serves the stored page when every service fails, and refreshes stale pages later", async () => {
     let up = true;
-    const route: Route = (u) => (up ? anilistRoute([media(1)])(u, null) : json429());
+    const route: Route = (u) => (up ? jikanRoute([jikanAnime(1001)])(u, null) : json429());
     const f = fakeCtx(route);
     const q = query("fs.anime.upcoming");
     expect((await animeCatalogs.list(q, f.ctx)).metas).toHaveLength(1);
@@ -191,19 +201,82 @@ describe("anime catalogs", () => {
     expect(s.metas).toEqual([]);
   });
 
-  it("filters by genre through AniList and pages by skip", async () => {
-    const f = fakeCtx(anilistRoute([media(1)]));
-    await animeCatalogs.list(query("fs.anime.top", "series", { genre: "Mecha", skip: 40 }), f.ctx);
-    expect(f.calls[0]?.body).toMatchObject({
-      variables: { genre: "Mecha", sort: ["SCORE_DESC"], page: 3 },
+  it("filters every row by genre: Jikan's genre ids, then Kitsu's categories", async () => {
+    const f = fakeCtx(jikanRoute([jikanAnime(1001)]));
+    const top = await animeCatalogs.list(
+      query("fs.anime.top", "series", { genre: "Mecha", skip: 40 }),
+      f.ctx,
+    );
+    expect(top.metas.map((m) => m.id)).toEqual(["kitsu:77"]);
+    expect(Object.fromEntries(f.calls[0]?.url.searchParams ?? [])).toMatchObject({
+      genres: "18",
+      order_by: "score",
+      page: "3",
     });
+    const trending = await animeCatalogs.list(
+      query("fs.anime.trending", "series", { genre: "Action" }),
+      f.ctx,
+    );
+    expect(trending.metas).toHaveLength(1);
+    const call = jikanCalls(f)[1]?.url;
+    expect(call?.searchParams.get("genres")).toBe("1");
+    expect(call?.searchParams.get("status")).toBe("airing");
+
+    resetAnimeStore();
+    const down = fakeCtx((u) => (isJikan(u) ? json429() : jikanRoute([])(u, null)));
+    const comedy = await animeCatalogs.list(
+      query("fs.anime.upcoming", "series", { genre: "Comedy" }),
+      down.ctx,
+    );
+    expect(comedy.metas.map((m) => m.id)).toEqual(["kitsu:9"]);
+    const kitsu = down.calls.find((c) => isKitsuList(c.url))?.url;
+    expect(kitsu?.searchParams.get("filter[categories]")).toBe("comedy");
+    expect(kitsu?.searchParams.get("filter[status]")).toBe("upcoming");
+  });
+
+  it("lists Upcoming from MyAnimeList, by English title where there is one", async () => {
+    const f = fakeCtx(
+      jikanRoute([
+        jikanAnime(1001, {
+          title: "Sekai Saikou no Ansatsusha 2nd Season",
+          title_english: "The World's Finest Assassin Season 2",
+        }),
+      ]),
+    );
+    const page = await animeCatalogs.list(query("fs.anime.upcoming"), f.ctx);
+    expect(page.metas.map((m) => m.name)).toEqual(["The World's Finest Assassin Season 2"]);
+    expect(f.calls[0]?.url.pathname).toBe("/v4/top/anime");
+    expect(f.calls[0]?.url.searchParams.get("filter")).toBe("upcoming");
+  });
+
+  it("keeps only search results whose titles hold every word of the query", async () => {
+    const movies = [
+      jikanAnime(1001, { type: "Movie", title: "Kimi no Na wa.", title_english: "Your Name." }),
+      jikanAnime(1002, { type: "Movie", title: "Bleach: Memories of Nobody" }),
+      jikanAnime(1003, { type: "Movie", title: "Digimon Adventure: Our War Game!" }),
+      jikanAnime(1004, { type: "Movie", title: "Name of the Wind", title_english: null }),
+    ];
+    const f = fakeCtx(jikanRoute(movies));
+    const page = await animeCatalogs.list(
+      query("fs.anime.search", "movie", { search: "your name" }),
+      f.ctx,
+    );
+    expect(page.metas.map((m) => m.name)).toEqual(["Your Name."]);
+    // the romaji title matches too
+    const romaji = await animeCatalogs.list(
+      query("fs.anime.search", "movie", { search: "kimi no na" }),
+      f.ctx,
+    );
+    expect(romaji.metas.map((m) => m.id)).toEqual(["kitsu:77"]);
+    // the default engine is MyAnimeList: AniList is never asked
+    expect(f.calls[0]?.url.host).toBe("api.jikan.moe");
+    expect(f.calls.some((c) => c.url.host === "graphql.anilist.co")).toBe(false);
   });
 
   it("searches with the addon's engine first, specials included for series", async () => {
     const route: Route = (u) => {
-      if (u.host === "kitsu.io" && u.pathname.endsWith("/anime"))
-        return { data: [{ id: "9", attributes: { canonicalTitle: "Nine", subtype: "OVA" } }] };
-      return anilistRoute([media(1)])(u, null);
+      if (isKitsuList(u)) return { data: [kitsuItem("9", "Nine", "OVA")] };
+      return jikanRoute([jikanAnime(1001)])(u, null);
     };
     const f = fakeCtx(route, { settings: { animeSearch: "kitsu" } });
     const page = await animeCatalogs.list(
@@ -213,6 +286,6 @@ describe("anime catalogs", () => {
     expect(page.metas.map((m) => m.id)).toEqual(["kitsu:9"]);
     expect(f.calls[0]?.url.searchParams.get("filter[text]")).toBe("nine");
     expect(f.calls[0]?.url.searchParams.get("filter[subtype]")).toBe("TV,ONA,OVA,special");
-    expect(f.calls.some((c) => isAnilist(c.url))).toBe(false);
+    expect(jikanCalls(f)).toHaveLength(0);
   });
 });
