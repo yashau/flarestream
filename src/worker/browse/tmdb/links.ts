@@ -7,59 +7,18 @@
  * turns into a link to this addon's own Discover catalog (its manifest URL holds the token),
  * and the region's certification and the cast count are picked per request too.
  */
-import { TMDB_MOVIE_GENRES, TMDB_SERIES_GENRES, type BrowseType } from "@shared/browse.ts";
+import type { BrowseType } from "@shared/browse.ts";
 import type { Enricher, MetaDetail, MetaLink, PersonCredit } from "../types.ts";
+import { genreNames } from "./genres.ts";
 
 /** the Discover catalog genre links open */
 export const GENRE_CATALOG_ID = "fs.tmdb.genre";
 /** genre link url in a cached meta: "fs-genre:<type>/<English genre name>" */
 export const GENRE_LINK_PREFIX = "fs-genre:";
 
-/** TMDB genre id → the English name our Discover catalog lists (ids are stable). */
-const MOVIE_GENRE_IDS: Record<number, (typeof TMDB_MOVIE_GENRES)[number]> = {
-  28: "Action",
-  12: "Adventure",
-  16: "Animation",
-  35: "Comedy",
-  80: "Crime",
-  99: "Documentary",
-  18: "Drama",
-  10751: "Family",
-  14: "Fantasy",
-  36: "History",
-  27: "Horror",
-  10402: "Music",
-  9648: "Mystery",
-  10749: "Romance",
-  878: "Science Fiction",
-  10770: "TV Movie",
-  53: "Thriller",
-  10752: "War",
-  37: "Western",
-};
-
-const SERIES_GENRE_IDS: Record<number, (typeof TMDB_SERIES_GENRES)[number]> = {
-  10759: "Action & Adventure",
-  16: "Animation",
-  35: "Comedy",
-  80: "Crime",
-  99: "Documentary",
-  18: "Drama",
-  10751: "Family",
-  10762: "Kids",
-  9648: "Mystery",
-  10763: "News",
-  10764: "Reality",
-  10765: "Sci-Fi & Fantasy",
-  10766: "Soap",
-  10767: "Talk",
-  10768: "War & Politics",
-  37: "Western",
-};
-
+/** The English name our Discover catalog lists for a TMDB genre id. */
 export function englishGenre(type: BrowseType, id: number | undefined): string | undefined {
-  if (typeof id !== "number") return undefined;
-  return type === "movie" ? MOVIE_GENRE_IDS[id] : SERIES_GENRE_IDS[id];
+  return typeof id === "number" ? genreNames(type, [id])[0] : undefined;
 }
 
 /** Genre links (shown name: the localized one) with placeholder urls. */
