@@ -13,7 +13,9 @@ import { MAX_OUTBOUND_CONNECTIONS } from "./lib/http.ts";
 import { searchStreams } from "./pipeline.ts";
 import { json, mockFetch, type RecordedRequest } from "./sources/fetch-mock.ts";
 import type { AddonRecord } from "./db/repo.ts";
-import { makeEnv } from "./routes/test-fakes.ts";
+import { MemoryRepo } from "./db/memory-repo.ts";
+import { encryptSecret } from "./lib/crypto.ts";
+import { makeEnv, TEST_ENCRYPTION_KEY } from "./routes/test-fakes.ts";
 
 const ADDON: AddonRecord = {
   id: "ad1",
@@ -30,8 +32,28 @@ const ADDON: AddonRecord = {
   lastSeenAt: null,
 };
 
+const REQ: MediaRequest = {
+  type: "series",
+  rawId: "tt0903747:1:2",
+  imdbId: "tt0903747",
+  tmdbId: null,
+  tvdbId: null,
+  season: 1,
+  episode: 2,
+};
 const RELEASES = 30;
 const hashFor = (i: number) => i.toString(16).padStart(40, "0");
+
+const TORZNAB_CAPS =
+  '<caps><searching><search available="yes" supportedParams="q"/>' +
+  '<tv-search available="yes" supportedParams="q,season,ep,imdbid"/></searching></caps>';
+const TORZNAB_RSS = `<rss><channel>${Array.from(
+  { length: 10 },
+  (_, i) =>
+    `<item><title>Breaking.Bad.S01E02.720p.HDTV-T${i}</title><size>${5e8 + i}</size>` +
+    `<torznab:attr name="infohash" value="${(0x1000 + i).toString(16).padStart(40, "0")}"/>` +
+    `<torznab:attr name="seeders" value="${i}"/></item>`,
+).join("")}</channel></rss>`;
 
 function network() {
   let inFlight = 0;
@@ -72,6 +94,20 @@ function network() {
     if (host === "api.torbox.app" && pathname.endsWith("/torrents/checkcached")) {
       return json({ success: true, error: null, data: [] });
     }
+    if (host === "api.torbox.app" && pathname.endsWith("/torrents/mylist")) {
+      return json({ success: true, data: [] });
+    }
+    if (host === "jackett.example") {
+      if (req.url.searchParams.get("t") === "caps") return new Response(TORZNAB_CAPS);
+      return new Response(TORZNAB_RSS);
+    }
+    if (host === "addon.example") {
+      return json({
+        streams: [
+          { title: "Breaking.Bad.S01E02.2160p.WEB-DL\n👤 9 💾 4 GB", infoHash: hashFor(0) },
+        ],
+      });
+    }
     throw new Error(`unexpected request ${req.method} ${host}${pathname}`);
   };
   mockFetch(async (req) => {
@@ -95,15 +131,7 @@ describe("pipeline outbound concurrency", () => {
   it(`never has more than ${MAX_OUTBOUND_CONNECTIONS} fetches in flight`, async () => {
     expect(MAX_OUTBOUND_CONNECTIONS).toBeLessThan(6);
     const net = network();
-    const req: MediaRequest = {
-      type: "series",
-      rawId: "tt0903747:1:2",
-      imdbId: "tt0903747",
-      tmdbId: null,
-      tvdbId: null,
-      season: 1,
-      episode: 2,
-    };
+    const req = REQ;
     const out = await searchStreams({
       addon: ADDON,
       account: { id: "acc1", provider: "torbox", apiKey: "tb-key-123456" },
@@ -121,6 +149,64 @@ describe("pipeline outbound concurrency", () => {
     ]);
     expect(out.totalFound).toBe(RELEASES);
     expect(out.warnings).toEqual([]);
+    expect(net.peak()).toBe(MAX_OUTBOUND_CONNECTIONS);
+  });
+
+  it("stays within the limit with torznab, addon, library and learned sources too", async () => {
+    const net = network();
+    const repo = new MemoryRepo();
+    const at = "2026-12-10T00:00:00.000Z";
+    const base = { enabled: true, keyHint: null, createdAt: at, updatedAt: at, config: {} };
+    await repo.insertSource({
+      ...base,
+      id: "s-j",
+      kind: "torznab",
+      name: "Jackett",
+      position: 0,
+      config: { url: "https://jackett.example/torznab" },
+      secretEnc: await encryptSecret("jk-0123456789", TEST_ENCRYPTION_KEY),
+    });
+    await repo.insertSource({
+      ...base,
+      id: "s-a",
+      kind: "stremio-addon",
+      name: "Public",
+      position: 1,
+      secretEnc: await encryptSecret("https://addon.example/manifest.json", TEST_ENCRYPTION_KEY),
+    });
+    await repo.insertSource({
+      ...base,
+      id: "s-l",
+      kind: "debrid-library",
+      name: "Library",
+      position: 2,
+      secretEnc: null,
+    });
+    const out = await searchStreams({
+      addon: ADDON,
+      account: { id: "acc1", provider: "torbox", apiKey: "tb-key-123456" },
+      req: REQ,
+      env: makeEnv({ TMDB_API_KEY: "" }),
+      deps: { engine, integrations, builtinTemplates: [] },
+      origin: "https://flare.example.com",
+      useCache: false,
+      repo,
+    });
+    expect([...net.hosts].sort()).toEqual([
+      "addon.example",
+      "api.torbox.app",
+      "jackett.example",
+      "prowlarr.example.com",
+      "v3-cinemeta.strem.io",
+    ]);
+    expect(out.warnings).toEqual([]);
+    expect(out.sourceRuns?.map((r) => [r.label, r.count])).toEqual([
+      ["learned", 0],
+      ["Prowlarr", RELEASES],
+      ["torznab:Jackett", 40],
+      ["stremio-addon:Public", 1],
+      ["debrid-library:Library", 0],
+    ]);
     expect(net.peak()).toBe(MAX_OUTBOUND_CONNECTIONS);
   });
 });

@@ -25,6 +25,29 @@ export default defineConfig({
     tailwindcss(),
     ...(isTest ? [] : [cloudflare()]),
   ],
+  environments: {
+    client: {
+      build: {
+        rolldownOptions: {
+          output: {
+            // Routes are already lazy (autoCodeSplitting). What remains in the entry is the
+            // framework every page needs, so it goes into long-cached vendor chunks instead of
+            // one 600 kB file. Only packages the shell itself loads are grouped: grouping a
+            // package that only lazy routes use would make the entry load it up front.
+            codeSplitting: {
+              groups: [
+                { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+                {
+                  name: "tanstack",
+                  test: /node_modules[\\/]@tanstack[\\/](react-router|router-core|history|react-query|query-core)[\\/]/,
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       "@shared": fileURLToPath(new URL("./src/shared", import.meta.url)),

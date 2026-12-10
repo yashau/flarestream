@@ -43,14 +43,21 @@ export function ChipInput({
   return (
     <div className="flex flex-col gap-2">
       {value.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5" aria-label="Current values">
+        <ul
+          className="flex flex-wrap gap-1.5 pointer-coarse:gap-x-2 pointer-coarse:gap-y-3"
+          aria-label="Current values"
+        >
           {value.map((chip) => (
             <li key={chip}>
-              <Badge variant="secondary" className="h-6 gap-1 pr-1">
+              <Badge
+                variant="secondary"
+                className="h-6 gap-1 overflow-visible pr-1 pointer-coarse:h-8 pointer-coarse:pr-0 pointer-coarse:text-sm"
+              >
                 {chip}
                 <button
                   type="button"
-                  className="rounded-full p-0.5 hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  // the badge clips by default; visible overflow lets the invisible hit area reach 44 px on touch
+                  className="relative grid place-items-center rounded-full p-0.5 after:absolute after:-inset-1.5 hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:size-8"
                   aria-label={`Remove ${chip}`}
                   onClick={() => onChange(value.filter((v) => v !== chip))}
                 >

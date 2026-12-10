@@ -29,27 +29,44 @@ const httpUrl = z
   .url()
   .max(2048)
   .refine((u) => /^https?:\/\//i.test(u), "must be an http(s) URL");
-const timeoutMs = z.number().int().min(SOURCE_TIMEOUT_MIN_MS).max(SOURCE_TIMEOUT_MAX_MS);
+/** optional fields carry their description on the optional wrapper (what the UI reads) */
+const timeoutMs = z
+  .number()
+  .int()
+  .min(SOURCE_TIMEOUT_MIN_MS)
+  .max(SOURCE_TIMEOUT_MAX_MS)
+  .optional()
+  .describe("Timeout in milliseconds (default 8000)");
 /** Newznab/Torznab category ids, e.g. 2000 (movies), 5000 (TV) */
-const categories = z.array(z.number().int().min(0).max(999_999)).max(50);
+const categories = z
+  .array(z.number().int().min(0).max(999_999))
+  .max(50)
+  .optional()
+  .describe("Category ids to search, e.g. 2000 (movies) and 5000 (TV); empty = all");
 
-/** Config stored in D1 as JSON (never secret: secrets go in the encrypted `secret`). */
+/**
+ * Config stored in D1 as JSON (never secret: secrets go in the encrypted `secret`).
+ * Every field carries a `.describe()` text: the admin UI builds its forms from them.
+ */
 export const SOURCE_CONFIG_SCHEMAS = {
   /** Prowlarr's own search API (url = Prowlarr base URL; secret = API key) */
-  prowlarr: z.object({ url: httpUrl, timeoutMs: timeoutMs.optional() }),
+  prowlarr: z.object({
+    url: httpUrl.describe("Prowlarr URL, e.g. https://prowlarr.example.com"),
+    timeoutMs,
+  }),
   /** any Torznab endpoint (url = the endpoint, e.g. …/api/v2.0/indexers/all/results/torznab) */
   torznab: z.object({
-    url: httpUrl,
-    categories: categories.optional(),
-    timeoutMs: timeoutMs.optional(),
+    url: httpUrl.describe("Torznab endpoint URL (the feed URL your indexer app shows)"),
+    categories,
+    timeoutMs,
   }),
   /**
    * any Stremio stream addon. Its URL often carries private configuration, so the URL
    * itself is the secret (manifest URL or base URL); the config holds no URL.
    */
-  "stremio-addon": z.object({ timeoutMs: timeoutMs.optional() }),
+  "stremio-addon": z.object({ timeoutMs }),
   /** the playing addon's own debrid account library (TorBox / Real-Debrid); no settings */
-  "debrid-library": z.object({ timeoutMs: timeoutMs.optional() }),
+  "debrid-library": z.object({ timeoutMs }),
   /** our own database of hashes learned from earlier searches and plays (built in) */
   learned: z.object({}),
   /**
@@ -58,17 +75,24 @@ export const SOURCE_CONFIG_SCHEMAS = {
    * anime); filter: 0 none, 1 no remakes, 2 trusted uploaders only.
    */
   nyaa: z.object({
-    url: httpUrl.optional(),
+    url: httpUrl.optional().describe("Nyaa URL or a mirror (default https://nyaa.si)"),
     categories: z
       .array(z.string().regex(/^\d_\d$/, "a Nyaa category such as 1_2"))
       .min(1)
       .max(5)
-      .optional(),
-    filter: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
-    timeoutMs: timeoutMs.optional(),
+      .optional()
+      .describe('Nyaa categories, e.g. "1_2" (anime, English-translated) or "1_0" (all anime)'),
+    filter: z
+      .union([z.literal(0), z.literal(1), z.literal(2)])
+      .optional()
+      .describe("0 = no filter, 1 = no remakes, 2 = trusted uploaders only (default 0)"),
+    timeoutMs,
   }),
   /** SeaDex best-release lists by AniList id (url default SEADEX_DEFAULT_URL) */
-  seadex: z.object({ url: httpUrl.optional(), timeoutMs: timeoutMs.optional() }),
+  seadex: z.object({
+    url: httpUrl.optional().describe("SeaDex URL (default https://seadex.moe)"),
+    timeoutMs,
+  }),
 } satisfies Record<SourceKind, z.ZodType>;
 
 export const NYAA_DEFAULT_URL = "https://nyaa.si";
@@ -82,6 +106,8 @@ export type SourceConfig = SourceConfigOf<SourceKind>;
 
 export interface SourceKindInfo {
   label: string;
+  /** one plain-English line for the admin UI */
+  description: string;
   /** whether the encrypted secret is unused, optional or required */
   secret: "none" | "optional" | "required";
   /** form label for the secret field, e.g. "API key" or "Addon URL" */
@@ -91,24 +117,53 @@ export interface SourceKindInfo {
 }
 
 export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
-  prowlarr: { label: "Prowlarr", secret: "required", secretLabel: "API key", creatable: true },
-  torznab: { label: "Torznab", secret: "optional", secretLabel: "API key", creatable: true },
+  prowlarr: {
+    label: "Prowlarr",
+    description: "Searches every indexer in a Prowlarr instance.",
+    secret: "required",
+    secretLabel: "API key",
+    creatable: true,
+  },
+  torznab: {
+    label: "Torznab",
+    description: "Searches any Torznab feed, such as a Jackett indexer or an indexer app's feed.",
+    secret: "optional",
+    secretLabel: "API key",
+    creatable: true,
+  },
   "stremio-addon": {
     label: "Stremio addon",
+    description:
+      "Takes torrent streams from another Stremio addon. Public addons may rate-limit or block Cloudflare.",
     secret: "required",
     secretLabel: "Addon URL (manifest or base)",
     creatable: true,
   },
   "debrid-library": {
     label: "Debrid library",
+    description: "Offers what is already in the playing addon's debrid account, matched by title.",
     secret: "none",
     secretLabel: "",
     creatable: true,
   },
-  learned: { label: "Learned hashes", secret: "none", secretLabel: "", creatable: false },
-  nyaa: { label: "Nyaa (anime)", secret: "none", secretLabel: "", creatable: true },
+  learned: {
+    label: "Learned hashes",
+    description: "Releases this instance found in earlier searches and plays; always on.",
+    secret: "none",
+    secretLabel: "",
+    creatable: false,
+  },
+  nyaa: {
+    label: "Nyaa (anime)",
+    description: "Searches Nyaa's RSS feed for anime by title and episode number; no account.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
   seadex: {
     label: "SeaDex (best anime releases)",
+    description:
+      "Offers SeaDex's recommended public releases of an anime and ranks their groups first.",
     secret: "none",
     secretLabel: "",
     creatable: true,
@@ -183,7 +238,11 @@ export interface Source {
   readOnly: boolean;
   createdAt: string | null;
   updatedAt: string | null;
+  /** the most recent POST /api/sources/:id/test, when there was one */
+  lastTest: SourceLastTest | null;
 }
+
+export type SourceLastTest = SourceTestResult & { at: string };
 
 /** POST /api/sources/:id/test — one sample search */
 export interface SourceTestResult {

@@ -1,0 +1,130 @@
+/**
+ * The "learned" source: our own database of releases seen before. Every search writes its
+ * matched candidates (one batched D1 statement after the response); the debrid availability
+ * check marks the cached ones; successful plays count. Later searches for the same title
+ * read them back by media id (+ season / episode, season packs) from an index, instantly.
+ */
+import type {
+  Candidate,
+  LearnedLookup,
+  MediaMeta,
+  MediaRequest,
+  SourceResult,
+} from "../core/types.ts";
+import type { LearnedEntry, LearnedMatch, LearnedStore } from "../db/learned-store.ts";
+import type { SourceFactory } from "./registry.ts";
+
+/** most hashes written per search */
+export const LEARN_MAX_PER_SEARCH = 50;
+/** a hash seen within this many hours is not rewritten (keeps D1 writes cheap) */
+export const LEARN_REFRESH_HOURS = 24;
+/** hashes not seen for this many days are deleted by the daily cron */
+export const LEARNED_RETENTION_DAYS = 180;
+/** most hashes one lookup returns */
+export const LEARNED_SEARCH_LIMIT = 100;
+/** most episode rows one multi-episode release writes */
+const MAX_EPISODE_ROWS = 30;
+/** "origin" of results read back from the database */
+export const LEARNED_ORIGIN = "learned";
+
+const MOVIE = -1;
+
+/** "imdb:tt…", "tmdb:…", "tvdb:…", "kitsu:…" for this request (deduplicated) */
+export function mediaKeys(req: MediaRequest, meta: MediaMeta | null): string[] {
+  const keys = new Set<string>();
+  const imdb = req.imdbId ?? meta?.imdbId;
+  if (imdb) keys.add(`imdb:${imdb}`);
+  const tmdb = req.tmdbId ?? meta?.tmdbId;
+  if (tmdb) keys.add(`tmdb:${tmdb}`);
+  const tvdb = req.tvdbId ?? meta?.tvdbId;
+  if (tvdb) keys.add(`tvdb:${tvdb}`);
+  const kitsu = /^kitsu:(\d+)/.exec(req.rawId);
+  if (kitsu) keys.add(`kitsu:${kitsu[1]}`);
+  return [...keys];
+}
+
+export function createLearnedLookup(store: LearnedStore): LearnedLookup {
+  return {
+    async search(meta, req, limit) {
+      const series = req.type === "series";
+      if (series && (req.season === null || req.episode === null)) return [];
+      const rows = await store.searchLearned({
+        mediaKeys: mediaKeys(req, meta),
+        season: series ? (req.season ?? MOVIE) : MOVIE,
+        episodes: series ? [req.episode ?? MOVIE, MOVIE] : [MOVIE],
+        limit,
+      });
+      return rows.map((r): SourceResult => ({
+        infoHash: r.infoHash,
+        title: r.title,
+        sizeBytes: r.sizeBytes,
+        seeders: r.seeders,
+        origin: LEARNED_ORIGIN,
+        magnet: null,
+        downloadUrl: null,
+      }));
+    },
+  };
+}
+
+export const createLearnedSource: SourceFactory<"learned"> = (_config, _secret, ctx, spec) => ({
+  id: spec.id,
+  search: async (meta, req) =>
+    ctx.learned ? ctx.learned.search(meta, req, LEARNED_SEARCH_LIMIT) : [],
+});
+
+/** match rows for a release that matched the request */
+function matchesFor(c: Candidate, req: MediaRequest, keys: string[]): LearnedMatch[] {
+  const pairs: [number, number][] = [];
+  if (req.type === "movie") {
+    pairs.push([MOVIE, MOVIE]);
+  } else {
+    const p = c.parsed;
+    const seasons = p.seasons.length > 0 ? p.seasons : req.season !== null ? [req.season] : [];
+    if (p.episodes.length > 0 && seasons.length === 1 && !p.isPack) {
+      const s = seasons[0] ?? MOVIE;
+      for (const e of p.episodes.slice(0, MAX_EPISODE_ROWS)) pairs.push([s, e]);
+    } else {
+      // season pack(s) / complete releases: one row per season covered
+      for (const s of seasons) pairs.push([s, MOVIE]);
+    }
+  }
+  return keys.flatMap((mediaKey) =>
+    pairs.map(([season, episode]) => ({ mediaKey, season, episode })),
+  );
+}
+
+/**
+ * What a search teaches: matched candidates, cached and most seeded first, bounded.
+ * Results that came only from the learned source itself are skipped (nothing new).
+ */
+export function learnedEntries(
+  candidates: Candidate[],
+  req: MediaRequest,
+  meta: MediaMeta,
+): LearnedEntry[] {
+  const keys = mediaKeys(req, meta);
+  if (keys.length === 0) return [];
+  const rank = (c: Candidate) => (c.cached === true ? 2 : c.cached === null ? 1 : 0);
+  return candidates
+    .filter((c) => (c.result.origins ?? [c.result.origin]).some((o) => o !== LEARNED_ORIGIN))
+    .sort((a, b) => rank(b) - rank(a) || (b.result.seeders ?? -1) - (a.result.seeders ?? -1))
+    .slice(0, LEARN_MAX_PER_SEARCH)
+    .map((c) => ({
+      infoHash: c.infoHash,
+      title: c.result.title,
+      sizeBytes: c.result.sizeBytes,
+      seeders: c.result.seeders,
+      resolution: c.parsed.resolution,
+      source: c.parsed.source,
+      codec: c.parsed.codec,
+      group: c.parsed.group,
+      origins: (c.result.origins ?? [c.result.origin]).filter((o) => o !== LEARNED_ORIGIN),
+      matches: matchesFor(c, req, keys),
+    }))
+    .filter((e) => e.matches.length > 0);
+}
+
+export function freshAfter(nowMs: number): string {
+  return new Date(nowMs - LEARN_REFRESH_HOURS * 3600_000).toISOString();
+}

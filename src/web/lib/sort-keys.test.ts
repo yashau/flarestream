@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { addSortKey, availableSortKeys, moveItem, removeSortKey } from "./sort-keys.ts";
+import {
+  addSortKey,
+  availableSortKeys,
+  dropSlot,
+  moveItem,
+  removeSortKey,
+  slotDelta,
+} from "./sort-keys.ts";
 
 describe("moveItem", () => {
   it("moves up and down", () => {
@@ -39,5 +46,25 @@ describe("availableSortKeys", () => {
     expect(
       availableSortKeys(["size", "cached", "resolution", "source", "visual", "codec", "audio"]),
     ).toEqual(["seeders", "language"]);
+  });
+});
+
+describe("dropSlot / slotDelta", () => {
+  const mids = [10, 30, 50];
+
+  it("finds the gap under the pointer", () => {
+    expect(dropSlot(mids, 0)).toBe(0);
+    expect(dropSlot(mids, 20)).toBe(1);
+    expect(dropSlot(mids, 45)).toBe(2);
+    expect(dropSlot(mids, 99)).toBe(3);
+  });
+
+  it("turns a gap into a move, ignoring the gaps next to the row", () => {
+    expect(slotDelta(1, 1)).toBe(0);
+    expect(slotDelta(1, 2)).toBe(0);
+    expect(slotDelta(1, 0)).toBe(-1);
+    expect(slotDelta(0, 3)).toBe(2);
+    expect(moveItem(["a", "b", "c"], 0, slotDelta(0, 3))).toEqual(["b", "c", "a"]);
+    expect(moveItem(["a", "b", "c"], 2, slotDelta(2, 0))).toEqual(["c", "a", "b"]);
   });
 });

@@ -12,11 +12,16 @@ import { QueryError } from "../query-error.tsx";
 import { DailyChart } from "./daily-chart.tsx";
 import { RecentErrors, RecentPlays } from "./recent-activity.tsx";
 
-const TOTALS: { key: keyof AddonSummaryStats; label: string; hint: string }[] = [
+/** Five cards: the last spans the row on phones instead of sitting alone. */
+const STAT_GRID =
+  "grid grid-cols-2 gap-4 *:last:col-span-2 sm:grid-cols-3 sm:*:last:col-span-1 lg:grid-cols-5";
+
+const TOTALS: { key: keyof AddonSummaryStats | "queued"; label: string; hint: string }[] = [
   { key: "installs", label: "Installs", hint: "Manifest fetches" },
   { key: "searches", label: "Searches", hint: "Stream lookups" },
   { key: "plays", label: "Plays", hint: "Streams started" },
   { key: "errors", label: "Errors", hint: "Failed lookups or plays" },
+  { key: "queued", label: "Downloads queued", hint: "Uncached, started on TorBox" },
 ];
 
 export function OverviewTab({ addonId }: { addonId: string }) {
@@ -48,7 +53,7 @@ export function OverviewTab({ addonId }: { addonId: string }) {
 
       {stats.isPending ? (
         <div className="grid gap-4" aria-busy>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className={STAT_GRID}>
             {TOTALS.map((t) => (
               <Skeleton key={t.key} className="h-24" />
             ))}
@@ -63,7 +68,7 @@ export function OverviewTab({ addonId }: { addonId: string }) {
         />
       ) : (
         <div className="flex flex-col gap-4" data-stale={stats.isPlaceholderData || undefined}>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className={STAT_GRID}>
             {TOTALS.map((t) => (
               <Card key={t.key} size="sm">
                 <CardHeader>
@@ -75,7 +80,7 @@ export function OverviewTab({ addonId }: { addonId: string }) {
                   <div
                     className={`text-2xl font-semibold tabular-nums ${t.key === "errors" && stats.data.totals.errors > 0 ? "text-destructive" : ""}`}
                   >
-                    {formatCount(stats.data.totals[t.key])}
+                    {formatCount(t.key === "queued" ? stats.data.queued : stats.data.totals[t.key])}
                   </div>
                   <div className="text-xs text-muted-foreground">{t.hint}</div>
                 </CardContent>

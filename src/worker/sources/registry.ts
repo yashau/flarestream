@@ -3,8 +3,10 @@
  * from Worker secrets, the built-in learned database) becomes a SourceProvider here.
  *
  * Adding a kind: extend SOURCE_KINDS / SOURCE_CONFIG_SCHEMAS / SOURCE_KIND_INFO in
- * src/shared/sources.ts, write `createXxxSource(config, secret, ctx, spec)` in its own module
- * and add it to SOURCE_FACTORIES below (TypeScript requires an entry for every kind).
+ * src/shared/sources.ts, export `const createXxxSource: SourceFactory<"xxx"> = (config, secret,
+ * ctx, spec) => …` from its own module (import SourceFactory type-only: this file imports the
+ * modules, so a value import back would be a cycle) and add one sorted line to
+ * SOURCE_FACTORIES below (TypeScript requires an entry for every kind).
  *
  * Rules for a factory's provider:
  * - use ctx.fetch for every request (it is the search's shared connection pool) and
@@ -15,8 +17,13 @@
  */
 import { SOURCE_CONFIG_SCHEMAS, type SourceConfigOf, type SourceKind } from "@shared/sources.ts";
 import type { SourceContext, SourceProvider, SourceSpec } from "../core/types.ts";
+import { createDebridLibrarySource } from "./debrid-library.ts";
+import { createLearnedSource } from "./learned.ts";
 import { createNyaaSource } from "./nyaa.ts";
+import { createConfiguredProwlarrSource } from "./prowlarr.ts";
 import { createSeadexSource } from "./seadex.ts";
+import { createStremioAddonSource } from "./stremio-addon.ts";
+import { createTorznabSource } from "./torznab.ts";
 
 export type SourceFactory<K extends SourceKind> = (
   config: SourceConfigOf<K>,
@@ -36,20 +43,15 @@ export function defineSource<K extends SourceKind>(kind: K, factory: SourceFacto
   };
 }
 
-const notYet =
-  (kind: SourceKind): AnyFactory =>
-  () => {
-    throw new Error(`${kind} sources are not available yet`);
-  };
-
+// one entry per kind, one line each, sorted by kind
 export const SOURCE_FACTORIES: Record<SourceKind, AnyFactory> = {
-  prowlarr: notYet("prowlarr"),
-  torznab: notYet("torznab"),
-  "stremio-addon": notYet("stremio-addon"),
-  "debrid-library": notYet("debrid-library"),
-  learned: notYet("learned"),
+  "debrid-library": defineSource("debrid-library", createDebridLibrarySource),
+  learned: defineSource("learned", createLearnedSource),
   nyaa: defineSource("nyaa", createNyaaSource),
+  prowlarr: defineSource("prowlarr", createConfiguredProwlarrSource),
   seadex: defineSource("seadex", createSeadexSource),
+  "stremio-addon": defineSource("stremio-addon", createStremioAddonSource),
+  torznab: defineSource("torznab", createTorznabSource),
 };
 
 export function createSource(spec: SourceSpec, ctx: SourceContext): SourceProvider {

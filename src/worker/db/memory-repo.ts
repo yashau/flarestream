@@ -2,7 +2,14 @@
  * In-memory Repo for tests (same semantics as D1Repo, incl. the FK on debrid accounts,
  * the unique addon token and the per-account addon capacity).
  */
-import type { AddonSummaryStats, DailyStat, EventKind, PlayEvent } from "@shared/api.ts";
+import type {
+  AddonSummaryStats,
+  DailyStat,
+  DebridProviderId,
+  EventKind,
+  PlayEvent,
+} from "@shared/api.ts";
+import type { SourceLastTest } from "@shared/sources.ts";
 import type {
   AccountRecord,
   AddonRecord,
@@ -11,6 +18,7 @@ import type {
   Repo,
   TemplateRecord,
 } from "./repo.ts";
+import { MemoryLearnedStore, type LearnedEntry, type LearnedQuery } from "./learned-store.ts";
 import { MemorySourceStore, type SourceRecord } from "./source-store.ts";
 
 export class MemoryRepo implements Repo {
@@ -20,6 +28,23 @@ export class MemoryRepo implements Repo {
   events: (EventInput & { id: number })[] = [];
   #seq = 0;
   readonly sourceStore = new MemorySourceStore();
+  readonly learned = new MemoryLearnedStore();
+
+  learnHashes(entries: LearnedEntry[], now: string, freshAfter: string) {
+    return this.learned.learnHashes(entries, now, freshAfter);
+  }
+  markLearnedCached(p: DebridProviderId, hashes: string[], now: string, freshAfter: string) {
+    return this.learned.markLearnedCached(p, hashes, now, freshAfter);
+  }
+  recordLearnedPlay(infoHash: string, now: string) {
+    return this.learned.recordLearnedPlay(infoHash, now);
+  }
+  searchLearned(q: LearnedQuery) {
+    return this.learned.searchLearned(q);
+  }
+  deleteLearnedBefore(before: string) {
+    return this.learned.deleteLearnedBefore(before);
+  }
 
   listSources() {
     return this.sourceStore.listSources();
@@ -35,6 +60,9 @@ export class MemoryRepo implements Repo {
   }
   deleteSource(id: string) {
     return this.sourceStore.deleteSource(id);
+  }
+  setSourceLastTest(id: string, test: SourceLastTest) {
+    return this.sourceStore.setSourceLastTest(id, test);
   }
 
   async listAccounts() {

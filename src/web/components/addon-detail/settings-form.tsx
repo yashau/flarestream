@@ -7,20 +7,20 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Field,
-  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldTitle,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { queryKeys, useUpdateAddon } from "@/lib/api";
 import { errorMessage, isAccountFull } from "@/lib/api-client";
 import { useAppForm, visibleErrors } from "@/lib/form";
-import { AccountSelect } from "../addons/account-select.tsx";
+import { AccountPicker } from "../addons/account-picker.tsx";
+import { SwitchRow } from "../switch-row.tsx";
 
 const settingsSchema = updateAddonSchema
   .required()
@@ -121,8 +121,9 @@ export function SettingsForm({ addon, accounts }: { addon: Addon; accounts: Debr
         <form.Field name="debridAccountId">
           {(field) => (
             <Field>
-              <FieldLabel htmlFor={`${id}-account`}>Debrid account</FieldLabel>
-              <AccountSelect
+              <FieldTitle id={`${id}-account-label`}>Debrid account</FieldTitle>
+              <AccountPicker
+                aria-labelledby={`${id}-account-label`}
                 id={`${id}-account`}
                 accounts={accounts}
                 currentAccountId={addon.debridAccountId}
@@ -131,7 +132,7 @@ export function SettingsForm({ addon, accounts }: { addon: Addon; accounts: Debr
                 onBlur={field.handleBlur}
                 aria-describedby={`${id}-account-desc`}
               />
-              <FieldDescription id={`${id}-account-desc`}>
+              <FieldDescription id={`${id}-account-desc`} className="text-pretty!">
                 Full accounts can't take another person. Raise a TorBox account's limit on the{" "}
                 <Link to="/accounts">Debrid accounts</Link> page.
               </FieldDescription>
@@ -141,19 +142,13 @@ export function SettingsForm({ addon, accounts }: { addon: Addon; accounts: Debr
 
         <form.Field name="enabled">
           {(field) => (
-            <Field orientation="horizontal">
-              <FieldContent>
-                <FieldLabel htmlFor={`${id}-enabled`}>Enabled</FieldLabel>
-                <FieldDescription>
-                  When disabled, the addon stays installed but returns no streams.
-                </FieldDescription>
-              </FieldContent>
-              <Switch
-                id={`${id}-enabled`}
-                checked={field.state.value}
-                onCheckedChange={(checked) => field.handleChange(checked)}
-              />
-            </Field>
+            <SwitchRow
+              id={`${id}-enabled`}
+              title="Enabled"
+              description="When disabled, the addon stays installed but returns no streams."
+              checked={field.state.value}
+              onCheckedChange={(checked) => field.handleChange(checked)}
+            />
           )}
         </form.Field>
 

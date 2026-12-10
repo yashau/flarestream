@@ -50,43 +50,65 @@ export function PreviewResults({ result }: { result: PreviewResult }) {
             : `All ${result.totalFound} releases were filtered out. Loosen the filters to show some.`}
         </p>
       ) : (
-        <div className="rounded-xl border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-8 pl-4">#</TableHead>
-                <TableHead>Name</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead>Cache</TableHead>
-                <TableHead className="pr-4 text-right">Size</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {result.streams.map((s, i) => (
-                <TableRow key={`${s.release}-${i}`}>
-                  <TableCell className="pl-4 align-top text-muted-foreground tabular-nums">
-                    {i + 1}
-                  </TableCell>
-                  <TableCell className="min-w-28 align-top font-medium whitespace-pre-line">
+        <>
+          {/* phones: each stream as a card, like the entry in Stremio */}
+          <ol className="flex flex-col gap-2 sm:hidden">
+            {result.streams.map((s, i) => (
+              <li key={`${s.release}-${i}`} className="flex flex-col gap-2 rounded-xl border p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-sm font-medium whitespace-pre-line">
+                    <span className="text-muted-foreground tabular-nums">{i + 1}. </span>
                     {s.name}
-                  </TableCell>
-                  <TableCell
-                    className="min-w-64 align-top text-xs whitespace-pre-line text-muted-foreground"
-                    title={s.release}
-                  >
-                    {s.description}
-                  </TableCell>
-                  <TableCell className="align-top">
-                    <CachedBadge cached={s.cached} />
-                  </TableCell>
-                  <TableCell className="pr-4 text-right align-top whitespace-nowrap tabular-nums">
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2 text-sm tabular-nums">
                     {formatBytes(s.sizeBytes)}
-                  </TableCell>
+                    <CachedBadge cached={s.cached} />
+                  </span>
+                </div>
+                <p className="text-xs whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">
+                  {s.description}
+                </p>
+              </li>
+            ))}
+          </ol>
+          <div className="hidden rounded-xl border sm:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-8 pl-4">#</TableHead>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Description</TableHead>
+                  <TableHead>Cache</TableHead>
+                  <TableHead className="pr-4 text-right">Size</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+              </TableHeader>
+              <TableBody>
+                {result.streams.map((s, i) => (
+                  <TableRow key={`${s.release}-${i}`}>
+                    <TableCell className="pl-4 align-top text-muted-foreground tabular-nums">
+                      {i + 1}
+                    </TableCell>
+                    <TableCell className="min-w-28 align-top font-medium whitespace-pre-line">
+                      {s.name}
+                    </TableCell>
+                    <TableCell
+                      className="min-w-64 align-top text-xs whitespace-pre-line text-muted-foreground"
+                      title={s.release}
+                    >
+                      {s.description}
+                    </TableCell>
+                    <TableCell className="align-top">
+                      <CachedBadge cached={s.cached} />
+                    </TableCell>
+                    <TableCell className="pr-4 text-right align-top whitespace-nowrap tabular-nums">
+                      {formatBytes(s.sizeBytes)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </>
       )}
     </div>
   );

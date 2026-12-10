@@ -155,6 +155,21 @@ export interface SourceContext {
   now: () => number;
 }
 
+/** Release groups to rank first for a title (e.g. community "best release" lists). */
+export interface PreferGroups {
+  best: string[];
+  alternatives: string[];
+}
+
+/**
+ * Optional ranking hints gathered alongside the search (never required; absent = no effect).
+ * preferGroups adds one sort key just above the profile's first quality key: best groups
+ * first, then alternatives, then the rest (group names match case-insensitively).
+ */
+export interface RankHints {
+  preferGroups?: PreferGroups;
+}
+
 /** Engine output: a source result with a resolved hash, parsed + scored. */
 export interface Candidate {
   infoHash: string;
@@ -290,6 +305,7 @@ export interface EngineApi {
     profile: import("@shared/filters.ts").FilterProfile,
     req: MediaRequest,
     meta: MediaMeta,
+    hints?: RankHints,
   ): Candidate[];
   formatStream(candidate: Candidate, ctx: FormatContext): StremioStream;
 }
@@ -318,7 +334,11 @@ export interface IntegrationFactories {
     tvdbPin?: string;
     cache?: KVNamespace;
   }): MetaProvider;
-  createProwlarrSource(cfg: ProwlarrConfig): SourceProvider;
+  createProwlarrSource(
+    cfg: ProwlarrConfig,
+    /** id: provider id; fetch: the search's pooled fetch; timeoutMs per request */
+    opts?: { id?: string; fetch?: typeof fetch; timeoutMs?: number },
+  ): SourceProvider;
   /** any configured source, through the registry (src/worker/sources/registry.ts); throws on bad config */
   createSource(spec: SourceSpec, ctx: SourceContext): SourceProvider;
   /**
