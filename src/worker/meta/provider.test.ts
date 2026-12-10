@@ -46,6 +46,7 @@ describe("meta provider precedence", () => {
       year: 1999,
       aliases: ["ワンピース"],
       seasonEpisodeCounts: { 1: 61 },
+      localTitles: { "ru-RU": "Ван-Пис" },
     });
     const tvdbLookup = vi.fn(async () =>
       frag({
@@ -80,6 +81,7 @@ describe("meta provider precedence", () => {
       aliases: ["ワンピース", "OP"],
       year: 1999,
       seasonEpisodeCounts: { 1: 61 },
+      localTitles: { "ru-RU": "Ван-Пис" },
       absoluteEpisode: 62,
     });
   });
