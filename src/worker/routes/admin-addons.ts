@@ -23,6 +23,7 @@ import {
 import { apiError, isoNow, originOf, parseBody, type C, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
 import { addonDto } from "./dto.ts";
+import { libraryMappingResponse } from "./library-diagnostic.ts";
 import { sourceSummary } from "../sources/run.ts";
 
 export const STATS_DEFAULT_DAYS = 30;
@@ -183,6 +184,9 @@ export function addonRoutes(sc: ServerCtx) {
     await repo.updateAddon(next);
     return c.json(await one(c, repo, next));
   });
+
+  // the library catalog's title mapping, with a fresh lookup per unmapped item (routes/library-diagnostic.ts)
+  r.get("/:id/library-mapping", (c) => libraryMappingResponse(c, sc));
 
   r.get("/:id/stats", async (c) => {
     const repo = sc.repo(c.env);

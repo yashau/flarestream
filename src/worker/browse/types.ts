@@ -56,7 +56,10 @@ export interface MetaPreview {
 
 /** One episode of a series meta. */
 export interface MetaVideo {
-  /** "tt…:S:E" when the IMDb id is known, else "<requested prefix>:<id>:S:E" */
+  /**
+   * A stream id: "tt…:S:E" when IMDb has the episode's season, else an id in the numbering the
+   * episodes come from (TMDB meta: "tmdb:<id>:S:E", whatever id was requested)
+   */
   id: string;
   title: string;
   season?: number;
@@ -94,6 +97,8 @@ export interface MetaDetail extends MetaPreview {
     writers?: PersonCredit[];
     certification?: string;
     certificationLocal?: string;
+    /** certification per country (ISO 3166-1), for picking the settings region per request */
+    certifications?: Record<string, string>;
     seasonPosters?: string[];
     ratings?: Record<string, string>;
   };

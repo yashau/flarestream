@@ -35,6 +35,16 @@ interface SearchHit {
   poster_path?: string | null;
 }
 
+/** one TMDB search as sent and answered (admin diagnostics; no key in it) */
+export interface TmdbSearchTrace {
+  path: string;
+  query: string;
+  year: number | null;
+  language: string;
+  results: number;
+  top: { id: number | null; title: string; original: string; year: number | null }[];
+}
+
 export interface TmdbSearch {
   find(type: MediaType, title: string, year: number | null): Promise<TitleMatch | null>;
 }
@@ -54,6 +64,16 @@ export function pickHit(
     [h.title, h.name, h.original_title, h.original_name].some((t) => t && foldTitle(t) === want),
   );
   if (named) return named;
+  const top = list[0];
+  // TMDB's best hit whose whole title starts the searched one ("X-Men" for "X-Men The
+  // Animated Series"), in the searched year when there is one
+  if (top && (year === null || parseYear(top.release_date ?? top.first_air_date) === year)) {
+    const titles = [top.title, top.name, top.original_title, top.original_name]
+      .filter((t): t is string => typeof t === "string")
+      .map(foldTitle)
+      .filter(Boolean);
+    if (titles.some((t) => `${want} `.startsWith(`${t} `))) return top;
+  }
   if (year === null) return null;
   return list.find((h) => parseYear(h.release_date ?? h.first_air_date) === year) ?? null;
 }
@@ -79,7 +99,7 @@ function displayName(hit: SearchHit, searched: string): string {
 
 export function createTmdbSearch(
   apiKey: string,
-  opts: { fetch?: typeof fetch; timeoutMs?: number } = {},
+  opts: { fetch?: typeof fetch; timeoutMs?: number; onSearch?: (s: TmdbSearchTrace) => void } = {},
 ): TmdbSearch {
   const key = apiKey.trim();
   const mode = detectTmdbAuthMode(key);
@@ -116,7 +136,21 @@ export function createTmdbSearch(
       `/search/${type === "movie" ? "movie" : "tv"}`,
       params,
     );
-    return Array.isArray(body?.results) ? body.results : [];
+    const results = Array.isArray(body?.results) ? body.results : [];
+    opts.onSearch?.({
+      path: `/search/${type === "movie" ? "movie" : "tv"}`,
+      query: title,
+      year: year,
+      language: params.language ?? "",
+      results: results.length,
+      top: results.slice(0, 5).map((h) => ({
+        id: typeof h.id === "number" ? h.id : null,
+        title: h.title ?? h.name ?? "",
+        original: h.original_title ?? h.original_name ?? "",
+        year: parseYear(h.release_date ?? h.first_air_date),
+      })),
+    });
+    return results;
   }
 
   return {
