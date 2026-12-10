@@ -10,6 +10,7 @@ import { RankingSection } from "./ranking-section.tsx";
 import { ReleaseNamesSection } from "./release-names-section.tsx";
 import { SizeSection } from "./size-section.tsx";
 import { SourcesSection } from "./sources-section.tsx";
+import { StreamStyleSection } from "./stream-style-section.tsx";
 import { TextSection } from "./text-section.tsx";
 
 /**
@@ -31,6 +32,7 @@ export const FilterEditor = withFieldGroup({
         <SourcesSection form={group} fields={FILTER_FIELDS} />
         <PreferencesSection form={group} fields={FILTER_FIELDS} />
         <RankingSection form={group} fields={FILTER_FIELDS} />
+        <StreamStyleSection form={group} fields={FILTER_FIELDS} />
         <group.Subscribe selector={(s) => s.values}>
           {(profile) => <FormatPreview profile={profile} />}
         </group.Subscribe>
