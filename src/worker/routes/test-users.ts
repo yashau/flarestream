@@ -6,6 +6,7 @@ import type { UserRole } from "@shared/api.ts";
 import type { MemoryRepo } from "../db/memory-repo.ts";
 import type { UserRecord } from "../db/user-store.ts";
 import { bytesToBase64Url } from "../lib/crypto.ts";
+import type { FetchLike } from "../auth/access.ts";
 import type { AppEnv } from "../lib/env.ts";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import { BOOTSTRAP_USER_ID } from "../db/user-store.ts";
@@ -52,12 +53,16 @@ export async function accessToken(claims: Record<string, unknown>): Promise<stri
 /** who a request comes from: a person's email, or an Access service token */
 export type Who = string | { service: string };
 
-export function usersHarness(env: Partial<AppEnv> = {}) {
+/** stands in for the Cloudflare API unless a test passes its own fake */
+const noNetwork = async () => new Response("no network in tests", { status: 503 });
+
+export function usersHarness(env: Partial<AppEnv> = {}, accessFetch: FetchLike = noNetwork) {
   const h = harness({
     env: { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD, ...env },
     jwksFetch: async () => Response.json(JWKS),
     // provider checks (instance test, diagnostics) never reach the network here
-    diagnosticsFetch: async () => new Response("no network in tests", { status: 503 }),
+    diagnosticsFetch: noNetwork,
+    accessFetch,
     warmupWaitMs: 0,
   });
   /** a request as `who` through Access */
@@ -116,8 +121,8 @@ const OWNED: [string, string][] = [
  * account (acc-admin / acc-a / acc-b), a template (t-admin / t-a / t-b) and, for Alice and
  * Bob, an addon on their own account (addon-a / addon-b).
  */
-export async function world(env: Partial<AppEnv> = {}) {
-  const h = usersHarness(env);
+export async function world(env: Partial<AppEnv> = {}, accessFetch?: FetchLike) {
+  const h = usersHarness(env, accessFetch);
   const at = new Date(T0).toISOString();
   await h.repo.claimBootstrap(ADMIN, at, "configured");
   await seedUser(h.repo, "u-a", ALICE, "user", { nickname: "Alice" });

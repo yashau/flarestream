@@ -263,6 +263,8 @@ export function harness(
     warmupWaitMs?: AppOptions["warmupWaitMs"];
     /** fetch for the Access JWKS (tests that sign their own Access tokens) */
     jwksFetch?: AppOptions["jwksFetch"];
+    /** fetch for the Access sync's Cloudflare API calls */
+    accessFetch?: AppOptions["accessFetch"];
     env?: Partial<AppEnv>;
     edgeCache?: boolean;
     /** false: start without the default configured source (indexerSource) */
@@ -288,6 +290,7 @@ export function harness(
       diagnosticsFetch: opts.diagnosticsFetch,
       warmupWaitMs: opts.warmupWaitMs,
       jwksFetch: opts.jwksFetch,
+      accessFetch: opts.accessFetch,
     });
   let app = build();
   const env = makeEnv({ ACCESS_TEAM_DOMAIN: "", ...opts.env });

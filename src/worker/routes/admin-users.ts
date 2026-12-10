@@ -7,24 +7,69 @@
  *   PATCH  /api/users/:id UpdateUserInput -> User  (409 last admin / yourself; 400 bad grant)
  *   DELETE /api/users/:id               -> { ok }  (cascade; 409 yourself / last admin /
  *                                                   their accounts carry others' addons)
+ *   GET    /api/users/access-sync       -> AccessSyncStatus
+ *   POST   /api/users/access-sync       -> AccessSyncStatus (syncs the Access policy first)
+ * POST, PATCH and DELETE also carry `accessSync` (WithAccessSync): the Access policy is synced
+ * before answering when the change affects who may sign in (auth/access-sync.ts).
  */
 import { Hono } from "hono";
-import { createUserSchema, updateMeSchema, updateUserSchema, type User } from "@shared/api.ts";
+import {
+  createUserSchema,
+  updateMeSchema,
+  updateUserSchema,
+  ROOT_PROTECTED_CODE,
+  type AccessSyncResult,
+  type ApiError,
+  type User,
+  type WithAccessSync,
+} from "@shared/api.ts";
+import {
+  accessSyncStatus,
+  syncAccessPolicy,
+  type AccessFetch,
+  type AccessSyncOptions,
+} from "../auth/access-sync.ts";
 import { meDto, requireAdmin } from "../auth/users.ts";
 import type { Repo } from "../db/repo.ts";
-import type { DeleteUserResult, UserCounts, UserRecord } from "../db/user-store.ts";
+import {
+  BOOTSTRAP_USER_ID,
+  type DeleteUserResult,
+  type UserCounts,
+  type UserRecord,
+} from "../db/user-store.ts";
 import { newId } from "../lib/crypto.ts";
 import { errorMessage, type HonoEnv } from "../lib/env.ts";
 import { copyDefaultTemplate } from "./admin-templates.ts";
-import { apiError, isoNow, parseBody, type ServerCtx } from "./context.ts";
+import { apiError, isoNow, parseBody, type C, type ServerCtx } from "./context.ts";
 
 const NO_COUNTS: UserCounts = { addons: 0, templates: 0, accounts: 0 };
 /** the database refusing to lose its last enabled admin (migration 0016 triggers) */
 const LAST_ADMIN = /last admin/;
 const LAST_ADMIN_MESSAGE = "this is the last enabled admin";
 
+/**
+ * The root admin (the bootstrap user) can't be deleted, disabled or demoted by anyone, and
+ * only the root may change its own nickname: 409 ROOT_PROTECTED_CODE.
+ */
+function rootProtected(c: C, what: string) {
+  const body: ApiError = {
+    error: `the root admin cannot be ${what}`,
+    code: ROOT_PROTECTED_CODE,
+  };
+  return c.json(body, 409);
+}
+
+/** What a PATCH would change on the root admin that is not allowed, or null. */
+function rootViolation(cur: UserRecord, next: UserRecord, self: boolean): string | null {
+  if (next.disabled && !cur.disabled) return "disabled";
+  if (next.role !== "admin") return "demoted";
+  if (!self && next.nickname !== cur.nickname) return "renamed by another admin";
+  return null;
+}
+
 function userDto(u: UserRecord, grants: string[], counts: UserCounts): User {
   return {
+    root: u.id === BOOTSTRAP_USER_ID,
     id: u.id,
     email: u.email,
     nickname: u.nickname,
@@ -77,9 +122,25 @@ export function meRoutes(sc: ServerCtx) {
   return r;
 }
 
-export function userRoutes(sc: ServerCtx) {
+/** nothing to sync: the change does not affect who may sign in */
+const NO_SYNC: AccessSyncResult = { ok: true, skipped: true };
+
+export function userRoutes(sc: ServerCtx, opts: { fetch?: AccessFetch } = {}) {
   const r = new Hono<HonoEnv>();
   r.use("*", requireAdmin);
+  const doFetch: AccessFetch = opts.fetch ?? ((input, init) => fetch(input, init));
+  const syncOpts = (): AccessSyncOptions => ({ fetch: doFetch, now: sc.now() });
+  const sync = (c: C) => syncAccessPolicy(c.env, sc.repo(c.env), syncOpts());
+
+  r.get("/access-sync", async (c) =>
+    c.json(await accessSyncStatus(c.env, sc.repo(c.env), syncOpts())),
+  );
+
+  r.post("/access-sync", async (c) => {
+    const repo = sc.repo(c.env);
+    await syncAccessPolicy(c.env, repo, syncOpts());
+    return c.json(await accessSyncStatus(c.env, repo, syncOpts()));
+  });
 
   r.get("/", async (c) => {
     const repo = sc.repo(c.env);
@@ -114,7 +175,11 @@ export function userRoutes(sc: ServerCtx) {
     await repo.insertUser(rec);
     // a starting template, so the new person can create an addon at once
     const copy = await copyDefaultTemplate(repo, rec.id, now);
-    return c.json(userDto(rec, [], { ...NO_COUNTS, templates: copy ? 1 : 0 }), 201);
+    const out: User & WithAccessSync = {
+      ...userDto(rec, [], { ...NO_COUNTS, templates: copy ? 1 : 0 }),
+      accessSync: await sync(c),
+    };
+    return c.json(out, 201);
   });
 
   r.patch("/:id", async (c) => {
@@ -129,6 +194,10 @@ export function userRoutes(sc: ServerCtx) {
     if (patch.nickname !== undefined) next.nickname = patch.nickname;
     if (patch.role !== undefined) next.role = patch.role;
     if (patch.disabled !== undefined) next.disabled = patch.disabled;
+    if (id === BOOTSTRAP_USER_ID) {
+      const violation = rootViolation(cur, next, id === c.get("user").id);
+      if (violation) return rootProtected(c, violation);
+    }
     const losesAdmin =
       cur.role === "admin" && !cur.disabled && (next.role !== "admin" || next.disabled);
     if (losesAdmin && id === c.get("user").id) {
@@ -149,8 +218,11 @@ export function userRoutes(sc: ServerCtx) {
       throw err;
     }
     if (patch.grants !== undefined) await repo.setGrants(id, patch.grants, next.updatedAt);
-    const out = await oneUser(repo, id);
-    return out ? c.json(out) : apiError(c, 404, "user not found");
+    const accessSync = next.disabled !== cur.disabled ? await sync(c) : NO_SYNC;
+    const user = await oneUser(repo, id);
+    if (!user) return apiError(c, 404, "user not found");
+    const out: User & WithAccessSync = { ...user, accessSync };
+    return c.json(out);
   });
 
   r.delete("/:id", async (c) => {
@@ -158,6 +230,7 @@ export function userRoutes(sc: ServerCtx) {
     const id = c.req.param("id");
     const cur = await repo.getUser(id);
     if (!cur) return apiError(c, 404, "user not found");
+    if (id === BOOTSTRAP_USER_ID) return rootProtected(c, "deleted");
     if (id === c.get("user").id) return apiError(c, 409, "you cannot delete yourself");
     if (cur.role === "admin" && !cur.disabled && (await repo.countActiveAdmins()) <= 1) {
       return apiError(c, 409, LAST_ADMIN_MESSAGE);
@@ -169,7 +242,10 @@ export function userRoutes(sc: ServerCtx) {
       if (LAST_ADMIN.test(errorMessage(err))) return apiError(c, 409, LAST_ADMIN_MESSAGE);
       throw err;
     }
-    if (res.ok) return c.json({ ok: true as const });
+    if (res.ok) {
+      const out: { ok: true } & WithAccessSync = { ok: true, accessSync: await sync(c) };
+      return c.json(out);
+    }
     if (res.reason === "not-found") return apiError(c, 404, "user not found");
     return apiError(
       c,

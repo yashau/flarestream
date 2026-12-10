@@ -39,4 +39,6 @@ export interface AppOptions {
   edgeCache?: () => EdgeCache | null;
   /** how long POST /api/warmup waits before answering "started"; default WARMUP_WAIT_MS */
   warmupWaitMs?: number;
+  /** fetch for the Cloudflare API calls of the Access sync (auth/access-sync.ts); default: global fetch */
+  accessFetch?: FetchLike;
 }
