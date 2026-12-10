@@ -9,6 +9,8 @@ import type {
   EventKind,
   PlayEvent,
 } from "@shared/api.ts";
+import type { LearnedStore } from "./learned-store.ts";
+import type { SourceStore } from "./source-store.ts";
 import { DEFAULT_FILTERS, filterProfileSchema, type FilterProfile } from "@shared/filters.ts";
 
 export interface AccountRecord {
@@ -59,7 +61,7 @@ export interface EventInput {
   detail?: string | null;
 }
 
-export interface Repo {
+export interface Repo extends SourceStore, LearnedStore {
   listAccounts(): Promise<(AccountRecord & { addonCount: number })[]>;
   getAccount(id: string): Promise<AccountRecord | null>;
   insertAccount(rec: AccountRecord): Promise<void>;

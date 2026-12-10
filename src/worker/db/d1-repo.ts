@@ -8,6 +8,7 @@ import type {
   EventKind,
   PlayEvent,
 } from "@shared/api.ts";
+import type { SourceLastTest } from "@shared/sources.ts";
 import {
   parseFilters,
   type AccountRecord,
@@ -17,6 +18,8 @@ import {
   type Repo,
   type TemplateRecord,
 } from "./repo.ts";
+import { D1LearnedStore, type LearnedEntry, type LearnedQuery } from "./learned-store.ts";
+import { D1SourceStore, type SourceRecord } from "./source-store.ts";
 
 /** The subset of D1Database we use (lets tests run the same SQL on another SQLite). */
 export interface SqlStatement {
@@ -145,8 +148,47 @@ FROM events WHERE at >= ?1`;
 
 export class D1Repo implements Repo {
   readonly #db: SqlDatabase;
+  readonly #sources: D1SourceStore;
+  readonly #learned: D1LearnedStore;
   constructor(db: SqlDatabase) {
     this.#db = db;
+    this.#sources = new D1SourceStore(db);
+    this.#learned = new D1LearnedStore(db);
+  }
+
+  learnHashes(entries: LearnedEntry[], now: string, freshAfter: string) {
+    return this.#learned.learnHashes(entries, now, freshAfter);
+  }
+  markLearnedCached(p: DebridProviderId, hashes: string[], now: string, freshAfter: string) {
+    return this.#learned.markLearnedCached(p, hashes, now, freshAfter);
+  }
+  recordLearnedPlay(infoHash: string, now: string) {
+    return this.#learned.recordLearnedPlay(infoHash, now);
+  }
+  searchLearned(q: LearnedQuery) {
+    return this.#learned.searchLearned(q);
+  }
+  deleteLearnedBefore(before: string) {
+    return this.#learned.deleteLearnedBefore(before);
+  }
+
+  listSources() {
+    return this.#sources.listSources();
+  }
+  getSource(id: string) {
+    return this.#sources.getSource(id);
+  }
+  insertSource(rec: SourceRecord) {
+    return this.#sources.insertSource(rec);
+  }
+  updateSource(rec: SourceRecord) {
+    return this.#sources.updateSource(rec);
+  }
+  deleteSource(id: string) {
+    return this.#sources.deleteSource(id);
+  }
+  setSourceLastTest(id: string, test: SourceLastTest) {
+    return this.#sources.setSourceLastTest(id, test);
   }
 
   async listAccounts() {

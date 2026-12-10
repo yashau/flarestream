@@ -18,6 +18,8 @@ export interface AppEnv {
   PROWLARR_API_KEY?: string;
   PROWLARR_ACCESS_CLIENT_ID?: string;
   PROWLARR_ACCESS_CLIENT_SECRET?: string;
+  /** optional token for source imports that read GitHub (higher rate limit); may be empty */
+  GITHUB_TOKEN?: string;
 }
 
 /** Hono environment used by every router in the app. */
@@ -85,6 +87,7 @@ const SECRET_NAMES = [
   "TVDB_PIN",
   "PROWLARR_API_KEY",
   "PROWLARR_ACCESS_CLIENT_SECRET",
+  "GITHUB_TOKEN",
 ] as const;
 
 /**

@@ -213,6 +213,8 @@ describe("stream route", () => {
 
     // stale: the cached list is returned as is, the search re-runs after the response
     h.setNow(T0 + 11 * 60_000);
+    // forget what the first search taught the learned source, so only the new results count
+    h.repo.learned.hashes.clear();
     h.integ.search.mockResolvedValueOnce([sourceResult("Breaking.Bad.S01E02.720p.WEB-DL", HASH_A)]);
     const stale = (await (await h.call(path, {}, O)).json()) as { streams: StremioStream[] };
     expect(stale.streams).toHaveLength(2);

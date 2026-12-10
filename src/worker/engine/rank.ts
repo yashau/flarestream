@@ -1,6 +1,6 @@
 /**
  * Ranking: one numeric score per sort key (higher = better), compared in `profile.sort` order. */
-import type { Candidate, MediaMeta } from "../core/types.ts";
+import type { Candidate, MediaMeta, RankHints } from "../core/types.ts";
 import type { AudioTag, FilterProfile, SortKey } from "@shared/filters.ts";
 import { RESOLUTIONS, SOURCES } from "@shared/filters.ts";
 
@@ -126,15 +126,47 @@ export function scorers(
   };
 }
 
+/** sort keys that describe the release's quality; a preferred-group key goes just above the first */
+const QUALITY_KEYS: readonly SortKey[] = ["resolution", "source", "visual", "codec", "audio"];
+
+/** 2 for a best group, 1 for an alternative, 0 otherwise (case-insensitive); null = no hint */
+export function preferGroupScorer(hints: RankHints | undefined): Scorer | null {
+  const g = hints?.preferGroups;
+  if (!g || g.best.length + g.alternatives.length === 0) return null;
+  const best = new Set(g.best.map((x) => x.toLowerCase()));
+  const alt = new Set(g.alternatives.map((x) => x.toLowerCase()));
+  return (c) => {
+    const group = c.parsed.group?.toLowerCase();
+    if (!group) return 0;
+    return best.has(group) ? 2 : alt.has(group) ? 1 : 0;
+  };
+}
+
+/** The profile's sort keys, plus the preferred-group key above the first quality key. */
+function sortScorers(
+  profile: FilterProfile,
+  meta: MediaMeta,
+  isMovie: boolean,
+  hints: RankHints | undefined,
+): Scorer[] {
+  const all = scorers(profile, meta, isMovie);
+  const keys = profile.sort.map((k) => all[k]);
+  const groups = preferGroupScorer(hints);
+  if (!groups) return keys;
+  const at = profile.sort.findIndex((k) => QUALITY_KEYS.includes(k));
+  keys.splice(at < 0 ? keys.length : at, 0, groups);
+  return keys;
+}
+
 /** Stable sort by the profile's keys; `prefer` season packs breaks remaining ties. */
 export function rankCandidates(
   candidates: Candidate[],
   profile: FilterProfile,
   meta: MediaMeta,
   isMovie: boolean,
+  hints?: RankHints,
 ): Candidate[] {
-  const all = scorers(profile, meta, isMovie);
-  const keys = profile.sort.map((k) => all[k]);
+  const keys = sortScorers(profile, meta, isMovie, hints);
   const preferPacks = !isMovie && profile.seasonPacks === "prefer";
   const rows = candidates.map((c, i) => ({ c, i, s: keys.map((f) => f(c)) }));
   rows.sort((a, b) => {

@@ -4,7 +4,7 @@
  * Extend additively; agents working in parallel depend on these shapes.
  */
 import type { AudioTag, Codec, Resolution, Source, VisualTag } from "@shared/filters.ts";
-import type { DebridProviderId } from "@shared/api.ts";
+import type { DebridProviderId, SourceKind } from "@shared/api.ts";
 
 export type MediaType = "movie" | "series";
 
@@ -84,11 +84,69 @@ export interface SourceResult {
   magnet: string | null;
   /** URL that yields a magnet redirect or a .torrent file (used only when infoHash is null) */
   downloadUrl: string | null;
+  /** names of every source that returned this hash (set when results are merged) */
+  origins?: string[];
+  /** file index inside the torrent, when the source knows it (e.g. Stremio addons' fileIdx) */
+  fileIdx?: number | null;
 }
 
 export interface SourceProvider {
   readonly id: string;
   search(meta: MediaMeta, req: MediaRequest, signal: AbortSignal): Promise<SourceResult[]>;
+}
+
+/** A configured source, loaded and decrypted for one search (see src/worker/sources/registry.ts). */
+export interface SourceSpec {
+  /** D1 id, or "env:prowlarr" / "builtin:learned" */
+  id: string;
+  kind: SourceKind;
+  /** owner-chosen display name, shown in warnings and stream descriptions */
+  name: string;
+  /** JSON config, validated against SOURCE_CONFIG_SCHEMAS[kind] by the registry */
+  config: Record<string, unknown>;
+  /** decrypted secret (API key / addon URL); never log it */
+  secret: string | null;
+}
+
+/** Small JSON cache handed to sources (KV underneath, best-effort, shares the connection pool). */
+export interface SourceCache {
+  get<T>(key: string): Promise<T | null>;
+  put<T>(key: string, value: T, ttlSeconds: number): Promise<void>;
+}
+
+/** Lookup into the learned hash database (D1), used by the "learned" source. */
+export interface LearnedLookup {
+  search(meta: MediaMeta, req: MediaRequest, limit: number): Promise<SourceResult[]>;
+}
+
+/** Everything a source may use besides its own config and secret. */
+export interface SourceContext {
+  /**
+   * fetch limited to the search's shared connection pool (MAX_OUTBOUND_CONNECTIONS across
+   * all sources). Sources must use this, never the global fetch.
+   */
+  fetch: typeof fetch;
+  cache: SourceCache;
+  /** the playing addon's debrid account (debrid-library), when there is one */
+  debrid: { provider: DebridProviderId; apiKey: string } | null;
+  /** the learned hash database, when available */
+  learned: LearnedLookup | null;
+  now: () => number;
+}
+
+/** Release groups to rank first for a title (e.g. community "best release" lists). */
+export interface PreferGroups {
+  best: string[];
+  alternatives: string[];
+}
+
+/**
+ * Optional ranking hints gathered alongside the search (never required; absent = no effect).
+ * preferGroups adds one sort key just above the profile's first quality key: best groups
+ * first, then alternatives, then the rest (group names match case-insensitively).
+ */
+export interface RankHints {
+  preferGroups?: PreferGroups;
 }
 
 /** Engine output: a source result with a resolved hash, parsed + scored. */
@@ -226,6 +284,7 @@ export interface EngineApi {
     profile: import("@shared/filters.ts").FilterProfile,
     req: MediaRequest,
     meta: MediaMeta,
+    hints?: RankHints,
   ): Candidate[];
   formatStream(candidate: Candidate, ctx: FormatContext): StremioStream;
 }
@@ -254,7 +313,13 @@ export interface IntegrationFactories {
     tvdbPin?: string;
     cache?: KVNamespace;
   }): MetaProvider;
-  createProwlarrSource(cfg: ProwlarrConfig): SourceProvider;
+  createProwlarrSource(
+    cfg: ProwlarrConfig,
+    /** id: provider id; fetch: the search's pooled fetch; timeoutMs per request */
+    opts?: { id?: string; fetch?: typeof fetch; timeoutMs?: number },
+  ): SourceProvider;
+  /** any configured source, through the registry (src/worker/sources/registry.ts); throws on bad config */
+  createSource(spec: SourceSpec, ctx: SourceContext): SourceProvider;
   /** fill infoHash from magnet / downloadUrl (.torrent or magnet redirect); drops unresolvable; bounded concurrency */
   resolveInfoHashes(
     results: SourceResult[],

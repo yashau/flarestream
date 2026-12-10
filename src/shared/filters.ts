@@ -100,6 +100,12 @@ export const filterProfileSchema = z.object({
   maxResults: z.number().int().min(1).max(100),
   /** 0 = unlimited. */
   maxPerResolution: z.number().int().min(0).max(100),
+  /**
+   * Torrent sources to search (ids from /api/sources). Absent = every enabled source;
+   * when present it is non-empty.
+   * Unknown or disabled ids are ignored; the built-in learned source is always searched.
+   */
+  sources: z.array(z.string().min(1).max(64)).min(1).max(50).optional(),
 });
 export type FilterProfile = z.infer<typeof filterProfileSchema>;
 

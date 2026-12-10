@@ -1,0 +1,224 @@
+import { describe, expect, it } from "vite-plus/test";
+import type { Source, SourceTestResult } from "@shared/sources.ts";
+import { decryptSecret } from "../lib/crypto.ts";
+import { secretHint } from "./admin-sources.ts";
+import { harness, seedAddon, TEST_ENCRYPTION_KEY } from "./test-fakes.ts";
+import { DEFAULT_FILTERS } from "@shared/filters.ts";
+
+const JACKETT_KEY = "jackett-key-0123456789";
+const ADDON_URL = "https://addon.example/s3cr3t-config/manifest.json";
+
+const list = async (h: ReturnType<typeof harness>) =>
+  (await (await h.call("/api/sources")).json()) as Source[];
+
+describe("/api/sources: last test and deletion", () => {
+  it("keeps the last test result, for stored and implicit sources", async () => {
+    const h = harness();
+    const created = (await (
+      await h.call(
+        "/api/sources",
+        h.json("POST", {
+          kind: "torznab",
+          name: "J",
+          config: { url: "https://j.example/t" },
+          secret: JACKETT_KEY,
+        }),
+      )
+    ).json()) as Source;
+    h.integ.search.mockRejectedValueOnce(new Error(`bad key ${JACKETT_KEY}`));
+    await h.call(`/api/sources/${created.id}/test`, { method: "POST" });
+    await h.call("/api/sources/env:prowlarr/test", { method: "POST" });
+    const all = await list(h);
+    const stored = all.find((s) => s.id === created.id);
+    expect(stored?.lastTest).toMatchObject({
+      ok: false,
+      error: "bad key ***",
+      at: expect.any(String),
+    });
+    expect(all.find((s) => s.id === "env:prowlarr")?.lastTest).toMatchObject({
+      ok: true,
+      results: 3,
+    });
+    expect(all.find((s) => s.id === "builtin:learned")?.lastTest).toBeNull();
+    expect(JSON.stringify(all)).not.toContain(JACKETT_KEY);
+    // editing the source keeps it
+    await h.call(`/api/sources/${created.id}`, h.json("PATCH", { name: "J2" }));
+    expect((await list(h)).find((s) => s.id === created.id)?.lastTest?.ok).toBe(false);
+  });
+
+  it("removes a deleted id from addons' and templates' source lists", async () => {
+    const h = harness();
+    const at = "2026-01-01T00:00:00.000Z";
+    await h.repo.insertTemplate({
+      id: "t1",
+      name: "T",
+      description: "",
+      filters: { ...DEFAULT_FILTERS, sources: ["gone"] },
+      createdAt: at,
+      updatedAt: at,
+    });
+    await seedAddon(h.repo, { filters: { ...DEFAULT_FILTERS, sources: ["gone", "kept"] } });
+    await h.repo.insertSource({
+      id: "gone",
+      kind: "debrid-library",
+      name: "L",
+      enabled: true,
+      position: 0,
+      config: {},
+      secretEnc: null,
+      keyHint: null,
+      createdAt: at,
+      updatedAt: at,
+    });
+    expect((await h.call("/api/sources/gone", { method: "DELETE" })).status).toBe(200);
+    const t = await h.repo.getTemplate("t1");
+    expect(t?.filters.sources).toBeUndefined();
+    expect("sources" in (t?.filters ?? {})).toBe(false);
+    expect(t?.updatedAt).not.toBe(at);
+    const [addon] = await h.repo.listAddons();
+    expect(addon?.filters.sources).toEqual(["kept"]);
+  });
+});
+
+describe("/api/sources", () => {
+  it("lists the built-in learned source and the Prowlarr from Worker secrets read-only", async () => {
+    const h = harness();
+    const list = (await (await h.call("/api/sources")).json()) as Source[];
+    expect(list.map((s) => [s.id, s.kind, s.origin, s.readOnly])).toEqual([
+      ["builtin:learned", "learned", "builtin", true],
+      ["env:prowlarr", "prowlarr", "env", true],
+    ]);
+    expect(list[0]?.name).toBe("Learned hashes");
+    expect(list[1]?.name).toBe("Prowlarr (from Worker secrets)");
+    expect(list.map((s) => s.lastTest)).toEqual([null, null]);
+    expect(JSON.stringify(list)).not.toContain("prowlarr-secret");
+    const none = harness({ env: { PROWLARR_URL: "", PROWLARR_API_KEY: "" } });
+    expect(((await (await none.call("/api/sources")).json()) as Source[]).map((s) => s.id)).toEqual(
+      ["builtin:learned"],
+    );
+  });
+
+  it("creates sources with encrypted, write-only secrets", async () => {
+    const h = harness();
+    const res = await h.call(
+      "/api/sources",
+      h.json("POST", {
+        kind: "torznab",
+        name: "Jackett",
+        config: { url: "https://jackett.example/torznab", categories: [2000] },
+        secret: JACKETT_KEY,
+      }),
+    );
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as Source;
+    expect(created).toMatchObject({
+      kind: "torznab",
+      keyHint: "6789",
+      hasSecret: true,
+      origin: "db",
+      readOnly: false,
+      position: 0,
+    });
+    expect(JSON.stringify(created)).not.toContain(JACKETT_KEY);
+    const stored = h.repo.sourceStore.sources.get(created.id);
+    expect(stored?.secretEnc).not.toContain(JACKETT_KEY);
+    expect(await decryptSecret(stored?.secretEnc ?? "", TEST_ENCRYPTION_KEY)).toBe(JACKETT_KEY);
+
+    const addon = (await (
+      await h.call(
+        "/api/sources",
+        h.json("POST", { kind: "stremio-addon", name: "Public", secret: ADDON_URL }),
+      )
+    ).json()) as Source;
+    expect(addon).toMatchObject({ keyHint: "addon.example", position: 1 });
+    expect(JSON.stringify(await (await h.call("/api/sources")).json())).not.toContain("s3cr3t");
+  });
+
+  it("rejects bad input", async () => {
+    const h = harness();
+    const post = (body: unknown) => h.call("/api/sources", h.json("POST", body));
+    expect((await post({ kind: "learned", name: "x" })).status).toBe(400);
+    expect((await post({ kind: "prowlarr", name: "x", config: { url: "https://p" } })).status).toBe(
+      400,
+    );
+    expect((await post({ kind: "torznab", name: "x", config: { url: "nope" } })).status).toBe(400);
+    expect((await post({ kind: "stremio-addon", name: "x", secret: "not a url" })).status).toBe(
+      400,
+    );
+    expect((await post({ kind: "nyaa-like", name: "x" })).status).toBe(400);
+  });
+
+  it("patches (keeping, replacing or clearing the secret) and deletes", async () => {
+    const h = harness();
+    const created = (await (
+      await h.call(
+        "/api/sources",
+        h.json("POST", {
+          kind: "torznab",
+          name: "J",
+          config: { url: "https://j.example/t" },
+          secret: JACKETT_KEY,
+        }),
+      )
+    ).json()) as Source;
+    const patch = (body: unknown) => h.call(`/api/sources/${created.id}`, h.json("PATCH", body));
+    expect((await (await patch({ name: "J2", enabled: false })).json()) as Source).toMatchObject({
+      name: "J2",
+      enabled: false,
+      keyHint: "6789",
+    });
+    expect(((await (await patch({ secret: "newkey-wxyz" })).json()) as Source).keyHint).toBe(
+      "wxyz",
+    );
+    expect(((await (await patch({ secret: null })).json()) as Source).hasSecret).toBe(false);
+    expect((await patch({ config: { url: "ftp://x" } })).status).toBe(400);
+    expect((await h.call("/api/sources/env:prowlarr", h.json("PATCH", { name: "x" }))).status).toBe(
+      403,
+    );
+    expect((await h.call("/api/sources/builtin:learned", { method: "DELETE" })).status).toBe(403);
+    expect((await h.call(`/api/sources/${created.id}`, { method: "DELETE" })).status).toBe(200);
+    expect((await h.call(`/api/sources/${created.id}`, { method: "DELETE" })).status).toBe(404);
+    expect((await patch({ name: "x" })).status).toBe(404);
+  });
+
+  it("tests a source with a sample search: counts, latency, sample titles", async () => {
+    const h = harness();
+    const res = await h.call("/api/sources/env:prowlarr/test", { method: "POST" });
+    const body = (await res.json()) as SourceTestResult;
+    expect(body).toMatchObject({ ok: true, results: 3, withHash: 2, error: null });
+    expect(body.sample).toHaveLength(3);
+    expect(h.integ.search).toHaveBeenCalledWith(
+      expect.objectContaining({ imdbId: "tt0111161" }),
+      expect.objectContaining({ type: "movie" }),
+      expect.anything(),
+    );
+  });
+
+  it("reports test failures redacted, and 404s unknown sources", async () => {
+    const h = harness();
+    h.integ.search.mockRejectedValueOnce(new Error(`HTTP 401 for key ${JACKETT_KEY}`));
+    const created = (await (
+      await h.call(
+        "/api/sources",
+        h.json("POST", {
+          kind: "torznab",
+          name: "J",
+          config: { url: "https://j.example/t" },
+          secret: JACKETT_KEY,
+          enabled: false,
+        }),
+      )
+    ).json()) as Source;
+    const body = (await (
+      await h.call(`/api/sources/${created.id}/test`, { method: "POST" })
+    ).json()) as SourceTestResult;
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe("HTTP 401 for key ***");
+    expect((await h.call("/api/sources/nope/test", { method: "POST" })).status).toBe(404);
+  });
+
+  it("hints the host for URL secrets and the last 4 chars otherwise", () => {
+    expect(secretHint("stremio-addon", ADDON_URL)).toBe("addon.example");
+    expect(secretHint("torznab", "abcdefgh")).toBe("efgh");
+  });
+});
