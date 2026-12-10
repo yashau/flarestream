@@ -124,6 +124,7 @@ export function libraryMeta(
   group: LibraryGroup,
   mapping: Mapping | null,
   videos: readonly LibraryVideo[],
+  placeholderPoster?: string,
 ): StremioMeta {
   const id = `${FSLIB_PREFIX}${group.key}`;
   const year = mapping?.year ?? group.year;
@@ -135,7 +136,8 @@ export function libraryMeta(
     posterShape: "poster",
     description: `In your debrid library (${n} ${n === 1 ? "torrent" : "torrents"})`,
   };
-  if (mapping?.poster) meta.poster = mapping.poster;
+  const poster = mapping?.poster ?? placeholderPoster;
+  if (poster) meta.poster = poster;
   if (year !== null) meta.releaseInfo = String(year);
   if (group.type === "movie") {
     meta.behaviorHints = { defaultVideoId: id };

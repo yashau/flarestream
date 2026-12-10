@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { createTmdbSearch, pickHit } from "./tmdb-search.ts";
+import { createTmdbSearch, pickHit, searchLanguage } from "./tmdb-search.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -79,5 +79,38 @@ describe("createTmdbSearch", () => {
     }) as typeof globalThis.fetch;
     expect(await createTmdbSearch(v4, { fetch }).find("movie", "Obscure Film", null)).toBeNull();
     expect(seen).toEqual([`Bearer ${v4}`]);
+  });
+});
+
+describe("non-Latin titles", () => {
+  it("searches Chinese and Cyrillic names in their language and shows the original name", async () => {
+    expect(["侠探杰克", "Властелин колец", "Reacher"].map(searchLanguage)).toEqual([
+      "zh-CN",
+      "ru-RU",
+      "en-US",
+    ]);
+    const { fetch, calls } = fakeFetch((url) =>
+      url.pathname === "/3/search/tv"
+        ? json({
+            results: [
+              {
+                id: 108978,
+                name: "侠探杰克",
+                original_name: "Reacher",
+                first_air_date: "2022-02-04",
+                poster_path: "/r.jpg",
+              },
+            ],
+          })
+        : json({ imdb_id: "tt9288030" }),
+    );
+    const found = await createTmdbSearch("v3key", { fetch }).find("series", "侠探杰克", null);
+    expect(found).toMatchObject({ imdbId: "tt9288030", name: "Reacher", year: 2022 });
+    expect(calls[0]?.searchParams.get("language")).toBe("zh-CN");
+  });
+
+  it("matches titles that differ only in accents", () => {
+    const hits = [{ id: 1, title: "Amélie", release_date: "2001-04-25" }];
+    expect(pickHit(hits, "Amelie", null)?.id).toBe(1);
   });
 });
