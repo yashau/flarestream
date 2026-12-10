@@ -55,7 +55,8 @@ export default defineConfig({
     },
   },
   fmt: {
-    ignorePatterns: [...generated, ...registry, "pnpm-lock.yaml"],
+    // LICENSE.md is the PolyForm text verbatim: never reformat it
+    ignorePatterns: [...generated, ...registry, "pnpm-lock.yaml", "LICENSE.md"],
   },
   lint: {
     ignorePatterns: [...generated, ...registry],
