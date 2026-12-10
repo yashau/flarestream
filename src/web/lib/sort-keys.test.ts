@@ -45,7 +45,7 @@ describe("availableSortKeys", () => {
   it("lists unused keys in canonical order", () => {
     expect(
       availableSortKeys(["size", "cached", "resolution", "source", "visual", "codec", "audio"]),
-    ).toEqual(["seeders", "language"]);
+    ).toEqual(["seeders", "language", "group", "regex"]);
   });
 });
 

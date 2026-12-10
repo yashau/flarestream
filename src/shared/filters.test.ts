@@ -39,3 +39,36 @@ describe("filterProfileSchema", () => {
     expect(bad({ originalLanguageRules: Array.from({ length: 11 }, () => rule) })).toBe(false);
   });
 });
+
+describe("release-name rules", () => {
+  const parse = (patch: object) => filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, ...patch });
+
+  it("accepts safe patterns and release groups", () => {
+    const p = {
+      ...DEFAULT_FILTERS,
+      requireRegex: ["\\b(?:REMUX|BluRay)\\b"],
+      excludeRegex: ["\\bHC\\b"],
+      preferRegex: ["HDR10\\+", "\\bDV\\b"],
+      regexCaseSensitive: false,
+      preferGroups: ["FraMeSToR", "SubsPlease"],
+      excludeGroups: ["YIFY"],
+    };
+    expect(filterProfileSchema.parse(p)).toEqual(p);
+  });
+
+  it("rejects invalid or catastrophic patterns on save, naming the pattern", () => {
+    for (const bad of ["(unclosed", "(a+)+$", "(a)\\1"]) {
+      const result = parse({ excludeRegex: [bad] });
+      expect(result.success, bad).toBe(false);
+      expect(result.error?.issues[0]?.message).toContain(bad);
+    }
+    expect(parse({ preferRegex: Array.from({ length: 31 }, (_, i) => `p${i}`) }).success).toBe(
+      false,
+    );
+  });
+
+  it("rejects blank or over-long group names", () => {
+    expect(parse({ excludeGroups: ["  "] }).success).toBe(false);
+    expect(parse({ preferGroups: ["x".repeat(65)] }).success).toBe(false);
+  });
+});

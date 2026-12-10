@@ -28,4 +28,10 @@ export const FILTER_FIELDS = {
   maxResults: "maxResults",
   maxPerResolution: "maxPerResolution",
   sources: "sources",
+  requireRegex: "requireRegex",
+  excludeRegex: "excludeRegex",
+  preferRegex: "preferRegex",
+  regexCaseSensitive: "regexCaseSensitive",
+  preferGroups: "preferGroups",
+  excludeGroups: "excludeGroups",
 } as const satisfies Record<keyof FilterProfile, keyof FilterProfile>;

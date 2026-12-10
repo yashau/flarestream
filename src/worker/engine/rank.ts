@@ -4,6 +4,7 @@
 import type { Candidate, MediaMeta, RankHints } from "../core/types.ts";
 import type { AudioTag, FilterProfile, SortKey } from "@shared/filters.ts";
 import { RESOLUTIONS, SOURCES } from "@shared/filters.ts";
+import { groupScore, hasPreferences, regexScore } from "./name-rules.ts";
 import { originalLanguageScorer, releaseLanguages } from "./release-languages.ts";
 
 /**
@@ -155,6 +156,8 @@ export function scorers(
     size: (c) => playableSize(c, meta, isMovie, true) ?? -1,
     seeders: (c) => c.result.seeders ?? -1,
     language: (c) => languageScore(rankingLanguages(c, meta), profile.preferredLanguages),
+    group: (c) => groupScore(c, profile),
+    regex: (c) => regexScore(c, profile),
   };
 }
 
@@ -172,6 +175,23 @@ export function preferGroupScorer(hints: RankHints | undefined): Scorer | null {
     if (!group) return 0;
     return best.has(group) ? 2 : alt.has(group) ? 1 : 0;
   };
+}
+
+/**
+ * Owner-facing default: preferred patterns and groups rank above the quality keys when the
+ * person set some but didn't place their key in the sort order themselves (patterns first,
+ * then groups, then the community best-group hint). Placing the key in the sort order wins.
+ */
+export const AUTO_PLACE_PREFERENCES = true;
+
+/** "regex" / "group" keys to add automatically (see AUTO_PLACE_PREFERENCES). */
+export function automaticKeys(profile: FilterProfile): SortKey[] {
+  if (!AUTO_PLACE_PREFERENCES) return [];
+  const has = hasPreferences(profile);
+  const out: SortKey[] = [];
+  if (has.regex && !profile.sort.includes("regex")) out.push("regex");
+  if (has.group && !profile.sort.includes("group")) out.push("group");
+  return out;
 }
 
 /**
@@ -193,10 +213,12 @@ function sortScorers(
 ): Scorer[] {
   const all = scorers(profile, meta, isMovie);
   const keys = profile.sort.map((k) => all[k]);
+  const automatic = automaticKeys(profile).map((k) => all[k]);
   const groups = preferGroupScorer(hints);
-  if (groups) {
+  if (groups) automatic.push(groups);
+  if (automatic.length > 0) {
     const at = profile.sort.findIndex((k) => QUALITY_KEYS.includes(k));
-    keys.splice(at < 0 ? keys.length : at, 0, groups);
+    keys.splice(at < 0 ? keys.length : at, 0, ...automatic);
   }
   const rule = originalLanguageScorer(profile, meta);
   if (rule) {

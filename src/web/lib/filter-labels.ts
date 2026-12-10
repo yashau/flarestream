@@ -136,4 +136,12 @@ export const SORT_KEY_INFO: Record<SortKey, Explained> = {
   size: { title: "Size", description: "Larger files first." },
   seeders: { title: "Seeders", description: "More seeders first." },
   language: { title: "Language", description: "Preferred languages first." },
+  group: {
+    title: "Preferred groups",
+    description: "Release groups in the order listed under Release names.",
+  },
+  regex: {
+    title: "Preferred patterns",
+    description: "Names matching the preferred patterns, in the order listed.",
+  },
 };

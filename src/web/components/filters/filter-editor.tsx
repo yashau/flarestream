@@ -6,6 +6,7 @@ import { FormatPreview } from "./format-preview.tsx";
 import { HdrSection } from "./hdr-section.tsx";
 import { QualitySection } from "./quality-section.tsx";
 import { RankingSection } from "./ranking-section.tsx";
+import { ReleaseNamesSection } from "./release-names-section.tsx";
 import { SizeSection } from "./size-section.tsx";
 import { SourcesSection } from "./sources-section.tsx";
 import { TextSection } from "./text-section.tsx";
@@ -25,6 +26,7 @@ export const FilterEditor = withFieldGroup({
         <AudioSection form={group} fields={FILTER_FIELDS} />
         <SizeSection form={group} fields={FILTER_FIELDS} />
         <TextSection form={group} fields={FILTER_FIELDS} />
+        <ReleaseNamesSection form={group} fields={FILTER_FIELDS} />
         <SourcesSection form={group} fields={FILTER_FIELDS} />
         <RankingSection form={group} fields={FILTER_FIELDS} />
         <group.Subscribe selector={(s) => s.values}>
