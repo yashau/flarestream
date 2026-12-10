@@ -13,6 +13,8 @@ import {
   catalogRows,
   isCatalogOn,
   keyNote,
+  REGIONS,
+  regionName,
   rowTitle,
   setCatalog,
   setSlot,
@@ -134,7 +136,7 @@ describe("summarizeBrowse", () => {
     expect(parts).toEqual([
       "2 catalogs off",
       "1 list",
-      "Region GB",
+      "Region: United Kingdom",
       "Titles in German",
       "Up to PG-13",
       "Adult titles",
@@ -142,6 +144,26 @@ describe("summarizeBrowse", () => {
       "Cinemeta details",
       "No ratings line",
     ]);
+  });
+
+  it("names a changed ratings line only while it is on", () => {
+    expect(summarizeBrowse({ ratingSources: ["imdb", "mal"] })).toEqual([
+      "Ratings: IMDb, MyAnimeList",
+    ]);
+    expect(summarizeBrowse({ ratingSources: [] })).toEqual(["No ratings line"]);
+    expect(summarizeBrowse({ ratingSources: ["imdb"], ratingsLine: false })).toEqual([
+      "No ratings line",
+    ]);
+  });
+});
+
+describe("REGIONS", () => {
+  it("names every country and sorts by name, with the default region in it", () => {
+    expect(REGIONS.US).toBe("United States");
+    expect(REGIONS.GB).toBe("United Kingdom");
+    const names = Object.values(REGIONS);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    expect(regionName("AA")).toBe("AA");
   });
 });
 

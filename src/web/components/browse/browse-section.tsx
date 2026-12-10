@@ -7,7 +7,7 @@ import { ALL_KEYS, type KeyPresence } from "@/lib/browse-settings";
 import { withFieldGroup } from "@/lib/form";
 import { BrowsePreviewDialog } from "./browse-preview-dialog.tsx";
 import { CatalogsCard } from "./catalogs-card.tsx";
-import { DisplayCard } from "./display-card.tsx";
+import { DetailsCard, RegionCard } from "./display-card.tsx";
 import { ListSlotsCard } from "./list-slots-card.tsx";
 
 function useKeyPresence(): KeyPresence {
@@ -56,6 +56,7 @@ export const BrowseSection = withFieldGroup({
             const onChange = field.handleChange;
             return (
               <>
+                <RegionCard browse={browse} onChange={onChange} />
                 <group.Field name="libraryCatalog">
                   {(lib) => (
                     <CatalogsCard
@@ -74,7 +75,7 @@ export const BrowseSection = withFieldGroup({
                   keys={keys}
                   {...(onPreview ? { onPreview } : {})}
                 />
-                <DisplayCard browse={browse} onChange={onChange} keys={keys} />
+                <DetailsCard browse={browse} onChange={onChange} keys={keys} />
                 {addonId && previewing && (
                   <BrowsePreviewDialog
                     key={previewing.map((d) => `${d.type}/${d.id}`).join(",")}

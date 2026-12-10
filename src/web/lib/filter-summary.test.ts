@@ -128,7 +128,7 @@ describe("summarizeFilters: catalogs & metadata", () => {
       profile({ browse: { region: "GB", catalogs: { "movie/fs.tmdb.popular": false } } }),
     );
     expect(parts).toContain("1 catalog off");
-    expect(parts).toContain("Region GB");
+    expect(parts).toContain("Region: United Kingdom");
     expect(parts.at(-1)).toBe(`Top ${DEFAULT_FILTERS.maxResults}`);
     expect(summarizeFilters(profile({ browse: {} })).some((p) => /catalog|Region/.test(p))).toBe(
       false,

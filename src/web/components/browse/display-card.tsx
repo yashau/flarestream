@@ -1,12 +1,22 @@
 import {
   BROWSE_DEFAULTS,
   CERTIFICATIONS,
+  RATING_SOURCES,
   resolveBrowse,
   type BrowseSettings,
 } from "@shared/browse.ts";
-import { useId } from "react";
-import { LANGUAGES, REGIONS, withCurrent, type KeyPresence } from "@/lib/browse-settings";
+import { useId, useMemo } from "react";
+import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
+import {
+  LANGUAGES,
+  RATING_LABELS,
+  REGIONS,
+  withCurrent,
+  type KeyPresence,
+} from "@/lib/browse-settings";
+import { titlesOnly } from "@/lib/filter-labels";
 import { FilterSection } from "../filters/filter-section.tsx";
+import { RankedList } from "../filters/ranked-list.tsx";
 import { SwitchRow } from "../switch-row.tsx";
 import { BrowseSelect } from "./browse-select.tsx";
 
@@ -15,34 +25,40 @@ const CERT_OPTIONS: [string, string][] = [
   ...CERTIFICATIONS.map((c): [string, string] => [c, `Up to ${c}`]),
 ];
 
-interface DisplayCardProps {
+interface CardProps {
   browse: BrowseSettings | undefined;
   onChange: (next: BrowseSettings) => void;
-  keys: KeyPresence;
 }
 
-/** Region, language, age rating, adult titles, and what title pages show. */
-export function DisplayCard({ browse, onChange, keys }: DisplayCardProps) {
-  const id = useId();
-  const b = resolveBrowse(browse);
-  /** sets one setting; the default value is dropped so the profile stays minimal */
-  const set = <K extends keyof BrowseSettings>(key: K, value: BrowseSettings[K] | undefined) => {
+/** Sets one setting; the default value is dropped so the profile stays minimal. */
+function setter({ browse, onChange }: CardProps) {
+  return <K extends keyof BrowseSettings>(key: K, value: BrowseSettings[K] | undefined) => {
     const next: BrowseSettings = { ...browse };
-    const def = (BROWSE_DEFAULTS as unknown as Record<string, unknown>)[key];
-    if (value === undefined || value === def) delete next[key];
+    const def: unknown = BROWSE_DEFAULTS[key as keyof typeof BROWSE_DEFAULTS];
+    const same =
+      Array.isArray(def) && Array.isArray(value)
+        ? JSON.stringify(def) === JSON.stringify(value)
+        : value === undefined || value === def;
+    if (same) delete next[key];
     else next[key] = value;
     onChange(next);
   };
+}
+
+/** Where the person lives and reads: first, because the US default is rarely right. */
+export function RegionCard(props: CardProps) {
+  const id = useId();
+  const b = resolveBrowse(props.browse);
+  const set = setter(props);
   return (
     <FilterSection
-      title="Region, language & details"
-      description="How catalogs and title pages read for this person."
+      title="Country & language"
+      description="Set these first: they decide streaming services, release dates, age ratings and tonight's TV schedule. The default is the United States."
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <BrowseSelect
           id={`${id}-region`}
-          label="Region"
-          description="Streaming services, release dates, age ratings and tonight's TV schedule."
+          label="Country"
           options={withCurrent(REGIONS, b.region)}
           value={b.region}
           onChange={(v) => set("region", v)}
@@ -56,16 +72,33 @@ export function DisplayCard({ browse, onChange, keys }: DisplayCardProps) {
           onChange={(v) => set("language", v)}
         />
       </div>
+    </FilterSection>
+  );
+}
+
+/** Age rating, adult titles, unreleased titles, title pages and the ratings line. */
+export function DetailsCard(props: CardProps & { keys: KeyPresence }) {
+  const id = useId();
+  const b = resolveBrowse(props.browse);
+  const set = setter(props);
+  const ratingInfo = useMemo(() => titlesOnly(RATING_LABELS), []);
+  return (
+    <FilterSection
+      title="Content & title pages"
+      description="What catalogs leave out, and what title pages show."
+    >
       <BrowseSelect
         id={`${id}-cert`}
         label="Highest age rating"
-        description="Titles rated higher (US ratings, matched per region where TMDB knows them) are left out of catalogs and search."
+        description="Titles rated higher (US ratings, matched to the country where TMDB knows them) are left out of catalogs and search."
         options={CERT_OPTIONS}
         value={b.maxCertification ?? ""}
-        onChange={(v) => {
-          const cert = CERTIFICATIONS.find((c) => c === v);
-          set("maxCertification", cert);
-        }}
+        onChange={(v) =>
+          set(
+            "maxCertification",
+            CERTIFICATIONS.find((c) => c === v),
+          )
+        }
       />
       <SwitchRow
         id={`${id}-adult`}
@@ -92,13 +125,30 @@ export function DisplayCard({ browse, onChange, keys }: DisplayCardProps) {
         id={`${id}-ratings`}
         title="Ratings line"
         description={
-          keys.mdblist
+          props.keys.mdblist
             ? "Adds a line such as “IMDb 8.1 · RT 94%” to descriptions."
             : "Adds a line such as “IMDb 8.1 · RT 94%” to descriptions. Needs the MDBList key, which this instance lacks: only the IMDb rating shows."
         }
         checked={b.ratingsLine}
         onCheckedChange={(on) => set("ratingsLine", on)}
       />
+      {b.ratingsLine && (
+        <FieldSet>
+          <FieldLegend variant="label" id={`${id}-sources`}>
+            Ratings shown, in order
+          </FieldLegend>
+          <RankedList
+            options={RATING_SOURCES}
+            info={ratingInfo}
+            value={b.ratingSources}
+            onChange={(v) => set("ratingSources", v)}
+            addLabel="Add a rating"
+            emptyText="None: the line is left out."
+            aria-labelledby={`${id}-sources`}
+          />
+          <FieldDescription>A rating a title does not have is skipped.</FieldDescription>
+        </FieldSet>
+      )}
     </FilterSection>
   );
 }

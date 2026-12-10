@@ -17,6 +17,7 @@ import {
   type CatalogDef,
   type ListSlot,
   type ListSource,
+  type RatingSource,
 } from "@shared/browse.ts";
 import type { ParsedListRef } from "@shared/list-refs.ts";
 
@@ -182,44 +183,167 @@ export const PREVIEW_SKIP_TEXT: Record<string, string> = {
 
 // ----- options -----
 
-export const REGIONS: Record<string, string> = {
-  US: "United States",
-  GB: "United Kingdom",
-  CA: "Canada",
-  AU: "Australia",
-  NZ: "New Zealand",
-  IE: "Ireland",
-  DE: "Germany",
-  AT: "Austria",
-  CH: "Switzerland",
-  FR: "France",
-  BE: "Belgium",
-  NL: "Netherlands",
-  ES: "Spain",
-  IT: "Italy",
-  PT: "Portugal",
-  SE: "Sweden",
-  NO: "Norway",
-  DK: "Denmark",
-  FI: "Finland",
-  PL: "Poland",
-  TR: "Turkey",
-  BR: "Brazil",
-  MX: "Mexico",
-  AR: "Argentina",
-  IN: "India",
-  JP: "Japan",
-  KR: "South Korea",
-  SG: "Singapore",
-  MY: "Malaysia",
-  ID: "Indonesia",
-  PH: "Philippines",
-  TH: "Thailand",
-  AE: "United Arab Emirates",
-  SA: "Saudi Arabia",
-  ZA: "South Africa",
-  MV: "Maldives",
-};
+/**
+ * Countries TMDB has streaming-service and release data for (ISO 3166-1 alpha-2). Names come
+ * from the browser (Intl.DisplayNames), sorted by name.
+ */
+export const REGION_CODES = [
+  "AD",
+  "AE",
+  "AG",
+  "AL",
+  "AO",
+  "AR",
+  "AT",
+  "AU",
+  "AZ",
+  "BA",
+  "BB",
+  "BE",
+  "BF",
+  "BG",
+  "BH",
+  "BM",
+  "BO",
+  "BR",
+  "BS",
+  "BY",
+  "BZ",
+  "CA",
+  "CH",
+  "CI",
+  "CL",
+  "CM",
+  "CO",
+  "CR",
+  "CU",
+  "CV",
+  "CY",
+  "CZ",
+  "DE",
+  "DK",
+  "DO",
+  "DZ",
+  "EC",
+  "EE",
+  "EG",
+  "ES",
+  "FI",
+  "FJ",
+  "FR",
+  "GB",
+  "GF",
+  "GH",
+  "GI",
+  "GQ",
+  "GR",
+  "GT",
+  "GY",
+  "HK",
+  "HN",
+  "HR",
+  "HU",
+  "ID",
+  "IE",
+  "IL",
+  "IN",
+  "IQ",
+  "IS",
+  "IT",
+  "JM",
+  "JO",
+  "JP",
+  "KE",
+  "KR",
+  "KW",
+  "LB",
+  "LC",
+  "LI",
+  "LK",
+  "LT",
+  "LU",
+  "LV",
+  "LY",
+  "MA",
+  "MC",
+  "MD",
+  "ME",
+  "MG",
+  "MK",
+  "ML",
+  "MT",
+  "MU",
+  "MV",
+  "MW",
+  "MX",
+  "MY",
+  "MZ",
+  "NE",
+  "NG",
+  "NI",
+  "NL",
+  "NO",
+  "NZ",
+  "OM",
+  "PA",
+  "PE",
+  "PF",
+  "PG",
+  "PH",
+  "PK",
+  "PL",
+  "PS",
+  "PT",
+  "PY",
+  "QA",
+  "RO",
+  "RS",
+  "RU",
+  "SA",
+  "SC",
+  "SE",
+  "SG",
+  "SI",
+  "SK",
+  "SM",
+  "SN",
+  "SV",
+  "TC",
+  "TD",
+  "TH",
+  "TN",
+  "TR",
+  "TT",
+  "TW",
+  "TZ",
+  "UA",
+  "UG",
+  "US",
+  "UY",
+  "VA",
+  "VE",
+  "XK",
+  "YE",
+  "ZA",
+  "ZM",
+  "ZW",
+] as const;
+
+/** Country name of a code ("GB" → "United Kingdom"); the code itself when unknown. */
+export function regionName(code: string): string {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** code → name, sorted by name. */
+export const REGIONS: Record<string, string> = Object.fromEntries(
+  REGION_CODES.map((c): [string, string] => [c, regionName(c)]).sort((a, b) =>
+    a[1].localeCompare(b[1]),
+  ),
+);
 
 export const LANGUAGES: Record<string, string> = {
   "en-US": "English (US)",
@@ -249,6 +373,18 @@ export const LANGUAGES: Record<string, string> = {
   "id-ID": "Indonesian",
 };
 
+export const RATING_LABELS: Record<RatingSource, string> = {
+  imdb: "IMDb",
+  tomatoes: "Rotten Tomatoes",
+  audience: "RT audience",
+  metacritic: "Metacritic",
+  letterboxd: "Letterboxd",
+  tmdb: "TMDB",
+  trakt: "Trakt",
+  rogerebert: "Roger Ebert",
+  mal: "MyAnimeList",
+};
+
 /** Options of a select, keeping a saved value that is not in the list. */
 export function withCurrent(options: Record<string, string>, current: string): [string, string][] {
   const entries = Object.entries(options);
@@ -269,12 +405,19 @@ export function summarizeBrowse(browse: BrowseSettings | undefined): string[] {
   if (off > 0) parts.push(off === 1 ? "1 catalog off" : `${off} catalogs off`);
   const lists = b.slots.length;
   if (lists > 0) parts.push(lists === 1 ? "1 list" : `${lists} lists`);
-  if (b.region !== d.region) parts.push(`Region ${b.region}`);
+  if (b.region !== d.region) parts.push(`Region: ${regionName(b.region)}`);
   if (b.language !== d.language) parts.push(`Titles in ${LANGUAGES[b.language] ?? b.language}`);
   if (b.maxCertification) parts.push(`Up to ${b.maxCertification}`);
   if (b.includeAdult) parts.push("Adult titles");
   if (b.hideUnreleased) parts.push("Catalogs hide unreleased");
   if (!b.meta) parts.push("Cinemeta details");
   if (!b.ratingsLine) parts.push("No ratings line");
+  else if (b.ratingSources.join() !== d.ratingSources.join()) {
+    parts.push(
+      b.ratingSources.length === 0
+        ? "No ratings line"
+        : `Ratings: ${b.ratingSources.map((s) => RATING_LABELS[s]).join(", ")}`,
+    );
+  }
   return parts;
 }
