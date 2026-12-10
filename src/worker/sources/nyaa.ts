@@ -17,6 +17,7 @@ import { sha256Hex } from "../lib/kv-cache.ts";
 import { normalizeInfoHash } from "./infohash.ts";
 import { dedupeResults, searchTitle } from "./source-helpers.ts";
 import type { SourceFactory } from "./registry.ts";
+import { readDisplaySize, sizeFields, type DisplaySize } from "./size.ts";
 
 /** most RSS requests one search makes (queries x categories) */
 export const NYAA_MAX_REQUESTS = 6;
@@ -90,26 +91,15 @@ function tag(item: string, name: string): string | null {
   return m ? decodeXml(m[1] ?? "").trim() : null;
 }
 
-const UNITS: Record<string, number> = {
-  b: 1,
-  bytes: 1,
-  kib: 1024,
-  mib: 1024 ** 2,
-  gib: 1024 ** 3,
-  tib: 1024 ** 4,
-  kb: 1000,
-  mb: 1000 ** 2,
-  gb: 1000 ** 3,
-  tb: 1000 ** 4,
-};
+/** "1.4 GiB" → bytes and the rounding margin */
+export function parseNyaaDisplaySize(s: string | null): DisplaySize | null {
+  const m = /^([\d.]+)\s*([a-z]+)$/i.exec(s?.trim() ?? "");
+  return m ? readDisplaySize(m[1] ?? "", m[2] ?? "") : null;
+}
 
 /** "1.4 GiB" → bytes */
 export function parseNyaaSize(s: string | null): number | null {
-  const m = /^([\d.]+)\s*([a-z]+)$/i.exec(s?.trim() ?? "");
-  const unit = m ? UNITS[(m[2] ?? "").toLowerCase()] : undefined;
-  if (!m || unit === undefined) return null;
-  const n = Number(m[1]) * unit;
-  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+  return parseNyaaDisplaySize(s)?.bytes ?? null;
 }
 
 /** RSS document → results (items without a title or a valid info hash are skipped). */
@@ -125,7 +115,7 @@ export function parseNyaaRss(xml: string): SourceResult[] {
     out.push({
       infoHash,
       title,
-      sizeBytes: parseNyaaSize(tag(item, "nyaa:size")),
+      ...sizeFields(parseNyaaDisplaySize(tag(item, "nyaa:size"))),
       seeders: Number.isInteger(seeders) && seeders >= 0 ? seeders : null,
       origin: "Nyaa",
       magnet: null,

@@ -9,7 +9,6 @@ import type {
   IntegrationFactories,
   MediaMeta,
   MediaRequest,
-  ParsedRelease,
   RankHints,
   SourceResult,
 } from "../core/types.ts";
@@ -21,6 +20,10 @@ import { resolveRankHints } from "./hints.ts";
 import { loadSources } from "./load.ts";
 import { createConnectionPool } from "./pool.ts";
 import { runSources, type SourceRun } from "./run.ts";
+import { titleScore } from "./same-release.ts";
+
+/** how many recognised fields a release name carries (same-release.ts) */
+export { titleScore };
 
 export interface SourcesStage {
   results: SourceResult[];
@@ -28,19 +31,6 @@ export interface SourcesStage {
   warnings: string[];
   /** ranking hints gathered alongside the search ({} when none) */
   hints: RankHints;
-}
-
-/** how many recognised fields a release name carries (picks the best title of duplicates) */
-export function titleScore(p: ParsedRelease): number {
-  return (
-    (p.resolution !== "unknown" ? 1 : 0) +
-    (p.source !== "unknown" ? 1 : 0) +
-    (p.codec !== "unknown" ? 1 : 0) +
-    (p.group ? 1 : 0) +
-    p.visual.length +
-    p.audio.length +
-    (p.year !== null ? 1 : 0)
-  );
 }
 
 export async function searchAllSources(opts: {

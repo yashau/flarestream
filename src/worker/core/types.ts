@@ -99,6 +99,11 @@ export interface SourceResult {
   infoHash: string | null;
   title: string;
   sizeBytes: number | null;
+  /**
+   * Set when sizeBytes was read from a rounded display value ("1.4 GB"): the true size is
+   * within sizeBytes ± this many bytes. Absent or 0 = exact byte count.
+   */
+  sizeTolerance?: number;
   seeders: number | null;
   /** indexer / tracker name */
   origin: string;

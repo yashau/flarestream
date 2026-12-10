@@ -88,6 +88,10 @@ describe("stremio addon parsing", () => {
       fileIdx: 3,
     });
     expect(mapAddonStream({ title: "x 1080p", url: "https://cdn/x.mkv" }, "Addon")).toBeNull();
+    // a size read from the text is rounded: its margin travels with it
+    expect(
+      mapAddonStream({ title: "Breaking.Bad.S01E02.1080p\n💾 1.4 GB", infoHash: H1 }, "Addon"),
+    ).toMatchObject({ sizeBytes: 1_400_000_000, sizeTolerance: 156_925_645 });
   });
 });
 

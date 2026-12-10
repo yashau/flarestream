@@ -31,7 +31,8 @@ import type { AppDeps } from "./deps.ts";
 import { sha256Hex } from "./lib/crypto.ts";
 import { errorMessage, metaConfig, redact, type AppEnv } from "./lib/env.ts";
 import { learnedEntries, freshAfter } from "./sources/learned.ts";
-import { collapseSameRelease } from "./sources/merge.ts";
+import { collapseSameRelease, mergeDuplicates } from "./sources/merge.ts";
+import { titleScore } from "./sources/same-release.ts";
 import type { SourceRun } from "./sources/run.ts";
 import { searchAllSources } from "./sources/search.ts";
 import { REFILL_POOL_MAX, withLimits, withoutFailed, type StreamPool } from "./stream-pool.ts";
@@ -319,8 +320,9 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     warn("hash resolution failed", err);
     resolved = pre.map((c) => c.result).filter((r) => r.infoHash);
   }
+  // results whose hash was only now resolved may be the same torrent: merge, keeping origins
   const byHash = new Map<string, Candidate>();
-  for (const result of resolved) {
+  for (const result of mergeDuplicates(resolved, (t) => titleScore(parse(t)))) {
     const hash = result.infoHash?.toLowerCase();
     if (!hash || !/^[0-9a-f]{40}$/.test(hash) || byHash.has(hash)) continue;
     byHash.set(hash, { infoHash: hash, result, parsed: parse(result.title), cached: null });
@@ -367,7 +369,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     maxResults: REFILL_POOL_MAX,
     maxPerResolution: 0,
   };
-  // second dedupe pass: the same release under different hashes (title + exact size)
+  // second dedupe pass: the same file / release under different hashes (same-release.ts)
   const final = engine.applyFilters(
     collapseSameRelease(candidates),
     poolProfile,
