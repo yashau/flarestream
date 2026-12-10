@@ -34,6 +34,7 @@ import type { AddonRecord, Repo } from "./db/repo.ts";
 import { DebridError } from "./debrid/common.ts";
 import type { AppDeps } from "./deps.ts";
 import { debridTier } from "./engine/rank.ts";
+import type { SearchExplain } from "./explain.ts";
 import { FRESHNESS, freshnessOf, type Freshness } from "./freshness.ts";
 import { keepPinned, pinnedFirst, withPinned } from "./pack-pin.ts";
 import { errorMessage, metaConfig, redact, type AppEnv } from "./lib/env.ts";
@@ -86,6 +87,8 @@ export interface SearchInput {
    * null; series only. That pack is kept through every result cap (pack-pin.ts). Absent: none.
    */
   packPin?: (titleId: string) => Promise<string | null>;
+  /** records what became of every candidate (the admin preview's ?explain=1; explain.ts) */
+  explain?: SearchExplain;
 }
 
 export interface SearchOutput {
@@ -184,9 +187,11 @@ export async function searchStreams(input: SearchInput): Promise<SearchOutput> {
       }
     : undefined;
   const pinInput: SearchInput = { ...input, packPin };
-  const pool = await withoutFailed(await searchPool(pinInput), input.failedHashes);
+  const ranked = await searchPool(pinInput);
+  const pool = await withoutFailed(ranked, input.failedHashes);
   const pinned = await pinnedHash(pinInput, pool.meta);
   const p = withLimits(pool, input.addon.filters, pinned);
+  input.explain?.served(ranked, pool, p, input.addon.filters);
   return {
     meta: p.meta,
     ...formatPool(input, p),
@@ -361,6 +366,7 @@ function rankPool(
     (c) => engine.applyFilters([c], { ...poolProfile, maxResults: 1 }, req, meta).length > 0,
     REFILL_POOL_MAX,
   );
+  input.explain?.ranked(releases, final, poolProfile, req, meta);
   const twins = releases.flatMap((g) => g.slice(1));
   const twinsOk = new Set(
     engine
@@ -428,6 +434,7 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
   const inLibrary = (hash: string | null) =>
     hash !== null && stage.libraryHashes.has(hash.toLowerCase());
   const totalFound = results.length;
+  input.explain?.found(results);
   if (totalFound === 0) return { ...empty(meta), sourceRuns };
 
   // 3. parse + match (parsed releases are reused after hash resolution, keyed by title)
@@ -470,6 +477,7 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
     matching,
     pinned,
   );
+  input.explain?.prefiltered(matching, pre, preProfile, req, meta);
 
   // 5. info hashes
   let resolved: SourceResult[];
@@ -482,6 +490,7 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
     warn("hash resolution failed", err);
     resolved = pre.map((c) => c.result).filter((r) => r.infoHash);
   }
+  input.explain?.resolved(pre, resolved);
   // results whose hash was only now resolved may be the same torrent: merge, keeping origins
   const byHash = new Map<string, Candidate>();
   for (const result of mergeDuplicates(resolved, (t) => titleScore(parse(t)))) {
@@ -523,6 +532,7 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
     warn("debrid availability check failed", err);
     debridIssue = err instanceof DebridError ? err.code : "provider";
   }
+  input.explain?.checked(candidates);
   learnFrom(input, candidates, meta, now);
 
   // 7. final filter + rank into the pool

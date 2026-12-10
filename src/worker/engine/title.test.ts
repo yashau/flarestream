@@ -393,8 +393,46 @@ const daily: Case[] = [
   ],
 ];
 
+/** decorations around the real release name: a CJK title before it, a library id tag after */
+const decorated: Case[] = [
+  [
+    "【高清剧集网发布 www.BTHDTV.com】侠女内莉[杜比视界版本][全8集][简繁英字幕].Neagley.S01.2160p.AMZN.WEB-DL.DDP.5.1.Atmos.DV.H.265-BlackTV",
+    {
+      title: "Neagley",
+      seasons: [1],
+      isPack: true,
+      resolution: "2160p",
+      source: "webdl",
+      codec: "hevc",
+      visual: ["dv"],
+      group: "BlackTV",
+    },
+  ],
+  ["侠女内莉.Neagley.S01E08.2160p.WEB-DL", { title: "Neagley", seasons: [1], episodes: [8] }],
+  // a CJK title alone stays the title
+  ["侠女内莉.S01E08.2160p.WEB-DL", { title: "侠女内莉", seasons: [1], episodes: [8] }],
+  ["侠女内莉[全8集].S01.2160p.WEB-DL", { title: "侠女内莉", seasons: [1], isPack: true }],
+  [
+    "Neagley.S01.2160p.AMZN.WEB.DL.DDP.5.1.Atmos.HDR10+.H.265-BlackTV {imdb-tt33539520}",
+    { title: "Neagley", seasons: [1], group: "BlackTV", visual: ["hdr10plus"] },
+  ],
+  [
+    "Neagley 2026 S01 2160p AMZN WEB.DL DDP5 1 Atmos DV HDR10Plus H 265-KRATOS {imdb-tt33539520}",
+    { title: "Neagley", year: 2026, group: "KRATOS" },
+  ],
+  ["Movie (2020) {tmdb-12345} 1080p WEB-DL x264-GRP", { title: "Movie", year: 2020, group: "GRP" }],
+];
+
 describe("parseRelease corpus", () => {
-  const all = [...movies, ...episodes, ...packs, ...anime, ...falsePositives, ...daily];
+  const all = [
+    ...movies,
+    ...episodes,
+    ...packs,
+    ...anime,
+    ...falsePositives,
+    ...daily,
+    ...decorated,
+  ];
   it("has a large enough corpus", () => {
     expect(all.length).toBeGreaterThanOrEqual(80);
   });

@@ -2,7 +2,7 @@
  * TanStack Query layer over the admin API. Query keys live here so invalidation stays consistent:
  *   ["instance"], ["accounts"], ["templates"], ["addons"], ["addons", id], ["addons", id, "stats", days],
  *   ["addons", id, "devices"], ["addons-owner", ownerId],
- *   ["preview", id, type, streamId] (own root: list invalidations must not re-run live searches).
+ *   ["preview", id, type, streamId, explain] (own root: list invalidations must not re-run live searches).
  */
 import type {
   AccountTestResult,
@@ -35,8 +35,8 @@ export const queryKeys = {
   addonStats: (id: string, days: number) => ["addons", id, "stats", days] as const,
   addonDevices: (id: string) => ["addons", id, "devices"] as const,
   preview: (id: string) => ["preview", id] as const,
-  previewFor: (id: string, type: MediaType, streamId: string) =>
-    ["preview", id, type, streamId] as const,
+  previewFor: (id: string, type: MediaType, streamId: string, explain = false) =>
+    ["preview", id, type, streamId, explain] as const,
 };
 
 const enc = encodeURIComponent;
@@ -83,13 +83,14 @@ export const addonDevicesQuery = (id: string) =>
   });
 
 /** Runs a live search: never retried or refetched behind the owner's back. */
-export const previewQuery = (id: string, type: MediaType, streamId: string) =>
+/** `explain` (admins only): also what became of every candidate (PreviewResult.explain) */
+export const previewQuery = (id: string, type: MediaType, streamId: string, explain = false) =>
   queryOptions({
-    queryKey: queryKeys.previewFor(id, type, streamId),
+    queryKey: queryKeys.previewFor(id, type, streamId, explain),
     queryFn: () =>
       apiRequest<PreviewResult>(
         "GET",
-        `/api/addons/${enc(id)}/preview?type=${type}&id=${enc(streamId)}`,
+        `/api/addons/${enc(id)}/preview?type=${type}&id=${enc(streamId)}${explain ? "&explain=1" : ""}`,
       ),
     retry: false,
     staleTime: Infinity,
