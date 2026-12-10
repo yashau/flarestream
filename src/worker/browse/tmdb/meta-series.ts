@@ -1,15 +1,16 @@
 /**
  * Series meta: /tv/{id} with credits, videos, images, content ratings, external ids and
- * translations appended, then every season (specials = season 0) in calls of up to 20
- * `season/N` appends (TMDB's append limit), fetched in parallel.
+ * translations appended, then every season (specials = season 0) in parallel calls of up to 20
+ * `season/N` appends (TMDB's append limit), split by episode count so a long show's seasons
+ * arrive in a few equal parts instead of one large, slow response.
  *
- * Episode ids are "tt…:S:E" so other stream addons keep working, for seasons IMDb (Cinemeta)
- * also has. A TMDB season IMDb lacks (IMDb splits or merges seasons differently, often for
- * anime) gets "tmdb:<id>:S:E" instead, which our stream route resolves; so does a series with no
- * IMDb id. Specials always use the IMDb id when there is one.
+ * The page keeps TMDB's seasons and episodes; each episode's stream id is IMDb's S/E for it
+ * ("tt…:S:E", so other stream addons keep working), mapped through Cinemeta's episode list
+ * (episode-map.ts), else "tmdb:<id>:S:E", which our stream route resolves.
  */
 import type { MetaDetail, MetaQuery, MetaResult, MetaVideo } from "../types.ts";
 import { tmdbImage, type TmdbApi } from "./api.ts";
+import { dayOf, episodeIds, type EpisodeRef } from "./episode-map.ts";
 import { metaLinks } from "./links.ts";
 import {
   commonFields,
@@ -33,10 +34,16 @@ export const SERIES_APPENDS = "credits,videos,images,content_ratings,external_id
 export const SEASONS_PER_CALL = 20;
 /** at most this many season calls (100 seasons): a guard against odd data */
 export const MAX_SEASON_CALLS = 5;
+/** season calls a long show is split into (connections: 6 per invocation, one is Cinemeta's) */
+export const PARALLEL_SEASON_CALLS = 4;
+/** episodes one season call should carry at most before the show is split further */
+export const EPISODES_PER_CALL = 120;
 /** an ended series */
 export const SERIES_TTL_S = 3 * 86_400;
 /** a series still airing: new episodes, dates and stills arrive */
 export const SERIES_AIRING_TTL_S = 12 * 3600;
+/** built without IMDb's episode list (Cinemeta failed): rebuild soon with it */
+export const SERIES_UNMAPPED_TTL_S = 3600;
 const ONGOING = new Set(["Returning Series", "In Production", "Planned"]);
 
 interface TmdbEpisodeRef {
@@ -88,19 +95,44 @@ export function fetchSeries(api: TmdbApi, tmdbId: number, language: string) {
   });
 }
 
-/** The season numbers TMDB lists, in calls of SEASONS_PER_CALL. */
+/**
+ * The season numbers TMDB lists, split into calls: at most SEASONS_PER_CALL seasons each, and a
+ * long show (by episode count) spread over up to PARALLEL_SEASON_CALLS calls of about equal
+ * episode counts, in season order.
+ */
 export function seasonChunks(d: TmdbTv): number[][] {
-  const numbers = [
-    ...new Set(
-      (d.seasons ?? [])
-        .map((s) => s.season_number)
-        .filter((n): n is number => typeof n === "number" && n >= 0),
-    ),
-  ].toSorted((a, b) => a - b);
-  const chunks: number[][] = [];
-  for (let i = 0; i < numbers.length && chunks.length < MAX_SEASON_CALLS; i += SEASONS_PER_CALL) {
-    chunks.push(numbers.slice(i, i + SEASONS_PER_CALL));
+  const counts = new Map<number, number>();
+  for (const s of d.seasons ?? []) {
+    if (typeof s.season_number === "number" && s.season_number >= 0) {
+      counts.set(s.season_number, Math.max(1, s.episode_count ?? 1));
+    }
   }
+  const numbers = [...counts.keys()].toSorted((a, b) => a - b);
+  const total = numbers.reduce((sum, n) => sum + (counts.get(n) ?? 1), 0);
+  const calls = Math.min(
+    MAX_SEASON_CALLS,
+    Math.max(
+      Math.ceil(numbers.length / SEASONS_PER_CALL),
+      Math.min(PARALLEL_SEASON_CALLS, numbers.length, Math.ceil(total / EPISODES_PER_CALL)),
+    ),
+  );
+  const target = total / Math.max(1, calls);
+  const chunks: number[][] = [];
+  let current: number[] = [];
+  let size = 0;
+  for (const n of numbers) {
+    const count = counts.get(n) ?? 1;
+    const full = current.length >= SEASONS_PER_CALL || (size > 0 && size + count / 2 > target);
+    if (full && chunks.length < MAX_SEASON_CALLS - 1) {
+      chunks.push(current);
+      current = [];
+      size = 0;
+    }
+    if (current.length >= SEASONS_PER_CALL) break; // past MAX_SEASON_CALLS × 20 seasons
+    current.push(n);
+    size += count;
+  }
+  if (current.length > 0) chunks.push(current);
   return chunks;
 }
 
@@ -130,7 +162,8 @@ export async function fetchSeasons(
   return seasons;
 }
 
-export function seriesTtl(d: TmdbTv): number {
+export function seriesTtl(d: TmdbTv, mapped = true): number {
+  if (!mapped) return SERIES_UNMAPPED_TTL_S;
   return ONGOING.has(d.status ?? "") || d.next_episode_to_air ? SERIES_AIRING_TTL_S : SERIES_TTL_S;
 }
 
@@ -142,24 +175,24 @@ function releaseInfoOf(d: TmdbTv): string | undefined {
   return !last || last === first ? first : `${first}–${last}`;
 }
 
-function episodeId(
-  tmdbId: number,
-  imdbId: string | undefined,
-  imdbSeasons: ReadonlySet<number> | null,
-  season: number,
-  episode: number,
-): string {
-  if (imdbId && (season === 0 || !imdbSeasons || imdbSeasons.has(season))) {
-    return `${imdbId}:${season}:${episode}`;
-  }
-  return `tmdb:${tmdbId}:${season}:${episode}`;
-}
-
 export interface SeriesInput {
   details: TmdbTv;
   seasons: readonly TmdbSeason[];
-  /** seasons IMDb lists with a released episode; null: unknown (trust TMDB's numbering) */
-  imdbSeasons: ReadonlySet<number> | null;
+  /** IMDb's (Cinemeta's) episodes; null: unknown (Cinemeta could not be asked) */
+  imdbEpisodes: readonly EpisodeRef[] | null;
+}
+
+function tmdbEpisodeRefs(seasons: readonly TmdbSeason[]): EpisodeRef[] {
+  const out: EpisodeRef[] = [];
+  for (const s of seasons) {
+    if (typeof s.season_number !== "number") continue;
+    for (const ep of s.episodes ?? []) {
+      if (typeof ep.episode_number === "number" && ep.episode_number >= 1) {
+        out.push({ season: s.season_number, episode: ep.episode_number, day: dayOf(ep.air_date) });
+      }
+    }
+  }
+  return out;
 }
 
 export function seriesVideos(
@@ -172,6 +205,12 @@ export function seriesVideos(
   const summaryPosters = new Map(
     (d.seasons ?? []).map((s) => [s.season_number, s.poster_path] as const),
   );
+  const idOf = episodeIds({
+    tmdbId: d.id,
+    imdbId,
+    tmdb: tmdbEpisodeRefs(input.seasons),
+    imdb: input.imdbEpisodes,
+  });
   const videos: MetaVideo[] = [];
   const seen = new Set<string>();
   for (const season of input.seasons) {
@@ -182,12 +221,14 @@ export function seriesVideos(
       const en = ep.episode_number;
       if (typeof en !== "number" || en < 1 || seen.has(`${sn}:${en}`)) continue;
       seen.add(`${sn}:${en}`);
+      const id = idOf(sn, en);
+      if (!id) continue;
       const released = releasedOf(ep.air_date);
       const thumbnail = tmdbImage(ep.still_path, STILL_SIZE) ?? background;
       const overview = ep.overview?.trim();
       const runtime = runtimeOf(ep.runtime);
       const v: MetaVideo = {
-        id: episodeId(d.id, imdbId, input.imdbSeasons, sn, en),
+        id,
         title: ep.name?.trim() || `Episode ${en}`,
         season: sn,
         episode: en,
@@ -250,5 +291,5 @@ export function seriesToMeta(
   meta.videos = seriesVideos(input, imdbId, meta.background, opts.now);
   const ongoing = ONGOING.has(d.status ?? "") || !!d.next_episode_to_air;
   meta.behaviorHints = { hasScheduledVideos: ongoing };
-  return { meta, ttlSeconds: seriesTtl(d) };
+  return { meta, ttlSeconds: seriesTtl(d, !imdbId || input.imdbEpisodes !== null) };
 }

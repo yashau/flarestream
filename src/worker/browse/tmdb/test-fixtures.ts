@@ -138,6 +138,28 @@ export function series(seasons: number, perSeason: number, over: Partial<TmdbTv>
   return { tv, seasonData };
 }
 
+/** A Cinemeta video (what the meta builder reads of one). */
+export interface CinemetaVideo {
+  season: number;
+  episode: number;
+  released?: string;
+}
+
+/** Cinemeta's list for a show IMDb cuts exactly like TMDB (`seasons`: default all of them). */
+export function imdbMirror(
+  show: { tv: TmdbTv; seasonData: (n: number) => TmdbSeason },
+  seasons?: readonly number[],
+): CinemetaVideo[] {
+  const numbers = seasons ?? (show.tv.seasons ?? []).map((s) => s.season_number ?? -1);
+  return numbers.flatMap((n) =>
+    (show.seasonData(n).episodes ?? []).map((e) => ({
+      season: n,
+      episode: e.episode_number ?? 0,
+      ...(e.air_date ? { released: `${e.air_date}T05:00:00.000Z` } : {}),
+    })),
+  );
+}
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -147,7 +169,7 @@ export interface FakeTmdb {
   /** /find answers by external id */
   find?: Record<string, { movie_results?: { id: number }[]; tv_results?: { id: number }[] }>;
   /** Cinemeta series videos by IMDb id; absent → 404, "fail" → network error */
-  cinemeta?: Record<string, { season: number; released?: string }[] | "fail">;
+  cinemeta?: Record<string, CinemetaVideo[] | "fail">;
 }
 
 /** A fetch that answers TMDB and Cinemeta from fixtures and records every URL. */
