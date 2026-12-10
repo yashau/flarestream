@@ -85,7 +85,7 @@ export default defineConfig(({ mode }) => ({
       // 32 random bytes, base64. Encrypts debrid API keys at rest in D1.
       ENCRYPTION_KEY: bindings.secret(),
       // Instance-wide integrations: one key each.
-      // IMDb needs no key (keyless IMDb suggestions + Cinemeta).
+      // IMDb ids need no key (keyless Cinemeta).
       TMDB_API_KEY: bindings.secret(),
       TVDB_API_KEY: bindings.secret(),
       // Set to an empty string when your TVDB key has no subscriber PIN.

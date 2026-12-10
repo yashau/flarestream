@@ -89,21 +89,6 @@ export function apiProbes(env: AppEnv, nowMs: number): Probe[] {
       },
     },
     {
-      name: "imdb-suggest",
-      label: "IMDb suggestions",
-      group: "metadata",
-      usedFor: "title and year by IMDb id when Cinemeta has none",
-      hosts: ["v2.sg.media-imdb.com"],
-      key: null,
-      async run(ctx) {
-        const body = await ctx.json<{ d?: { id?: unknown; l?: unknown }[] }>(
-          `https://v2.sg.media-imdb.com/suggestion/t/${SHAWSHANK.imdb}.json`,
-        );
-        const hit = (body?.d ?? []).find((d) => d?.id === SHAWSHANK.imdb);
-        return expectTitle(hit?.l, SHAWSHANK.title);
-      },
-    },
-    {
       name: "mdblist",
       label: "MDBList",
       group: "catalogs",

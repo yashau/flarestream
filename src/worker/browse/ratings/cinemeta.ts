@@ -4,7 +4,7 @@
  */
 import type { BrowseType } from "@shared/browse.ts";
 import { fetchJson, HttpError } from "../../lib/http.ts";
-import { CINEMETA_BASE } from "../../meta/imdb.ts";
+import { CINEMETA_BASE } from "../../meta/cinemeta.ts";
 import { cachedLookup, LOOKUP_TIMEOUT_MS, positiveId } from "../enrich.ts";
 import type { BrowseCtx } from "../types.ts";
 

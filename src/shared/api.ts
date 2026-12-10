@@ -311,7 +311,7 @@ export interface InstanceInfo {
   user: string;
   integrations: {
     tmdb: IntegrationStatus;
-    /** keyless (IMDb suggestions + Cinemeta): always configured */
+    /** keyless (Cinemeta): always configured */
     imdb: IntegrationStatus;
     /** configured when the TVDB_API_KEY secret is set */
     tvdb: IntegrationStatus;

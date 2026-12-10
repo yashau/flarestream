@@ -2,7 +2,7 @@ import type { MediaMeta, MediaType, NextEpisode, ReleaseDates } from "../core/ty
 
 /** What one metadata source knows about a title. Merged in precedence order. */
 export interface MetaFragment {
-  source: "tmdb" | "tvdb" | "cinemeta" | "imdb";
+  source: "tmdb" | "tvdb" | "cinemeta";
   type: MediaType;
   imdbId: string | null;
   tmdbId: number | null;

@@ -19,7 +19,6 @@ const ENV = { ...KEYS } as AppEnv;
 const GOOD: Record<string, unknown> = {
   "api.themoviedb.org": { title: "The Shawshank Redemption" },
   "v3-cinemeta.strem.io": { meta: { name: "The Shawshank Redemption" } },
-  "v2.sg.media-imdb.com": { d: [{ id: "tt0111161", l: "The Shawshank Redemption" }] },
   "api.mdblist.com": { ratings: [{ source: "imdb", value: 9.3 }] },
   "webservice.fanart.tv": { movieposter: [{ url: "https://assets.fanart.tv/p.jpg" }] },
   "api.tvmaze.com": [{ id: 1, name: "Pilot" }],
@@ -46,7 +45,6 @@ const GOOD: Record<string, unknown> = {
 const EMPTY: Record<string, unknown> = {
   "api.themoviedb.org": { title: "Another Film" },
   "v3-cinemeta.strem.io": { meta: {} },
-  "v2.sg.media-imdb.com": { d: [] },
   "api.mdblist.com": { ratings: [] },
   "webservice.fanart.tv": {},
   "api.tvmaze.com": [],
@@ -112,7 +110,6 @@ describe("provider checks against normal answers", () => {
       "tmdb",
       "tvdb",
       "cinemeta",
-      "imdb-suggest",
       "mdblist",
       "fanart",
       "tvmaze",

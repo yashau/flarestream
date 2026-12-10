@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { MediaType } from "../core/types.ts";
 import { json, memoryKv, mockFetch, must, notFound } from "../sources/fetch-mock.ts";
 import type { MetaFragment } from "./fragment.ts";
-import type { ImdbProvider } from "./imdb.ts";
+import type { ImdbProvider } from "./cinemeta.ts";
 import { createMetaProvider, createMetaProviderFrom, type MetaSources } from "./provider.ts";
 import { parseMediaRequest } from "./request.ts";
 
@@ -91,16 +91,15 @@ describe("meta provider precedence", () => {
     });
   });
 
-  it("falls back to Cinemeta when TMDB misses, then IMDb suggestions when Cinemeta fails", async () => {
-    const cinemeta = imdbStub("cinemeta", new Error("down"));
-    const imdb = imdbStub(
-      "imdb",
-      frag({ source: "imdb", type: "movie", imdbId: "tt1", title: "Film", year: 2001 }),
+  it("falls back to Cinemeta when TMDB misses", async () => {
+    const cinemeta = imdbStub(
+      "cinemeta",
+      frag({ source: "cinemeta", type: "movie", imdbId: "tt1", title: "Film", year: 2001 }),
     );
     const sources: MetaSources = {
       tmdb: { lookup: vi.fn(async () => null) },
       tvdb: null,
-      imdb: [cinemeta, imdb],
+      imdb: [cinemeta],
     };
     const meta = await createMetaProviderFrom(sources).resolve(
       must(parseMediaRequest("movie", "tt1")),
@@ -117,7 +116,7 @@ describe("meta provider precedence", () => {
     const sources: MetaSources = {
       tmdb: { lookup: vi.fn(async () => frag({ source: "tmdb", imdbId: "tt5", title: "Show" })) },
       tvdb: null,
-      imdb: [cinemeta, imdbStub("imdb", null)],
+      imdb: [cinemeta],
     };
     const meta = await createMetaProviderFrom(sources).resolve(
       must(parseMediaRequest("series", "tt5:1:1")),
@@ -231,6 +230,17 @@ describe("createMetaProvider wiring", () => {
       must(parseMediaRequest("movie", "tt0133093")),
     );
     expect(meta).toMatchObject({ title: "Film", year: 1999 });
+    expect(calls.map((c) => c.url.hostname)).toEqual(["v3-cinemeta.strem.io"]);
+  });
+
+  it("stops at Cinemeta when it has no title: no other IMDb-id lookup", async () => {
+    const calls = mockFetch((req) =>
+      req.url.hostname === "v3-cinemeta.strem.io" ? json({ meta: null }) : notFound(req),
+    );
+    const meta = await createMetaProvider({ tmdbKey: "" }).resolve(
+      must(parseMediaRequest("movie", "tt0133093")),
+    );
+    expect(meta).toBeNull();
     expect(calls.map((c) => c.url.hostname)).toEqual(["v3-cinemeta.strem.io"]);
   });
 

@@ -1,11 +1,11 @@
 /**
  * MetaProvider: TMDB (primary, keyed) → TVDB (series enrichment, optional key) →
- * Cinemeta → IMDb suggestions (both keyless, IMDb ids only). Results are cached in KV.
+ * Cinemeta (keyless, IMDb ids only). Results are cached in KV.
  */
 import type { MediaMeta, MediaRequest, MetaProvider } from "../core/types.ts";
 import { createKvCache } from "../lib/kv-cache.ts";
 import { mergeFragments, type MetaFragment, type ResolvedMeta } from "./fragment.ts";
-import { createCinemetaProvider, createImdbSuggestionProvider, type ImdbProvider } from "./imdb.ts";
+import { createCinemetaProvider, type ImdbProvider } from "./cinemeta.ts";
 import { createTmdbClient, type TmdbClient } from "./tmdb.ts";
 import { createTvdbProvider, type TvdbProvider } from "./tvdb.ts";
 
@@ -45,7 +45,7 @@ export function createMetaProvider(cfg: MetaProviderConfig): MetaProvider {
     tvdb: cfg.tvdbKey?.trim()
       ? createTvdbProvider({ apiKey: cfg.tvdbKey, pin: cfg.tvdbPin, cache: cfg.cache })
       : null,
-    imdb: [createCinemetaProvider(), createImdbSuggestionProvider()],
+    imdb: [createCinemetaProvider()],
   };
   return createMetaProviderFrom(sources, cfg.cache);
 }
