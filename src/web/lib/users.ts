@@ -53,16 +53,6 @@ export function userStatus(user: Pick<User, "disabled" | "email">): string {
   return user.email === null ? "Not claimed yet" : "Active";
 }
 
-/** Options of the "filter by person" select: everyone first, then people by label. */
-export function personOptions(users: readonly User[]): { value: string; label: string }[] {
-  return [
-    { value: "", label: "Everyone" },
-    ...[...users]
-      .map((u) => ({ value: u.id, label: userLabel(u) }))
-      .sort((a, b) => a.label.localeCompare(b.label)),
-  ];
-}
-
 /** What an admin sends a new person after creating them (copied from the invite panel). */
 export function inviteText(origin: string, user: Pick<User, "email" | "nickname">): string {
   const hello = user.nickname.trim() ? `Hi ${user.nickname.trim()},` : "Hi,";
