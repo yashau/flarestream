@@ -17,6 +17,9 @@ import { mediaKeys } from "./learned.ts";
 import type { LoadedSource } from "./load.ts";
 import { seadexRankHint } from "./seadex.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const HINTS_CACHE_PREFIX = "hints:";
+
 export type RankHintProvider = (
   spec: SourceSpec,
   ctx: SourceContext,
@@ -55,7 +58,7 @@ async function oneHint(
   const titleKey = mediaKeys(req, meta)[0];
   // one IMDb/TVDB title can span several anime entries (seasons, cours): key those apart
   const part = meta.anilistId != null ? `:al${meta.anilistId}` : `:s${req.season ?? 0}`;
-  const key = titleKey ? `hints:${source.spec.id}:${titleKey}${part}` : null;
+  const key = titleKey ? `${HINTS_CACHE_PREFIX}${source.spec.id}:${titleKey}${part}` : null;
   if (key) {
     const hit = await ctx.cache.get<{ hints: RankHints | null }>(key).catch(() => null);
     if (hit) return hit.hints;

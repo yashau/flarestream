@@ -109,6 +109,20 @@ describe("non-Latin titles", () => {
     expect(calls[0]?.searchParams.get("language")).toBe("zh-CN");
   });
 
+  it("takes TMDB's best hit when its whole title starts the searched one", () => {
+    const xmen = [
+      { id: 4, name: "X-Men", first_air_date: "1992-10-31" },
+      { id: 5, name: "X-Men '97", first_air_date: "2024-03-20" },
+    ];
+    expect(pickHit(xmen, "X-Men The Animated Series", null)?.id).toBe(4);
+    // not a lower-ranked hit, not a word cut in half, not against the searched year
+    expect(
+      pickHit([{ id: 9, title: "Other" }, ...xmen], "X-Men The Animated Series", null),
+    ).toBeNull();
+    expect(pickHit([{ id: 1, title: "Dun" }], "Dune Part Two", null)).toBeNull();
+    expect(pickHit(xmen, "X-Men The Animated Series", 2001)).toBeNull();
+  });
+
   it("matches titles that differ only in accents", () => {
     const hits = [{ id: 1, title: "Amélie", release_date: "2001-04-25" }];
     expect(pickHit(hits, "Amelie", null)?.id).toBe(1);
