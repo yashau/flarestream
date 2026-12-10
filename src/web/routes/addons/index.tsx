@@ -19,6 +19,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { accountsQuery, addonsQuery, templatesQuery } from "@/lib/api";
 import { useIsAdmin } from "@/lib/me";
+import { ALL_SERVICES, SHAREABLE_SERVICES } from "@/lib/providers";
 import { ownedAddonsQuery, usableAccountsQuery } from "@/lib/users-api";
 
 export const Route = createFileRoute("/addons/")({
@@ -91,7 +92,7 @@ function AddonsPage() {
             <EmptyTitle>{filtered ? "No addons for this person" : "No addons yet"}</EmptyTitle>
             <EmptyDescription>
               Create one addon per person or screen. Each gets its own install link, filters and
-              stats. Use a TorBox or Real-Debrid key, or a TorBox account shared with you.
+              stats. Use a {ALL_SERVICES} key, or a {SHAREABLE_SERVICES} account shared with you.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent className="flex-row flex-wrap justify-center">

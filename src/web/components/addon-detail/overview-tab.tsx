@@ -7,6 +7,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { addonStatsQuery } from "@/lib/api";
 import { fillDailySeries } from "@/lib/daily-series";
 import { formatCount } from "@/lib/format";
+import { QUEUED_HINT } from "@/lib/providers";
 import { DEFAULT_STATS_DAYS, STATS_RANGES, type StatsRange } from "@/lib/stats";
 import { QueryError } from "../query-error.tsx";
 import { DailyChart } from "./daily-chart.tsx";
@@ -22,7 +23,7 @@ const TOTALS: { key: keyof AddonSummaryStats | "queued"; label: string; hint: st
   { key: "searches", label: "Searches", hint: "Stream lookups" },
   { key: "plays", label: "Plays", hint: "Streams started" },
   { key: "errors", label: "Errors", hint: "Failed lookups or plays" },
-  { key: "queued", label: "Downloads queued", hint: "Uncached, started on TorBox" },
+  { key: "queued", label: "Downloads queued", hint: QUEUED_HINT },
 ];
 
 export function OverviewTab({ addonId }: { addonId: string }) {

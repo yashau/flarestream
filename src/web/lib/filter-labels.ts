@@ -3,6 +3,7 @@
  * Written for this project; uses the common release-name terminology people already know
  * (REMUX, WEB-DL, DV, HDR10+…). No text is taken from other addons' UIs.
  */
+import { LIBRARY_SERVICES } from "./providers.ts";
 import type {
   AudioTag,
   ChannelLayout,
@@ -136,7 +137,7 @@ export const SEASON_PACK_INFO: Record<SeasonPackMode, Explained> = {
  */
 export const DEBRID_TIERS_NOTE =
   "Whatever the order, streams the person's debrid account can play now always come first: " +
-  "torrents already in their TorBox / Real-Debrid library, then cached ones, then the rest. " +
+  `torrents already in their ${LIBRARY_SERVICES} library, then cached ones, then the rest. ` +
   "This order applies within each of those groups.";
 
 /** What each sort key does when it is ranked. */

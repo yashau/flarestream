@@ -1,4 +1,4 @@
-import { DEBRID_PROVIDERS, type DebridProviderId } from "@shared/api.ts";
+import { DEBRID_PROVIDERS, DEFAULT_DEBRID_PROVIDER, isShareable } from "@shared/api.ts";
 import { CircleAlertIcon } from "lucide-react";
 import { useId } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -29,34 +29,17 @@ import { toCreateAccountInput, type AccountFormValues } from "@/lib/accounts";
 import { useCreateAccount } from "@/lib/api";
 import { errorMessage } from "@/lib/api-client";
 import { useAppForm, visibleErrors } from "@/lib/form";
-import { PROVIDER_LABELS } from "@/lib/providers";
+import { keyHelp, PROVIDER_CHOICES } from "@/lib/providers";
 import { ChoiceCards } from "../filters/choice-cards.tsx";
 import { SecretInput } from "../secret-input.tsx";
 import { MaxAddonsField } from "./max-addons-field.tsx";
-
-const PROVIDER_INFO: Record<DebridProviderId, { title: string; description: string }> = {
-  torbox: {
-    title: PROVIDER_LABELS.torbox,
-    description: "Reports which results are cached. You choose how many people can share it.",
-  },
-  realdebrid: {
-    title: PROVIDER_LABELS.realdebrid,
-    description:
-      "One person per key: Real-Debrid streams to one place at a time. Cache status shows as unknown.",
-  },
-};
-
-const KEY_HELP: Record<DebridProviderId, string> = {
-  torbox: "TorBox: Settings → API key.",
-  realdebrid: "Real-Debrid: real-debrid.com/apitoken.",
-};
 
 function AddAccountForm({ onDone }: { onDone: () => void }) {
   const id = useId();
   const create = useCreateAccount();
   const defaultValues: AccountFormValues = {
     name: "",
-    provider: "torbox",
+    provider: DEFAULT_DEBRID_PROVIDER,
     apiKey: "",
     maxAddons: 1,
   };
@@ -110,7 +93,7 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
                 </FieldLegend>
                 <ChoiceCards
                   options={DEBRID_PROVIDERS}
-                  info={PROVIDER_INFO}
+                  info={PROVIDER_CHOICES}
                   value={field.state.value}
                   onChange={field.handleChange}
                   columns={2}
@@ -135,7 +118,7 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
                   <form.Subscribe selector={(s) => s.values.provider}>
                     {(provider) => (
                       <FieldDescription>
-                        {KEY_HELP[provider]} Stored encrypted; only the last 4 characters are shown
+                        {keyHelp(provider)} Stored encrypted; only the last 4 characters are shown
                         afterwards.
                       </FieldDescription>
                     )}
@@ -147,11 +130,12 @@ function AddAccountForm({ onDone }: { onDone: () => void }) {
           </form.Field>
           <form.Subscribe selector={(s) => s.values.provider}>
             {(provider) =>
-              provider === "torbox" && (
+              isShareable(provider) && (
                 <form.Field name="maxAddons">
                   {(field) => (
                     <MaxAddonsField
                       id={`${id}-max`}
+                      provider={provider}
                       value={field.state.value}
                       onChange={field.handleChange}
                       onBlur={field.handleBlur}

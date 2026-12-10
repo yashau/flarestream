@@ -1,11 +1,13 @@
 /** Debrid account capacity helpers for the UI. Pure. */
-import type {
-  CreateAccountInput,
-  CreateAddonInput,
-  DebridAccount,
-  DebridProviderId,
-  UpdateAccountInput,
-  UsableAccount,
+import {
+  fixedMaxAddons,
+  isShareable,
+  type CreateAccountInput,
+  type CreateAddonInput,
+  type DebridAccount,
+  type DebridProviderId,
+  type UpdateAccountInput,
+  type UsableAccount,
 } from "@shared/api.ts";
 import { PROVIDER_LABELS } from "./providers.ts";
 
@@ -16,10 +18,15 @@ export function isFull(account: Capacity): boolean {
   return account.addonCount >= account.maxAddons;
 }
 
-/** "2 / 5 people" for TorBox; Real-Debrid keys always serve exactly one person. */
+/**
+ * "2 / 5 people" on a shareable service (TorBox); a service with a fixed number per key
+ * (Real-Debrid: 1) shows that instead.
+ */
 export function usageLabel(account: Capacity): string {
-  if (account.provider === "realdebrid") {
-    return account.addonCount > 0 ? "In use · 1 person per key" : "Free · 1 person per key";
+  const fixed = fixedMaxAddons(account.provider);
+  if (fixed !== null) {
+    const per = `${fixed} ${fixed === 1 ? "person" : "people"} per key`;
+    return account.addonCount > 0 ? `In use · ${per}` : `Free · ${per}`;
   }
   return `${account.addonCount} / ${account.maxAddons} ${account.maxAddons === 1 ? "person" : "people"}`;
 }
@@ -51,7 +58,7 @@ export function accountChoice(
   return {
     title: account.name,
     provider: account.name.toLowerCase().includes(label.toLowerCase()) ? null : label,
-    usage: disabled && account.provider === "torbox" ? `Full · ${usage}` : usage,
+    usage: disabled && isShareable(account.provider) ? `Full · ${usage}` : usage,
     disabled,
   };
 }
@@ -168,19 +175,19 @@ export interface AccountFormValues {
   name: string;
   provider: DebridProviderId;
   apiKey: string;
-  /** only sent for TorBox; Real-Debrid is always 1 */
+  /** only sent for shareable services; others have a fixed number per key */
   maxAddons: number;
 }
 
-/** Add-account body: the limit is TorBox-only, so it is left out for Real-Debrid. */
+/** Add-account body: the limit is only sent for shareable services (TorBox). */
 export function toCreateAccountInput(v: AccountFormValues): CreateAccountInput {
   const base = { name: v.name, provider: v.provider, apiKey: v.apiKey };
-  return v.provider === "torbox" ? { ...base, maxAddons: v.maxAddons } : base;
+  return isShareable(v.provider) ? { ...base, maxAddons: v.maxAddons } : base;
 }
 
 /**
  * Edit-account body with only what changed. A blank key keeps the stored one; the limit is
- * only sent for TorBox.
+ * only sent for shareable services.
  */
 export function toUpdateAccountInput(
   account: Pick<DebridAccount, "name" | "provider" | "maxAddons">,
@@ -191,7 +198,7 @@ export function toUpdateAccountInput(
   if (name !== account.name) out.name = name;
   const key = v.apiKey.trim();
   if (key !== "") out.apiKey = key;
-  if (account.provider === "torbox" && v.maxAddons !== account.maxAddons) {
+  if (isShareable(account.provider) && v.maxAddons !== account.maxAddons) {
     out.maxAddons = v.maxAddons;
   }
   return out;

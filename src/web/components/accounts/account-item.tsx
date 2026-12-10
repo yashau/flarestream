@@ -1,4 +1,9 @@
-import type { AccountTestResult, DebridAccount } from "@shared/api.ts";
+import {
+  debridInfo,
+  isShareable,
+  type AccountTestResult,
+  type DebridAccount,
+} from "@shared/api.ts";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -57,6 +62,7 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
   const [cleanup, setCleanup] = useState(false);
   // library clean-up is admin-only; admins also see whose account it is and who it's shared with
   const admin = useIsAdmin();
+  const cleanable = admin && debridInfo(account.provider).capabilities.libraryCleanup;
   const owner = ownerLabel(account.owner);
   const sharedWith = account.grantedTo?.length ?? 0;
   // the root admin's own accounts: only the root edits, deletes or cleans them up
@@ -81,7 +87,7 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
               )}
               Test
             </Button>
-            {admin && (
+            {cleanable && (
               <Button variant="outline" size="sm" onClick={() => setCleanup(true)}>
                 <BrushCleaningIcon data-icon="inline-start" aria-hidden />
                 Clean up
@@ -108,7 +114,7 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
           <Badge variant="secondary">{PROVIDER_LABELS[account.provider]}</Badge>
           <Badge variant={full ? "outline" : "secondary"}>
             {usageLabel(account)}
-            {full && account.provider === "torbox" && " · full"}
+            {full && isShareable(account.provider) && " · full"}
           </Badge>
           {admin && owner && <Badge variant="outline">Person: {owner}</Badge>}
           {readOnly && (
@@ -134,7 +140,9 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
           <TestResult result={result} />
         </ItemFooter>
       )}
-      {admin && <LibraryCleanupDialog account={account} open={cleanup} onOpenChange={setCleanup} />}
+      {cleanable && (
+        <LibraryCleanupDialog account={account} open={cleanup} onOpenChange={setCleanup} />
+      )}
     </Item>
   );
 }

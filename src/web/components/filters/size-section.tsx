@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/field";
 import { SEASON_PACK_INFO } from "@/lib/filter-labels";
 import { visibleErrors, withFieldGroup } from "@/lib/form";
+import { CACHED_ONLY_DESCRIPTION, PRECACHE_NEXT_DESCRIPTION } from "@/lib/providers";
 import { NumberInput } from "../number-input.tsx";
 import { ChoiceCards } from "./choice-cards.tsx";
 import { FilterSection } from "./filter-section.tsx";
@@ -154,7 +155,7 @@ export const SizeSection = withFieldGroup({
             <SwitchRow
               id={`${id}-cached`}
               title="Cached only"
-              description="On: only results the debrid service already has, so everything starts instantly. Off on a TorBox account: uncached results are listed after cached ones, and playing one queues a download on TorBox that plays when it's ready (up to 5 per person per hour). Real-Debrid stays cached-only."
+              description={CACHED_ONLY_DESCRIPTION}
               checked={field.state.value}
               onCheckedChange={(checked) => field.handleChange(checked)}
             />
@@ -166,7 +167,7 @@ export const SizeSection = withFieldGroup({
             <SwitchRow
               id={`${id}-precache`}
               title="Prepare the next episode"
-              description="After an episode plays, the debrid service is asked to get the next one ready. Nothing happens when it's already cached or in the same season pack. On TorBox an uncached next episode is queued (it counts toward the 5 downloads per person per hour and needs a free slot); Real-Debrid is never asked to download."
+              description={PRECACHE_NEXT_DESCRIPTION}
               checked={field.state.value === true}
               onCheckedChange={field.handleChange}
             />

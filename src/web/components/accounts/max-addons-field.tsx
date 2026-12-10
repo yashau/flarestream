@@ -1,4 +1,4 @@
-import { MAX_ADDONS_LIMIT } from "@shared/api.ts";
+import { debridInfo, MAX_ADDONS_LIMIT, type DebridProviderId } from "@shared/api.ts";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { NumberInput } from "../number-input.tsx";
 
@@ -8,10 +8,20 @@ interface MaxAddonsFieldProps {
   onChange: (value: number) => void;
   onBlur: () => void;
   errors: { message?: string }[];
+  /** the account's service (its download slots are explained when it has them) */
+  provider: DebridProviderId;
 }
 
-/** TorBox only: how many people (addons) may share this account. */
-export function MaxAddonsField({ id, value, onChange, onBlur, errors }: MaxAddonsFieldProps) {
+/** Shareable services only: how many people (addons) may share this account. */
+export function MaxAddonsField({
+  id,
+  value,
+  onChange,
+  onBlur,
+  errors,
+  provider,
+}: MaxAddonsFieldProps) {
+  const info = debridInfo(provider);
   return (
     <Field data-invalid={errors.length > 0}>
       <FieldLabel htmlFor={id}>People who can share this account</FieldLabel>
@@ -30,7 +40,9 @@ export function MaxAddonsField({ id, value, onChange, onBlur, errors }: MaxAddon
       </div>
       <FieldDescription>
         Each person gets their own addon. Up to {MAX_ADDONS_LIMIT}; pick what you're comfortable
-        sharing. TorBox's "concurrent slots" count uncached downloads, not people.
+        sharing.
+        {info.capabilities.downloadSlots &&
+          ` ${info.name}'s "concurrent slots" count uncached downloads, not people.`}
       </FieldDescription>
       <FieldError errors={errors} />
     </Field>

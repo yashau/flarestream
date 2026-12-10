@@ -1,4 +1,4 @@
-import type { Addon, Template } from "@shared/api.ts";
+import { DEFAULT_DEBRID_PROVIDER, type Addon, type Template } from "@shared/api.ts";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlertIcon } from "lucide-react";
 import { useId } from "react";
@@ -77,7 +77,7 @@ export function NewAddonForm({
     // no account with room (or none at all): start on "their own key"
     accountMode: available ? "existing" : "new",
     debridAccountId: available?.id ?? "",
-    newProvider: "torbox",
+    newProvider: DEFAULT_DEBRID_PROVIDER,
     newApiKey: "",
     newAccountName: "",
   };

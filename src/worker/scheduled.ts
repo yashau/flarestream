@@ -7,6 +7,7 @@ import { deployScoped } from "./lib/deploy-cache.ts";
 import type { AppEnv } from "./lib/env.ts";
 import { runSourceImports, type SourceImporter } from "./sources/importers.ts";
 import { createLibraryAdmin, type LibraryAdmin } from "./debrid/library-admin.ts";
+import { debridCapabilities } from "./debrid/registry.ts";
 import { runAutoCleanup } from "./library-cleanup.ts";
 import { openAccount } from "./routes/debrid-account.ts";
 import { DEVICE_RETENTION_DAYS } from "./routes/devices.ts";
@@ -79,13 +80,13 @@ export async function runScheduled(
   await runAutoCleanup(repo, nowMs, openLibrary);
 }
 
-/** the account's library, or null when it is gone or its key can't be decrypted */
+/** the account's library, or null when it is gone, its key can't be decrypted or its service has no clean-up */
 export async function openLibraryAdmin(
   env: AppEnv,
   repo: Repo,
   accountId: string,
 ): Promise<LibraryAdmin | null> {
   const opened = await openAccount(env, repo, accountId);
-  if (!opened.ok) return null;
+  if (!opened.ok || !debridCapabilities(opened.account.provider).libraryCleanup) return null;
   return createLibraryAdmin(opened.account.provider, opened.account.apiKey);
 }

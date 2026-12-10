@@ -1,4 +1,4 @@
-import type { DebridAccount } from "@shared/api.ts";
+import { isShareable, type DebridAccount } from "@shared/api.ts";
 import { CircleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -21,7 +21,7 @@ import { toUpdateAccountInput } from "@/lib/accounts";
 import { useUpdateAccount } from "@/lib/api";
 import { errorMessage } from "@/lib/api-client";
 import { useAppForm, visibleErrors } from "@/lib/form";
-import { PROVIDER_LABELS } from "@/lib/providers";
+import { perKeyNote, PROVIDER_LABELS } from "@/lib/providers";
 import { SecretInput } from "../secret-input.tsx";
 import { MaxAddonsField } from "./max-addons-field.tsx";
 
@@ -92,11 +92,12 @@ function EditAccountForm({ account, onDone }: { account: DebridAccount; onDone: 
               );
             }}
           </form.Field>
-          {account.provider === "torbox" ? (
+          {isShareable(account.provider) ? (
             <form.Field name="maxAddons">
               {(field) => (
                 <MaxAddonsField
                   id={`${id}-max`}
+                  provider={account.provider}
                   value={field.state.value}
                   onChange={field.handleChange}
                   onBlur={field.handleBlur}
@@ -105,10 +106,7 @@ function EditAccountForm({ account, onDone }: { account: DebridAccount; onDone: 
               )}
             </form.Field>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              Real-Debrid streams to one place at a time, so each key serves one person. Give others
-              their own Real-Debrid key, or share a TorBox account.
-            </p>
+            <p className="text-sm text-muted-foreground">{perKeyNote(account.provider)}</p>
           )}
           {update.isError && (
             <Alert variant="destructive">
@@ -141,7 +139,7 @@ interface EditAccountDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-/** Rename, replace the key, or (TorBox) change how many people can share the account. */
+/** Rename, replace the key, or (shareable services) change how many people can share the account. */
 export function EditAccountDialog({ account, onOpenChange }: EditAccountDialogProps) {
   // keep the last account rendered while the close animation runs
   const [shown, setShown] = useState(account);
