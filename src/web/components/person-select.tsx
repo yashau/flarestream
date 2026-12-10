@@ -1,13 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { UsersIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { personOptions } from "@/lib/users";
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxTrigger,
+  ComboboxValue,
+} from "@/components/ui/combobox";
+import {
+  matchesPerson,
+  pickedPersonId,
+  personPickerOptions,
+  type PersonOption,
+} from "@/lib/person-picker";
 import { usersQuery } from "@/lib/users-api";
 import { cn } from "@/lib/utils";
 
@@ -23,7 +32,7 @@ interface PersonSelectProps {
   "aria-labelledby"?: string;
 }
 
-/** Pick a person (admins only: reads GET /api/users). */
+/** Pick a person, searchable by nickname or email (admins only: reads GET /api/users). */
 export function PersonSelect({
   id,
   value,
@@ -33,30 +42,56 @@ export function PersonSelect({
   ...aria
 }: PersonSelectProps) {
   const users = useQuery(usersQuery);
-  const all = personOptions(users.data ?? []);
-  const items = allowEveryone ? all : all.slice(1);
-  // before the list loads, keep the current value visible
-  if (!items.some((i) => i.value === value)) items.push({ value, label: "…" });
+  const items = personPickerOptions(users.data ?? [], { allowEveryone, value });
+  const selected = items.find((i) => i.value === value) ?? null;
   return (
-    <Select
+    <Combobox<PersonOption>
       items={items}
-      value={value}
+      value={selected}
       onValueChange={(next) => {
-        const item = items.find((i) => i.value === next);
-        if (item) onChange(item.value);
+        const userId = pickedPersonId(next);
+        if (userId !== null) onChange(userId);
       }}
+      filter={matchesPerson}
+      itemToStringLabel={(i) => i.label}
+      isItemEqualToValue={(a, b) => a.value === b.value}
+      autoHighlight
     >
-      <SelectTrigger id={id} className={cn("w-full sm:w-56", className)} {...aria}>
+      <ComboboxTrigger
+        id={id}
+        {...aria}
+        render={
+          <Button
+            variant="outline"
+            className={cn("w-full justify-start font-normal sm:w-56", className)}
+          />
+        }
+      >
         <UsersIcon aria-hidden className="text-muted-foreground" />
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {items.map((i) => (
-          <SelectItem key={i.value} value={i.value}>
-            {i.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+        <span className="min-w-0 flex-1 truncate text-left">
+          <ComboboxValue />
+        </span>
+      </ComboboxTrigger>
+      <ComboboxContent className="min-w-(--anchor-width)">
+        <ComboboxInput
+          showTrigger={false}
+          placeholder="Search people…"
+          aria-label="Search people"
+        />
+        <ComboboxEmpty>No one found.</ComboboxEmpty>
+        <ComboboxList>
+          {(item: PersonOption) => (
+            <ComboboxItem key={item.value} value={item}>
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate">{item.label}</span>
+                {item.detail && (
+                  <span className="truncate text-xs text-muted-foreground">{item.detail}</span>
+                )}
+              </span>
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
   );
 }
