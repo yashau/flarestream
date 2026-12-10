@@ -16,6 +16,9 @@ import { infoHashFromMagnet, normalizeInfoHash } from "./infohash.ts";
 import type { SourceFactory } from "./registry.ts";
 import { uniqueByHash } from "./unique.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const EZTV_CACHE_PREFIX = "eztv:v3:";
+
 /** results per page (the API's maximum) */
 export const EZTV_PAGE_SIZE = 100;
 /**
@@ -53,7 +56,7 @@ interface EztvPage {
 }
 
 /** a cached part of a show's list: page 1 (the head), or the pages read after it (the tail) */
-interface EztvList {
+export interface EztvList {
   results: EztvResult[];
   /** the last page number read */
   pages: number;
@@ -164,8 +167,8 @@ export const createEztvSource: SourceFactory<"eztv"> = (config, _secret, ctx, sp
    */
   async function show(imdbDigits: string, signal: AbortSignal): Promise<EztvResult[]> {
     const id = (await sha256Hex(`${base}|${imdbDigits}`)).slice(0, 32);
-    const headKey = `eztv:v3:head:${id}`;
-    const tailKey = `eztv:v3:tail:${id}`;
+    const headKey = `${EZTV_CACHE_PREFIX}head:${id}`;
+    const tailKey = `${EZTV_CACHE_PREFIX}tail:${id}`;
     let budget = EZTV_MAX_PAGES;
     let head = await ctx.cache.get<EztvList>(headKey, { results: true });
     if (!head) {
