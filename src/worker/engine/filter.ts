@@ -80,7 +80,8 @@ export function ruleDropReason(
   if (p.visual.some((t) => profile.excludeVisual.includes(t))) return "visual";
   if (p.audio.some((t) => profile.excludeAudio.includes(t))) return "audio";
   if (!hdrAllowed(p, profile.hdrMode)) return "hdr";
-  if (profile.cachedOnly && c.cached === false) return "uncached";
+  // a torrent already in the account plays at once, whatever the service's cache says
+  if (profile.cachedOnly && c.cached === false && !c.inLibrary) return "uncached";
   if (!isMovie && profile.seasonPacks === "exclude" && p.isPack) return "season-pack";
 
   const size = playableSize(c, meta, isMovie, false);
@@ -89,7 +90,7 @@ export function ruleDropReason(
   }
 
   const seeders = c.result.seeders;
-  const seedsMatter = !(SEEDERS_IGNORED_WHEN_CACHED && c.cached === true);
+  const seedsMatter = !(SEEDERS_IGNORED_WHEN_CACHED && (c.cached === true || c.inLibrary));
   if (seedsMatter && seeders !== null && seeders < profile.minSeeders) return "seeders";
 
   const text = haystack(c);

@@ -1,5 +1,6 @@
 /**
- * Ranking: one numeric score per sort key (higher = better), compared in `profile.sort` order. */
+ * Ranking: one numeric score per sort key (higher = better), compared in `profile.sort` order,
+ * behind the fixed debrid tier (in the library, cached, unknown, not cached). */
 import type { Candidate, MediaMeta, RankHints } from "../core/types.ts";
 import type { AudioTag, FilterProfile, SortKey } from "@shared/filters.ts";
 import { RESOLUTIONS, SOURCES } from "@shared/filters.ts";
@@ -27,6 +28,22 @@ const AUDIO_SCORE: Record<AudioTag, number> = {
 };
 
 function cachedScore(c: Candidate): number {
+  return c.cached === true ? 2 : c.cached === null ? 1 : 0;
+}
+
+/**
+ * Owner rule: what the person's debrid account can play now always comes first, whatever the
+ * profile's sort says. The tier is a fixed key ahead of the profile's keys (stored templates
+ * are not changed), so the profile's own order applies within each tier.
+ */
+export const DEBRID_TIERS_FIRST = true;
+
+/**
+ * 3 already in the account's library, 2 cached on the debrid service, 1 unknown (e.g.
+ * Real-Debrid, which can't tell before playing), 0 not cached.
+ */
+export function debridTier(c: Pick<Candidate, "cached" | "inLibrary">): number {
+  if (c.inLibrary === true) return 3;
   return c.cached === true ? 2 : c.cached === null ? 1 : 0;
 }
 
@@ -142,7 +159,10 @@ export function preferGroupScorer(hints: RankHints | undefined): Scorer | null {
   };
 }
 
-/** The profile's sort keys, plus the preferred-group key above the first quality key. */
+/**
+ * The debrid tier (DEBRID_TIERS_FIRST), then the profile's sort keys, plus the preferred-group
+ * key above the first quality key.
+ */
 function sortScorers(
   profile: FilterProfile,
   meta: MediaMeta,
@@ -152,10 +172,11 @@ function sortScorers(
   const all = scorers(profile, meta, isMovie);
   const keys = profile.sort.map((k) => all[k]);
   const groups = preferGroupScorer(hints);
-  if (!groups) return keys;
-  const at = profile.sort.findIndex((k) => QUALITY_KEYS.includes(k));
-  keys.splice(at < 0 ? keys.length : at, 0, groups);
-  return keys;
+  if (groups) {
+    const at = profile.sort.findIndex((k) => QUALITY_KEYS.includes(k));
+    keys.splice(at < 0 ? keys.length : at, 0, groups);
+  }
+  return DEBRID_TIERS_FIRST ? [debridTier, ...keys] : keys;
 }
 
 /** Stable sort by the profile's keys; `prefer` season packs breaks remaining ties. */

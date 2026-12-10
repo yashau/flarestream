@@ -23,5 +23,6 @@ export function buildSourceContext(opts: {
     learned: opts.repo ? createLearnedLookup(opts.repo) : null,
     now: opts.now,
     hashlists: createHashlistLookup(opts.env.DB),
+    libraryHashes: new Set(),
   };
 }

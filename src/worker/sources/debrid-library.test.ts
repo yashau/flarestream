@@ -73,6 +73,35 @@ describe("debrid library source", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("reports every finished hash of the account, also from the cached listing", async () => {
+    const calls = mockFetch(() =>
+      json({
+        success: true,
+        data: [
+          {
+            hash: H1,
+            name: "Breaking.Bad.S01E02",
+            download_finished: true,
+            download_present: true,
+          },
+          { hash: H2, name: "Breaking.Bad.S01E03", download_finished: false },
+          // no title match, still in the account
+          { hash: H3, name: "bb-s01e02.mkv", download_finished: true, download_present: true },
+        ],
+      }),
+    );
+    const debrid = { provider: "torbox" as const, apiKey: KEY };
+    const first = testSourceCtx({ debrid, libraryHashes: new Set() });
+    await make(null, first.ctx).search(SERIES_META, SERIES_REQ, AbortSignal.timeout(5000));
+    expect([...(first.ctx.libraryHashes ?? [])].sort()).toEqual([H1, H3].sort());
+
+    // a second search within LIBRARY_CACHE_S reads the listing from the cache
+    const again = { ...first.ctx, libraryHashes: new Set<string>() };
+    await make(null, again).search(SERIES_META, SERIES_REQ, AbortSignal.timeout(5000));
+    expect(calls).toHaveLength(1);
+    expect([...again.libraryHashes].sort()).toEqual([H1, H3].sort());
+  });
+
   it("offers downloaded Real-Debrid torrents", async () => {
     const calls = mockFetch(() =>
       json([
