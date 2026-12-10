@@ -1,5 +1,9 @@
 import { updateAddonSchema, type Addon, type DebridAccount } from "@shared/api.ts";
+import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { CircleAlertIcon } from "lucide-react";
 import { useId } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Field,
@@ -13,7 +17,8 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { useUpdateAddon } from "@/lib/api";
+import { queryKeys, useUpdateAddon } from "@/lib/api";
+import { errorMessage, isAccountFull } from "@/lib/api-client";
 import { useAppForm, visibleErrors } from "@/lib/form";
 import { AccountSelect } from "../addons/account-select.tsx";
 
@@ -32,7 +37,9 @@ const TEXT_FIELDS = [
 
 export function SettingsForm({ addon, accounts }: { addon: Addon; accounts: DebridAccount[] }) {
   const id = useId();
-  const update = useUpdateAddon(addon.id, "Settings saved");
+  const qc = useQueryClient();
+  // errors are shown inline below (a 409 means the chosen account filled up meanwhile)
+  const update = useUpdateAddon(addon.id, "Settings saved", false);
   const form = useAppForm({
     defaultValues: {
       recipient: addon.recipient,
@@ -43,7 +50,11 @@ export function SettingsForm({ addon, accounts }: { addon: Addon; accounts: Debr
     },
     validators: { onChange: settingsSchema },
     onSubmit: async ({ value }) => {
-      const saved = await update.mutateAsync(value);
+      const saved = await update.mutateAsync(value).catch((e: unknown) => {
+        // refresh usage so the select disables the account that filled up
+        if (isAccountFull(e)) void qc.invalidateQueries({ queryKey: queryKeys.accounts });
+        throw e;
+      });
       form.reset({
         recipient: saved.recipient,
         name: saved.name,
@@ -114,10 +125,16 @@ export function SettingsForm({ addon, accounts }: { addon: Addon; accounts: Debr
               <AccountSelect
                 id={`${id}-account`}
                 accounts={accounts}
+                currentAccountId={addon.debridAccountId}
                 value={field.state.value}
                 onChange={field.handleChange}
                 onBlur={field.handleBlur}
+                aria-describedby={`${id}-account-desc`}
               />
+              <FieldDescription id={`${id}-account-desc`}>
+                Full accounts can't take another person. Raise a TorBox account's limit on the{" "}
+                <Link to="/accounts">Debrid accounts</Link> page.
+              </FieldDescription>
             </Field>
           )}
         </form.Field>
@@ -139,6 +156,16 @@ export function SettingsForm({ addon, accounts }: { addon: Addon; accounts: Debr
             </Field>
           )}
         </form.Field>
+
+        {update.isError && (
+          <Alert variant="destructive">
+            <CircleAlertIcon aria-hidden />
+            <AlertTitle>
+              {isAccountFull(update.error) ? "That account is full" : "Couldn't save settings"}
+            </AlertTitle>
+            <AlertDescription>{errorMessage(update.error)}</AlertDescription>
+          </Alert>
+        )}
 
         <form.Subscribe selector={(s) => ({ isDirty: s.isDirty, isSubmitting: s.isSubmitting })}>
           {({ isDirty, isSubmitting }) => (

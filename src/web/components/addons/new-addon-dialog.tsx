@@ -12,13 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { accountsQuery, templatesQuery } from "@/lib/api";
 import { QueryError } from "../query-error.tsx";
@@ -61,23 +54,7 @@ function FormBody({
       />
     );
   }
-  if (accounts.data.length === 0) {
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyTitle>Add a debrid account first</EmptyTitle>
-          <EmptyDescription>
-            Each addon streams through one of your TorBox or Real-Debrid accounts.
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button nativeButton={false} render={<Link to="/accounts" onClick={onCancel} />}>
-            Add debrid account
-          </Button>
-        </EmptyContent>
-      </Empty>
-    );
-  }
+  // With no accounts the form starts on "their own key", which creates one.
   return (
     <NewAddonForm
       accounts={accounts.data}
