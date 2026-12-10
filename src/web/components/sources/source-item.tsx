@@ -30,6 +30,12 @@ const ORIGIN_LABEL: Record<Source["origin"], string> = {
   builtin: "Built in",
 };
 
+/** "API key ••••ab12"; URL secrets hint their host instead: "Addon URL: addon.example/…" */
+function secretHint(label: string, hint: string): string {
+  if (/url/i.test(label)) return `${label.replace(/\s*\(.*\)$/, "")}: ${hint}/…`;
+  return `${label || "Key"} ••••${hint}`;
+}
+
 function TestResult({ result }: { result: SourceTestResult }) {
   const Icon = result.ok ? CircleCheckIcon : CircleAlertIcon;
   return (
@@ -92,10 +98,7 @@ export function SourceItem({ source, onEdit, onDelete }: SourceItemProps) {
         </div>
         {(facts.length > 0 || source.keyHint) && (
           <ItemDescription className="[overflow-wrap:anywhere]">
-            {[
-              ...facts,
-              source.keyHint ? `${info?.secretLabel || "Key"} ••••${source.keyHint}` : null,
-            ]
+            {[...facts, source.keyHint ? secretHint(info?.secretLabel ?? "", source.keyHint) : null]
               .filter(Boolean)
               .join(" · ")}
           </ItemDescription>
@@ -108,7 +111,7 @@ export function SourceItem({ source, onEdit, onDelete }: SourceItemProps) {
           </ItemDescription>
         )}
       </ItemContent>
-      <ItemActions className="flex-wrap">
+      <ItemActions className="w-full flex-wrap lg:w-auto">
         <Button
           variant="outline"
           size="sm"

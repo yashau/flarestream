@@ -52,8 +52,7 @@ const CREATABLE = SOURCE_KINDS.filter((k) => SOURCE_KIND_INFO[k].creatable);
 const KIND_CHOICES = Object.fromEntries(
   CREATABLE.map((k) => {
     const info = SOURCE_KIND_INFO[k];
-    const fallback =
-      info.secret === "none" ? "No settings needed." : `Needs ${info.secretLabel.toLowerCase()}.`;
+    const fallback = info.secret === "none" ? "No settings needed." : `Needs: ${info.secretLabel}.`;
     return [k, { title: info.label, description: KIND_BLURB[k] ?? fallback }];
   }),
 ) as Record<SourceKind, Explained>;
@@ -78,10 +77,12 @@ function SourceForm({ existing, onDone }: { existing: Source | null; onDone: () 
   const submit = () => {
     setSubmitted(true);
     if (Object.keys(errors).length > 0) {
-      // take the person to the first problem
-      document
-        .querySelector<HTMLElement>(`[data-source-form="${id}"] [aria-invalid="true"]`)
-        ?.focus();
+      // take the person to the first problem, once the errors have rendered
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLElement>(`[data-source-form="${id}"] [aria-invalid="true"]`)
+          ?.focus();
+      });
       return;
     }
     if (existing) {
@@ -168,7 +169,7 @@ function SourceForm({ existing, onDone }: { existing: Source | null; onDone: () 
               onCheckedChange={(clearSecret) => setValues((v) => ({ ...v, clearSecret }))}
             />
             <FieldLabel htmlFor={`${id}-clear`} className="font-normal">
-              Remove the saved {info.secretLabel.toLowerCase()}
+              Remove the saved {info.secretLabel}
             </FieldLabel>
           </Field>
         )}

@@ -36,7 +36,13 @@ describe("source picking", () => {
         checked: false,
         missing: false,
       },
-      { id: "gone", name: "Deleted source", detail: "gone", checked: true, missing: true },
+      {
+        id: "gone",
+        name: "Deleted source",
+        detail: "No longer on the Sources page; untick to drop it",
+        checked: true,
+        missing: true,
+      },
     ]);
   });
 

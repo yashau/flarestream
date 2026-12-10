@@ -35,7 +35,13 @@ export function pickRows(sources: readonly Source[], picked: readonly string[]):
   const known = new Set(sources.map((s) => s.id));
   for (const id of picked) {
     if (!known.has(id))
-      rows.push({ id, name: "Deleted source", detail: id, checked: true, missing: true });
+      rows.push({
+        id,
+        name: "Deleted source",
+        detail: "No longer on the Sources page; untick to drop it",
+        checked: true,
+        missing: true,
+      });
   }
   return rows;
 }

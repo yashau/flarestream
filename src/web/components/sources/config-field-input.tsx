@@ -126,7 +126,11 @@ export function ConfigFieldInput({
         {label}
       </FieldLabel>
       {control}
-      {field.help && <FieldDescription id={descId}>{field.help}</FieldDescription>}
+      {field.help && (
+        <FieldDescription id={descId} className="[overflow-wrap:anywhere]">
+          {field.help}
+        </FieldDescription>
+      )}
       <FieldError errors={error ? [{ message: error }] : []} />
     </Field>
   );
