@@ -53,6 +53,8 @@ interface DetailsResponse {
   /** ISO 639-1 ("ja"); TMDB uses "xx" for no language */
   original_language?: string;
   genres?: { id?: number; name?: string }[];
+  /** TMDB's adult-content flag */
+  adult?: boolean;
   /** movies: minutes */
   runtime?: number | null;
   /** TV: typical episode minutes (often empty for newer shows) */
@@ -208,6 +210,7 @@ export function detailsToFragment(type: MediaType, d: DetailsResponse): MetaFrag
   const lang = d.original_language?.trim().toLowerCase();
   if (lang && /^[a-z]{2}$/.test(lang) && lang !== "xx") fragment.originalLanguage = lang;
   if (d.genres?.some((g) => g.id === TMDB_ANIMATION_GENRE)) fragment.animation = true;
+  if (d.adult === true) fragment.adult = true;
   const runtime = parseRuntime(
     type === "movie" ? d.runtime : (d.episode_run_time?.[0] ?? d.last_episode_to_air?.runtime),
   );

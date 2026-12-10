@@ -28,6 +28,16 @@ describe("parseRuntime", () => {
   });
 });
 
+describe("adult flag in merged meta", () => {
+  it("is set when a source flags the title, absent otherwise", () => {
+    expect(
+      mergeFragments([frag({ source: "cinemeta" }), frag({ source: "tmdb", adult: true })])?.meta
+        .adult,
+    ).toBe(true);
+    expect(mergeFragments([frag({ source: "tmdb" })])?.meta).not.toHaveProperty("adult");
+  });
+});
+
 describe("runtime in merged meta", () => {
   it("takes the first source that knows it", () => {
     const merged = mergeFragments([

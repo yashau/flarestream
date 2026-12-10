@@ -257,6 +257,12 @@ export const filterProfileSchema = z.object({
    */
   hideUnreleased: z.boolean().optional(),
   /**
+   * Show adult content in stream lists. Absent / false = hidden: titles TMDB flags as adult
+   * and releases named like adult content (src/worker/engine/adult.ts). Catalogs have their
+   * own age cap (browse settings).
+   */
+  showAdult: z.boolean().optional(),
+  /**
    * Show the debrid account's finished downloads as the "Debrid library" catalog in
    * Stremio/Nuvio. Absent = on. Off empties the catalog; the manifest never changes.
    */

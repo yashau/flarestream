@@ -28,6 +28,11 @@ describe("summarizeFilters: languages", () => {
     expect(summarizeFilters(profile({ hideUnreleased: true }))).toContain("Hides unreleased");
     expect(summarizeFilters(profile({}))).not.toContain("Hides unreleased");
   });
+
+  it("mentions adult content only when it is shown", () => {
+    expect(summarizeFilters(profile({ showAdult: true }))).toContain("Shows adult content");
+    expect(summarizeFilters(profile({}))).not.toContain("Shows adult content");
+  });
 });
 
 describe("summarizeFilters", () => {

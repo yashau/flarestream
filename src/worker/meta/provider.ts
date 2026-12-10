@@ -16,9 +16,9 @@ export const META_MISS_TTL_SECONDS = 3600;
 /**
  * v2: meta carries localTitles (TMDB translations); v3: originalLanguage and animation;
  * v4: runtimeMinutes; v5: release dates, next episode and episode air dates; v6: last air
- * date (freshness.ts). The stored shape is pinned by cache-shapes.test.ts.
+ * date (freshness.ts); v7: TMDB adult flag. The stored shape is pinned by cache-shapes.test.ts.
  */
-export const META_CACHE_VERSION = "v6";
+export const META_CACHE_VERSION = "v7";
 
 export type MetaCacheEntry = { hit: ResolvedMeta } | { miss: true };
 type CacheEntry = MetaCacheEntry;
