@@ -108,6 +108,47 @@ describe("fetchJson", () => {
     expect(err.message).toBe("remote GET slow.example.com: timed out after 20ms");
   });
 
+  it("times out a body that is still streaming (an HttpError, not a raw DOMException)", async () => {
+    // headers arrive, then the body stalls until the request's signal fires (as on workerd)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"data":['));
+            init.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
+          },
+        });
+        return new Response(body, { status: 200 });
+      }),
+    );
+    const url = `https://slow.example.com/list?token=${SECRET}`;
+    const err = (await fetchJson(url, { timeoutMs: 20, retries: 0, secrets: [SECRET] }).catch(
+      (e: unknown) => e,
+    )) as HttpError;
+    expect(err).toBeInstanceOf(HttpError);
+    expect(err.kind).toBe("timeout");
+    expect(err.message).toBe("remote GET slow.example.com: timed out reading the response");
+  });
+
+  it("reports a body cut off mid-stream as a network error", async () => {
+    mockFetch(
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.error(new TypeError("Network connection lost."));
+            },
+          }),
+          { status: 200 },
+        ),
+    );
+    await expect(fetchText("https://a.example.com/", { label: "X" })).rejects.toMatchObject({
+      kind: "network",
+      message: "X GET a.example.com: connection lost reading the response",
+    });
+  });
+
   it("reports invalid JSON as a parse error", async () => {
     mockFetch(() => new Response("<html>", { status: 200 }));
     await expect(fetchJson("https://a.example.com/")).rejects.toMatchObject({ kind: "parse" });
