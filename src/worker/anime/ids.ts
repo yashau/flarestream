@@ -213,7 +213,7 @@ export function buildBuckets(entries: AnimeEntry[]): Record<string, AnimeEntry[]
   return buckets;
 }
 
-interface KitsuMapping {
+export interface KitsuMapping {
   anidb: number | null;
   mal: number | null;
   anilist: number | null;
@@ -237,7 +237,7 @@ export function parseKitsuMappings(data: unknown): KitsuMapping {
   return out;
 }
 
-type BuiltMarker = { at: number };
+export type BuiltMarker = { at: number };
 
 export function createAnimeIdResolver(deps: AnimeIdDeps = {}): AnimeIdIndex {
   const store = deps.store;

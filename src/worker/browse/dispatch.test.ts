@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { CATALOGS, catalogGenres, type BrowseSettings } from "@shared/browse.ts";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import { harness, seedAddon, T0, TEST_ORIGIN } from "../routes/test-fakes.ts";
@@ -43,7 +43,13 @@ beforeEach(() => {
 });
 
 describe("catalog dispatch", () => {
-  it("answers every not-yet-built catalog with an empty list, never an error", async () => {
+  it("answers every catalog with an empty list, never an error, when remote services have nothing", async () => {
+    // registered providers answer from these (tests never reach the network)
+    const offline = vi.fn<typeof fetch>(async () => new Response("{}", { status: 404 }));
+    vi.stubGlobal("fetch", offline);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     const { get } = await setup();
     for (const def of CATALOGS) {
       if (def.provider === "library" || providerTables().catalogs.has(def.id)) continue;

@@ -139,7 +139,7 @@ export class MemoryRepo implements Repo {
         .map((s) => s.updatedAt)
         .sort()
         .at(-1) ?? "";
-    return { ...a, sourcesStamp: `${sources.length}|${newest}` };
+    return { ...a, sourcesStamp: `${sources.length}|${newest}|${this.sourceStore.revision}` };
   }
   #hasRoom(accountId: string) {
     const acc = this.accounts.get(accountId);

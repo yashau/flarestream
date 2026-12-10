@@ -338,15 +338,24 @@ reinstall. Names and order are fixed in Stremio; Nuvio users can reorder and ren
 the app. Rows whose provider is not built yet answer an empty list, and meta for ids other
 than the library's answers 404 so clients fall back to Cinemeta.
 
+The TMDB rows and searches (`src/worker/browse/tmdb/`) need `TMDB_API_KEY`. Each page is one
+TMDB request (people search: two) and is cached per datacenter for 1–24 hours. They follow
+the addon's `browse` language, region (now playing, upcoming, streaming services), adult
+switch, certification cap and "hide unreleased" settings, and their items carry `tmdb:` ids.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
 ### Debrid library catalog
 
 Every addon also has a **Debrid library** catalog (movies and series, with search) of what
 its debrid account has finished downloading, newest first. Torrents of the same title are one
 item. Titles found on TMDB (anime: also through Kitsu and the anime id mapping) open the
 normal title page and the addon's normal streams; the rest open a FlareStream page whose
-videos are the torrent's files. Lookups are remembered per torrent for 30 days (misses are
-retried after 7) and each catalog page spends at most 40 lookup requests, so a large library
-is mapped over a few views. The filters' **Show debrid library catalog** switch (on by
+videos are the torrent's files. Torrents that aren't mainly video (games, disc images) are
+left out. Lookups are remembered per torrent for 30 days (titles TMDB had no IMDb id for are
+asked again after 7; failed lookups on the next view, after the titles not tried yet) and each
+catalog page spends at most 40 lookup requests, so a large library is mapped over a few views;
+while titles wait, the catalog asks apps to come back after 10 seconds instead of 2 minutes. The filters' **Show debrid library catalog** switch (on by
 default) empties the catalog; the manifest stays the same, so nobody has to reinstall.
 
 ## Development

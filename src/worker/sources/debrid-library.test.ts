@@ -218,7 +218,7 @@ describe("debrid library source", () => {
           mimetype: "video/x-matroska",
         },
         { name: "Show/Show.S01E02.mkv", short_name: "Show.S01E02.mkv", size: 9, mimetype: "" },
-        { name: "Show/readme.txt", short_name: "readme.txt", size: 99, mimetype: "text/plain" },
+        { name: "Show/readme.txt", short_name: "readme.txt", size: 1, mimetype: "text/plain" },
       ]),
     ).toEqual({ videos: 2, largestVideo: "Show.S01E02.mkv", episodic: true });
     expect(
@@ -227,6 +227,45 @@ describe("debrid library source", () => {
       ]),
     ).toEqual({ videos: 0, largestVideo: null, episodic: false });
     expect(videoFacts(undefined)).toEqual({});
+  });
+
+  it("a game with intro clips is not a video torrent (Assassins Creed … InsaneRamZes)", () => {
+    const MB = 1024 * 1024;
+    const game = [
+      {
+        name: "AC4/setup.exe",
+        short_name: "setup.exe",
+        size: 5 * MB,
+        mimetype: "application/x-msdownload",
+      },
+      { name: "AC4/fg-01.bin", short_name: "fg-01.bin", size: 4000 * MB, mimetype: "video/mpeg" },
+      {
+        name: "AC4/fg-02.bin",
+        short_name: "fg-02.bin",
+        size: 3500 * MB,
+        mimetype: "application/octet-stream",
+      },
+      {
+        name: "AC4/Videos/intro.webm",
+        short_name: "intro.webm",
+        size: 40 * MB,
+        mimetype: "video/webm",
+      },
+      { name: "AC4/Videos/logo.mp4", short_name: "logo.mp4", size: 12 * MB, mimetype: "video/mp4" },
+    ];
+    expect(videoFacts(game)).toEqual({ videos: 0, largestVideo: null, episodic: false });
+    // a film with a big extras folder: the film is the largest file
+    const film = [
+      { name: "F/Film.2020.mkv", short_name: "Film.2020.mkv", size: 3000 * MB, mimetype: "" },
+      { name: "F/extras.rar", short_name: "extras.rar", size: 2000 * MB, mimetype: "" },
+    ];
+    expect(videoFacts(film)).toMatchObject({ videos: 1, largestVideo: "Film.2020.mkv" });
+    // many episodes smaller than one archive, but most of the bytes
+    const eps = [
+      ...[1, 2, 3, 4].map((e) => ({ name: `S/Show.S01E0${e}.mkv`, size: 400 * MB, mimetype: "" })),
+      { name: "S/Show.S01.subs.zip", size: 700 * MB, mimetype: "" },
+    ];
+    expect(videoFacts(eps)).toMatchObject({ videos: 4, episodic: true });
   });
 
   it("never offers a torrent with no video file as a stream", async () => {

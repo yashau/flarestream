@@ -25,6 +25,9 @@ import type { RankHintProvider } from "./hints.ts";
 import { normalizeInfoHash } from "./infohash.ts";
 import type { SourceFactory } from "./registry.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const SEADEX_CACHE_PREFIX = "seadex:v1:";
+
 /** curated lists change rarely */
 export const SEADEX_CACHE_TTL_S = 12 * 3600;
 
@@ -173,7 +176,7 @@ export function createSeadexClient(
   const timeoutMs = config.timeoutMs ?? SOURCE_TIMEOUT_DEFAULT_MS;
 
   async function torrents(anilistId: number, signal?: AbortSignal): Promise<SeadexTorrent[]> {
-    const key = `seadex:v1:${anilistId}`;
+    const key = `${SEADEX_CACHE_PREFIX}${anilistId}`;
     const cached = await ctx.cache.get<SeadexTorrent[]>(key, { results: true });
     if (cached) return cached;
     const url = new URL(`${base}/api/collections/entries/records`);
