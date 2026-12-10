@@ -442,8 +442,9 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
         },
       } satisfies Record<string, Full<Mapping>>,
     ],
-    // v2: failed lookups are marked (not misses); v1 tables held misses that were not answers
-    { "libmap:v2:": "99dd98f567070fcc" },
+    // v2 marked failed lookups; v3 (same shape) drops v2 misses of names parsed with the year
+    // left in the title (Workers clock at module load), so this line moved rather than grew
+    { "libmap:v3:": "99dd98f567070fcc" },
   ],
   [RD_FILES_CACHE_PREFIX, [[FILE]], { "rdfiles:v1:": "d509b69e25dff56b" }],
   // browse: built metas in KV, catalog pages in the Cache API (an hour, but past a deploy)
