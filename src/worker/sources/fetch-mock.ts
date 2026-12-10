@@ -12,6 +12,8 @@ export interface RecordedRequest {
   body: string | null;
   /** "multipart/form-data" when the body was FormData, else null */
   contentType: string | null;
+  /** the body exactly as passed to fetch (binary uploads, FormData files) */
+  raw: unknown;
   redirect: string | undefined;
 }
 
@@ -49,6 +51,7 @@ export function mockFetch(handler: Handler): RecordedRequest[] {
                   ? formDataToString(body)
                   : "[binary body]",
         contentType: body instanceof FormData ? "multipart/form-data" : null,
+        raw: body ?? null,
         redirect: init?.redirect,
       };
       calls.push(rec);

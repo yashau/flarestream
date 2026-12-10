@@ -173,6 +173,28 @@ describe("stream route", () => {
     expect(body.streams.map((s) => s.url.includes(HASH_B))).toEqual([true]);
   });
 
+  it("stores a record for private torrents in the list, using Prowlarr's private indexers", async () => {
+    const h = harness();
+    const addon = await seedAddon(h.repo);
+    const torrent = new TextEncoder().encode("d4:infod4:name1:p7:privatei1eee");
+    const seen: (ReadonlySet<number> | undefined)[] = [];
+    h.integ.factories.privateIndexers = async () => new Set([9]);
+    h.integ.factories.resolveInfoHashes = async (results, opts) => {
+      seen.push(opts.privateIndexers);
+      return results.map((r) =>
+        r.infoHash ? { ...r, private: true, torrent } : { ...r, infoHash: HASH_B },
+      );
+    };
+    await h.call(`/u/${addon.token}/stream/series/tt0903747:1:2.json`, {}, O);
+    expect(seen.map((s) => [...(s ?? [])])).toEqual([[9]]);
+    const records = [...h.env.kv.store.keys()].filter((k) => k.startsWith("torrent:"));
+    // HASH_A is private, HASH_B is public: one record
+    expect(records).toEqual([`torrent:v1:${HASH_A}`]);
+    // nothing private leaks into the cached stream list
+    const cached = [...h.env.kv.store.entries()].find(([k]) => k.startsWith("streams:"));
+    expect(cached?.[1]).not.toContain("torrent");
+  });
+
   it("serves the list unfiltered when the failed-hash lookup fails", async () => {
     const h = harness();
     const addon = await seedAddon(h.repo);

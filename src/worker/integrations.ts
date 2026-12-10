@@ -8,11 +8,13 @@ import { createMetaProvider } from "./meta/provider.ts";
 import { parseMediaRequest } from "./meta/request.ts";
 import { resolveInfoHashes } from "./sources/infohash.ts";
 import { createProwlarrSource } from "./sources/prowlarr.ts";
+import { privateIndexers } from "./sources/prowlarr-indexers.ts";
 
 export const integrations: IntegrationFactories = {
   parseMediaRequest,
   createMetaProvider,
   createProwlarrSource,
   resolveInfoHashes,
+  privateIndexers,
   createDebridProvider,
 };

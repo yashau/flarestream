@@ -7,7 +7,17 @@ import {
   STATUS_VIDEOS,
   statusVideoFor,
 } from "./play.ts";
-import { API_KEY, HASH_A, harness, seedAddon, T0, TEST_ORIGIN } from "./test-fakes.ts";
+import { torrentInfoHash } from "../sources/bencode.ts";
+import { putTorrentRecord } from "../sources/torrent-records.ts";
+import {
+  API_KEY,
+  HASH_A,
+  harness,
+  seedAddon,
+  sourceResult,
+  T0,
+  TEST_ORIGIN,
+} from "./test-fakes.ts";
 
 const O = TEST_ORIGIN;
 const IP = { "CF-Connecting-IP": "203.0.113.7" };
@@ -44,6 +54,29 @@ describe("play route", () => {
         detail: "Breaking.Bad.S01E02.2160p.WEB-DL.mkv",
       }),
     ]);
+  });
+
+  it("passes a private torrent's stored .torrent and tracker magnet to the debrid layer", async () => {
+    const h = harness();
+    const addon = await seedAddon(h.repo);
+    const torrent = new TextEncoder().encode("d4:infod4:name1:p7:privatei1eee");
+    const hash = (await torrentInfoHash(torrent)) as string;
+    const magnet = `magnet:?xt=urn:btih:${hash}&tr=https%3A%2F%2Ft.example%2Fannounce`;
+    await putTorrentRecord(h.env.CACHE, {
+      ...sourceResult("Private.Movie.2160p", hash),
+      private: true,
+      torrent,
+      magnet,
+    });
+    await h.call(`/u/${addon.token}/play/${hash}/Private.Movie.2160p`, {}, O);
+    expect(h.integ.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ infoHash: hash, private: true, torrentFile: torrent, magnet }),
+    );
+    // public torrents (no record) are added by hash as before
+    await h.call(playPath(addon.token), {}, O);
+    expect(h.integ.resolve).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ private: true }),
+    );
   });
 
   it("ignores malformed optional params", async () => {

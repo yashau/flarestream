@@ -30,6 +30,8 @@ import { cachedFirst, queuesUncached } from "./debrid/uncached.ts";
 import type { AppDeps } from "./deps.ts";
 import { sha256Hex } from "./lib/crypto.ts";
 import { errorMessage, metaConfig, prowlarrConfig, redact, type AppEnv } from "./lib/env.ts";
+import { MAX_OUTBOUND_CONNECTIONS, settledWithLimit } from "./lib/http.ts";
+import { putTorrentRecord } from "./sources/torrent-records.ts";
 import { REFILL_POOL_MAX, withLimits, withoutFailed, type StreamPool } from "./stream-pool.ts";
 
 /** time budget for the Prowlarr search */
@@ -291,12 +293,28 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   };
   const pre = engine.applyFilters(matching, preProfile, req, meta);
 
-  // 5. info hashes
+  // 5. info hashes (+ private flags: Prowlarr's indexer privacy, cached in KV)
+  let privateIndexers = new Set<number>();
+  if (integrations.privateIndexers && pre.length > 0) {
+    try {
+      privateIndexers = await integrations.privateIndexers(prowlarr, {
+        signal: withBudget(signal, HASH_BUDGET_MS),
+        cache: env.CACHE,
+      });
+    } catch {
+      // unknown: private releases are still recognised from their .torrent
+    }
+  }
   let resolved: SourceResult[];
   try {
     resolved = await integrations.resolveInfoHashes(
       pre.map((c) => c.result),
-      { limit: HASH_RESOLVE_LIMIT, signal: withBudget(signal, HASH_BUDGET_MS), prowlarr },
+      {
+        limit: HASH_RESOLVE_LIMIT,
+        signal: withBudget(signal, HASH_BUDGET_MS),
+        prowlarr,
+        privateIndexers,
+      },
     );
   } catch (err) {
     warn("hash resolution failed", err);
@@ -376,5 +394,11 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
       sizeBytes: c.file?.sizeBytes ?? c.result.sizeBytes,
     });
   }
+
+  // 8. private torrents in the list: keep their .torrent / tracker magnet for playback
+  const privates = final.filter((c) => c.result.private === true);
+  await settledWithLimit(privates, MAX_OUTBOUND_CONNECTIONS, (c) =>
+    putTorrentRecord(env.CACHE, { ...c.result, infoHash: c.infoHash }),
+  );
   return { meta, streams, totalFound, previewRows, hashes, resolutions, warnings };
 }

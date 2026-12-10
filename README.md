@@ -139,8 +139,10 @@ over HTTPS on 443 with a **Cloudflare Tunnel**:
    `PROWLARR_ACCESS_CLIENT_SECRET`.
 
 The Worker sends the API key and the service-token headers with every Prowlarr request. It
-only downloads a `.torrent` when the result has no info hash, because each download counts
-against your indexers' limits.
+only downloads a `.torrent` when the result has no info hash, or when it is a private torrent
+that came without a magnet listing its trackers, because each download counts against your
+indexers' limits. Which indexers are private is read from Prowlarr's indexer list (its
+"privacy" setting) once every 6 hours.
 
 ## Metadata
 
@@ -177,7 +179,21 @@ limit shows the `busy` video:
 - A free TorBox download slot (your plan's concurrent slots).
 - 60 uncached adds per hour for the whole TorBox account.
 
-Queued downloads show up in each addon's stats. Real-Debrid always stays cached-only.
+Queued downloads show up in each addon's stats. Real-Debrid always stays cached-only, except
+for private torrents (below).
+
+**Private torrents.** Releases from private trackers (marked private in the `.torrent`, or
+from an indexer Prowlarr lists as private) can't be fetched by info hash alone. When one shows
+up in a stream list, the Worker keeps its `.torrent` (or its magnet with the tracker list) in
+KV for 7 days, and a click adds it to the debrid service from that file. The `.torrent` and
+magnet contain your tracker passkey: they stay in KV and never appear in URLs or logs.
+Private torrents are never deleted automatically: on Real-Debrid a private torrent that isn't
+cached keeps downloading (the player shows the `downloading` video) instead of being removed.
+On TorBox they are added with seeding left to your TorBox account setting, so turn seeding on
+there if your trackers require it.
+
+**Failed torrents.** A torrent that failed on the debrid service (dead: 7 days, blocked: 90
+days) is hidden from every stream list, and the next-best result takes its place.
 
 **Status videos.** When a stream can't play, the Worker redirects the player to a short video
 that says why:

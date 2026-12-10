@@ -55,6 +55,11 @@ export const TORBOX_LINK_TTL_SECONDS = 2.5 * 3600;
 export const TORBOX_AVAILABILITY_TTL_SECONDS = 30 * 60;
 /** createtorrent `seed` preference: 1 auto, 2 seed, 3 don't seed */
 export const TORBOX_SEED_PREFERENCE = "3";
+/**
+ * `seed` for private torrents: 1 = follow the TorBox account's own seeding setting, so an
+ * owner whose trackers require seeding can turn it on there (not seeding risks hit-and-runs).
+ */
+export const TORBOX_PRIVATE_SEED_PREFERENCE = "1";
 const CHECK_CONCURRENCY = 3;
 const FAILED_STATES = /^(failed|error|missingfiles)/i;
 const PLAN_NAMES: Record<number, string> = { 0: "free", 1: "essential", 2: "pro", 3: "standard" };
@@ -90,7 +95,7 @@ export function createTorboxProvider(
       method?: string;
       query?: Record<string, string>;
       json?: unknown;
-      form?: Record<string, string>;
+      form?: Record<string, string | Blob>;
       retryUnsafe?: boolean;
     } = {},
   ): Promise<T> {
@@ -104,7 +109,10 @@ export function createTorboxProvider(
     } else if (init.form) {
       // createtorrent is documented as multipart/form-data
       const form = new FormData();
-      for (const [k, v] of Object.entries(init.form)) form.set(k, v);
+      for (const [k, v] of Object.entries(init.form)) {
+        if (typeof v === "string") form.set(k, v);
+        else form.set(k, v, "release.torrent");
+      }
       body = form;
     }
     let env: Envelope<T> | null;
@@ -226,9 +234,16 @@ export function createTorboxProvider(
 
   async function create(target: PlayTarget, onlyIfCached: boolean): Promise<AddOutcome> {
     const hash = target.infoHash.toLowerCase();
-    const form: Record<string, string> = {
-      magnet: magnetFor(hash, target.title),
-      seed: TORBOX_SEED_PREFERENCE,
+    // private torrents go in from their .torrent (or tracker magnet): a bare hash can't be fetched
+    const form: Record<string, string | Blob> = {
+      ...(target.torrentFile
+        ? {
+            file: new Blob([new Uint8Array(target.torrentFile)], {
+              type: "application/x-bittorrent",
+            }),
+          }
+        : { magnet: target.magnet ?? magnetFor(hash, target.title) }),
+      seed: target.private ? TORBOX_PRIVATE_SEED_PREFERENCE : TORBOX_SEED_PREFERENCE,
       allow_zip: "false",
     };
     if (onlyIfCached) form.add_only_if_cached = "true";

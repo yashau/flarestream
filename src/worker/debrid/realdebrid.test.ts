@@ -185,6 +185,47 @@ describe("Real-Debrid", () => {
     expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(1);
   });
 
+  it("private torrent: added from its .torrent and kept (never deleted) when not cached", async () => {
+    const torrent = new TextEncoder().encode("d4:infod4:name1:p7:privatei1eee");
+    const calls = mockFetch(
+      route({
+        "GET /rest/1.0/torrents": () => json([]),
+        "PUT /rest/1.0/torrents/addTorrent": () => json({ id: "T6" }, 201),
+        "GET /rest/1.0/torrents/info/T6": () =>
+          json({ id: "T6", status: "waiting_files_selection", files: files([]), links: [] }),
+        "POST /rest/1.0/torrents/selectFiles/T6": () => new Response(null, { status: 204 }),
+      }),
+    );
+    const res = await createRealDebridProvider(KEY, fast).resolve(
+      target({ private: true, torrentFile: torrent }),
+    );
+    expect(res).toEqual({ status: "downloading", progress: null });
+    const add = calls.find((c) => c.url.pathname.endsWith("/addTorrent"));
+    expect(add?.raw).toEqual(torrent);
+    expect(add?.headers.get("content-type")).toBe("application/x-bittorrent");
+    expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
+    expect(calls.some((c) => c.url.pathname.endsWith("/addMagnet"))).toBe(false);
+  });
+
+  it("private torrent without a file: adds the tracker magnet", async () => {
+    const magnet = `magnet:?xt=urn:btih:${H}&tr=https%3A%2F%2Ft.example%2Fannounce`;
+    const calls = mockFetch(
+      route({
+        "GET /rest/1.0/torrents": () => json([]),
+        "POST /rest/1.0/torrents/addMagnet": () => json({ id: "T7" }, 201),
+        "GET /rest/1.0/torrents/info/T7": () =>
+          json({ id: "T7", status: "magnet_conversion", files: [], links: [] }),
+      }),
+    );
+    const res = await createRealDebridProvider(KEY, fast).resolve(
+      target({ private: true, magnet }),
+    );
+    expect(res).toEqual({ status: "downloading", progress: null });
+    const add = calls.find((c) => c.url.pathname.endsWith("/addMagnet"));
+    expect(new URLSearchParams(add?.body ?? "").get("magnet")).toBe(magnet);
+    expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
+  });
+
   it("maps failed torrent statuses to clear errors", async () => {
     const cases: Record<string, string> = {
       magnet_error: "Real-Debrid could not read this magnet (magnet_error)",

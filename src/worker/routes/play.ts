@@ -23,6 +23,7 @@ import type { PlayTarget, ResolveErrorCode, ResolveResult } from "../core/types.
 import { queuesUncached, UNCACHED_ADDS_PER_PERSON_PER_HOUR } from "../debrid/uncached.ts";
 import type { AddonRecord, FailedHashRecord, Repo } from "../db/repo.ts";
 import { edgeJson } from "../lib/edge-cache.ts";
+import { getTorrentRecord } from "../sources/torrent-records.ts";
 import { errorMessage, redact } from "../lib/env.ts";
 import { defer, originOf, type C, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
@@ -234,6 +235,11 @@ async function resolveTarget(
     if (queuesUncached(account.provider, addon.filters)) {
       if (await underPersonCap(sc, repo, addon)) play = { ...target, allowUncached: true };
       else capped = true;
+    }
+    // Private torrent seen by a search: add it from its .torrent / tracker magnet, never delete it.
+    const record = await getTorrentRecord(c.env.CACHE, target.infoHash);
+    if (record?.private) {
+      play = { ...play, private: true, torrentFile: record.torrent, magnet: record.magnet };
     }
     const debrid = sc.deps.integrations.createDebridProvider(account.provider, account.apiKey, {
       selectFile: (files, t) => sc.deps.engine.selectFile(files, t),

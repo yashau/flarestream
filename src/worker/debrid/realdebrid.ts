@@ -10,6 +10,8 @@
  *   (form files=1,2) → 204. `links[i]` belongs to the i-th SELECTED file in files order.
  * - statuses: magnet_error, magnet_conversion, waiting_files_selection, queued,
  *   downloading, downloaded, error, virus, compressing, uploading, dead.
+ * - PUT torrents/addTorrent (body: the .torrent file) → 201 {id, uri}: used for private
+ *   torrents, which can't be fetched from a bare info-hash magnet.
  * - POST unrestrict/link (form link, password, remote) → {download, filename}; it takes
  *   no viewer IP, so the viewer IP only partitions our link cache.
  */
@@ -123,13 +125,22 @@ export function createRealDebridProvider(
 
   async function call<T>(
     path: string,
-    init: { method?: string; form?: Record<string, string> } = {},
+    init: {
+      method?: string;
+      form?: Record<string, string>;
+      /** raw body (a .torrent file); sent once, never retried */
+      file?: Uint8Array<ArrayBuffer>;
+    } = {},
   ): Promise<T> {
     try {
       return await fetchJson<T>(RD_BASE + path, {
         method: init.method ?? "GET",
-        headers: { authorization: `Bearer ${key}` },
-        body: init.form ? new URLSearchParams(init.form) : undefined,
+        headers: {
+          authorization: `Bearer ${key}`,
+          ...(init.file ? { "content-type": "application/x-bittorrent" } : {}),
+        },
+        body: init.file ?? (init.form ? new URLSearchParams(init.form) : undefined),
+        ...(init.file ? { retries: 0 } : {}),
         label: "Real-Debrid",
         secrets: [key],
         timeoutMs: deps.timeoutMs ?? 10_000,
@@ -170,12 +181,18 @@ export function createRealDebridProvider(
       sizeBytes: f.bytes ?? 0,
     }));
 
-  async function addMagnet(target: PlayTarget): Promise<string> {
-    const added = await call<{ id?: string }>("/torrents/addMagnet", {
-      method: "POST",
-      form: { magnet: magnetFor(target.infoHash, target.title) },
-    });
-    if (!added?.id) throw new DebridError("Real-Debrid did not accept the magnet", "provider");
+  /** Adds the torrent: from its .torrent when we have one (private), else by magnet. */
+  async function addTorrent(target: PlayTarget): Promise<string> {
+    const added = target.torrentFile
+      ? await call<{ id?: string }>("/torrents/addTorrent", {
+          method: "PUT",
+          file: new Uint8Array(target.torrentFile),
+        })
+      : await call<{ id?: string }>("/torrents/addMagnet", {
+          method: "POST",
+          form: { magnet: target.magnet ?? magnetFor(target.infoHash, target.title) },
+        });
+    if (!added?.id) throw new DebridError("Real-Debrid did not accept the torrent", "provider");
     return added.id;
   }
 
@@ -239,7 +256,7 @@ export function createRealDebridProvider(
       }
     }
 
-    const id = await addMagnet(target);
+    const id = await addTorrent(target);
     const i = await poll(id, (x) => !CONVERTING.has(x.status ?? ""));
     if (i.status !== "waiting_files_selection") {
       if (i.status === "downloaded") {
@@ -257,7 +274,8 @@ export function createRealDebridProvider(
   async function notCachedYet(id: string, target: PlayTarget, i: RdInfo): Promise<ResolveResult> {
     const failed = isFailed(i) ? STATUS_FAILURES[i.status ?? ""] : undefined;
     if (failed) return failure(failed, "failed");
-    if (!target.allowUncached && RD_REMOVE_UNCACHED_WHEN_CACHED_ONLY) {
+    // Private torrents are never deleted automatically: the download keeps running.
+    if (!target.allowUncached && !target.private && RD_REMOVE_UNCACHED_WHEN_CACHED_ONLY) {
       await remove(id);
       return failure("Not cached on Real-Debrid", "not_cached");
     }
