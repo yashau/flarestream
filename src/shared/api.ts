@@ -236,7 +236,6 @@ export interface InstanceInfo {
     imdb: IntegrationStatus;
     /** configured when the TVDB_API_KEY secret is set */
     tvdb: IntegrationStatus;
-    prowlarr: IntegrationStatus;
   };
 }
 
@@ -258,7 +257,7 @@ export interface PreviewResult {
   /** candidates before filtering */
   totalFound: number;
   streams: PreviewStream[];
-  /** non-fatal problems while searching, e.g. "Prowlarr search failed: timeout" */
+  /** non-fatal problems while searching, e.g. "torznab:Jackett search failed: timeout" */
   warnings?: string[];
 }
 

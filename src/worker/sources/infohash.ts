@@ -2,10 +2,9 @@
  * Info-hash resolution for source results that lack one:
  *   magnet (xt=urn:btih: hex or base32) → downloadUrl (magnet redirect or .torrent body).
  */
-import type { ProwlarrConfig, SourceResult } from "../core/types.ts";
+import type { SourceResult } from "../core/types.ts";
 import { fetchWithRetry, MAX_OUTBOUND_CONNECTIONS } from "../lib/http.ts";
 import { torrentInfoHash } from "./bencode.ts";
-import { prowlarrHeaders } from "./prowlarr-http.ts";
 
 /** Workers allow 6 simultaneous outbound connections per request: keep one free. */
 export const RESOLVE_CONCURRENCY = MAX_OUTBOUND_CONNECTIONS;
@@ -62,14 +61,6 @@ export function infoHashFromMagnet(magnet: string | null | undefined): string | 
   return null;
 }
 
-function sameOrigin(a: string, b: string): boolean {
-  try {
-    return new URL(a).origin === new URL(b).origin;
-  } catch {
-    return false;
-  }
-}
-
 async function readCapped(res: Response, cap: number): Promise<Uint8Array | null> {
   const declared = Number(res.headers.get("content-length") ?? "0");
   if (declared > cap) return null;
@@ -98,21 +89,18 @@ async function readCapped(res: Response, cap: number): Promise<Uint8Array | null
 
 /**
  * Follows a download URL by hand (redirect: "manual") so a `Location: magnet:` can be
- * read, and so Prowlarr headers are only ever sent to the Prowlarr origin.
+ * read. No credentials are sent: download URLs carry their own (e.g. Torznab `apikey`).
  */
 export async function infoHashFromDownloadUrl(
   url: string,
-  opts: { signal: AbortSignal; prowlarr?: ProwlarrConfig; timeoutMs?: number },
+  opts: { signal: AbortSignal; timeoutMs?: number },
 ): Promise<string | null> {
   let current = url;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const fromMagnet = infoHashFromMagnet(current);
     if (fromMagnet) return fromMagnet;
     if (!/^https?:\/\//i.test(current)) return null;
-    const headers =
-      opts.prowlarr && sameOrigin(current, opts.prowlarr.url) ? prowlarrHeaders(opts.prowlarr) : {};
     const res = await fetchWithRetry(current, {
-      headers,
       redirect: "manual",
       signal: opts.signal,
       timeoutMs: opts.timeoutMs ?? RESOLVE_ITEM_TIMEOUT_MS,
@@ -146,7 +134,7 @@ export async function infoHashFromDownloadUrl(
  */
 export async function resolveInfoHashes(
   results: SourceResult[],
-  opts: { limit: number; signal: AbortSignal; prowlarr?: ProwlarrConfig },
+  opts: { limit: number; signal: AbortSignal },
 ): Promise<SourceResult[]> {
   const out: (SourceResult | null)[] = results.map((r) => {
     const hash =

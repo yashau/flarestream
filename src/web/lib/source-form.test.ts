@@ -106,20 +106,23 @@ describe("sourceSummary", () => {
 
 describe("source form", () => {
   it("validates name, config and a required secret on create", () => {
-    const values = { ...emptySourceForm("prowlarr"), name: " " };
+    const values = { ...emptySourceForm("zilean"), name: " " };
     expect(sourceFormErrors(values, null)).toEqual({
       name: "Give it a name",
       "config.url": expect.any(String),
-      secret: "API key is required",
     });
-    const ok = { ...values, name: "Prowlarr", config: { url: "http://p:9696" }, secret: "k" };
+    const ok = { ...values, name: "Zilean", config: { url: "http://z:8181" }, secret: "k" };
     expect(sourceFormErrors(ok, null)).toEqual({});
     expect(toSourceInput(ok)).toEqual({
-      kind: "prowlarr",
-      name: "Prowlarr",
+      kind: "zilean",
+      name: "Zilean",
       enabled: true,
-      config: { url: "http://p:9696" },
+      config: { url: "http://z:8181" },
       secret: "k",
+    });
+    const addon = { ...emptySourceForm("stremio-addon"), name: "Addon" };
+    expect(sourceFormErrors(addon, null)).toEqual({
+      secret: "Addon URL (manifest or base) is required",
     });
   });
 

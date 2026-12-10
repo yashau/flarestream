@@ -20,6 +20,7 @@ import type {
 import { MemoryRepo } from "../db/memory-repo.ts";
 import { createSource } from "../sources/registry.ts";
 import type { AccountRecord, AddonRecord } from "../db/repo.ts";
+import type { SourceRecord } from "../db/source-store.ts";
 import type { AppDeps } from "../deps.ts";
 import { bytesToBase64, encryptSecret } from "../lib/crypto.ts";
 import type { EdgeCache } from "../lib/edge-cache.ts";
@@ -79,8 +80,6 @@ export function makeEnv(over: Partial<AppEnv> = {}): AppEnv & { kv: MemoryKv } {
     kv,
     ENCRYPTION_KEY: TEST_ENCRYPTION_KEY,
     TMDB_API_KEY: "tmdb-secret",
-    PROWLARR_URL: "https://prowlarr.example.com",
-    PROWLARR_API_KEY: "prowlarr-secret",
     ...over,
   };
 }
@@ -151,7 +150,7 @@ export function sourceResult(title: string, infoHash: string | null): SourceResu
     seeders: 10,
     origin: "idx",
     magnet: null,
-    downloadUrl: infoHash ? null : "https://prowlarr.example.com/dl/1",
+    downloadUrl: infoHash ? null : "https://indexer.example.com/dl/1",
   };
 }
 
@@ -197,7 +196,6 @@ export function fakeIntegrations(): FakeIntegrations {
       metaConfigs.push(cfg);
       return { resolve: resolveMeta };
     },
-    createProwlarrSource: () => ({ id: "prowlarr", search }),
     // the learned source runs for real (over the memory repo); every other source is `search`
     createSource: (spec, ctx) =>
       spec.kind === "learned" ? createSource(spec, ctx) : { id: spec.id, search },
@@ -229,10 +227,37 @@ export function makeExecCtx() {
   return { ctx, flush };
 }
 
+/** the configured source every harness starts with (searches go to `integ.search`) */
+export const INDEXER_SOURCE_ID = "src-indexer";
+/** its short label in warnings and per-source counts */
+export const INDEXER_LABEL = "torznab:Indexer";
+
+export function indexerSource(): SourceRecord {
+  return {
+    id: INDEXER_SOURCE_ID,
+    kind: "torznab",
+    name: "Indexer",
+    enabled: true,
+    position: 0,
+    config: { url: "https://indexer.example.com/torznab" },
+    secretEnc: null,
+    keyHint: null,
+    createdAt: new Date(T0).toISOString(),
+    updatedAt: new Date(T0).toISOString(),
+  };
+}
+
 export function harness(
-  opts: { deps?: Partial<AppDeps>; env?: Partial<AppEnv>; edgeCache?: boolean } = {},
+  opts: {
+    deps?: Partial<AppDeps>;
+    env?: Partial<AppEnv>;
+    edgeCache?: boolean;
+    /** false: start without the default configured source (indexerSource) */
+    indexer?: boolean;
+  } = {},
 ) {
   const repo = new MemoryRepo();
+  if (opts.indexer !== false) repo.sourceStore.sources.set(INDEXER_SOURCE_ID, indexerSource());
   const integ = fakeIntegrations();
   const deps: AppDeps = {
     engine: fakeEngine,

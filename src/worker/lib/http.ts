@@ -7,7 +7,7 @@
  *   is capped so a slow remote service cannot stall a Stremio request.
  * - `HttpError.message` NEVER contains the URL path/query, headers or response body:
  *   only a caller-chosen label, the method, the host and the status. Several providers
- *   take secrets in the query string (TMDB v3 `api_key`, TorBox `token`, Prowlarr
+ *   take secrets in the query string (TMDB v3 `api_key`, TorBox `token`, Torznab
  *   `apikey` inside download URLs) or even the path (tracker passkeys), so the URL is
  *   treated as secret as a whole.
  */

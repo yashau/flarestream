@@ -15,7 +15,7 @@ import type { MediaMeta, MediaRequest, SourceResult } from "../core/types.ts";
 import { fetchText } from "../lib/http.ts";
 import { sha256Hex } from "../lib/kv-cache.ts";
 import { normalizeInfoHash } from "./infohash.ts";
-import { dedupeResults, searchTitle } from "./prowlarr.ts";
+import { dedupeResults, searchTitle } from "./source-helpers.ts";
 import type { SourceFactory } from "./registry.ts";
 
 /** most RSS requests one search makes (queries x categories) */

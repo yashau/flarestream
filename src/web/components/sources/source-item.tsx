@@ -26,7 +26,6 @@ import { useTestSource, useToggleSource } from "@/lib/sources-api";
 
 const ORIGIN_LABEL: Record<Source["origin"], string> = {
   db: "Added here",
-  env: "From Worker secrets",
   builtin: "Built in",
 };
 
@@ -107,11 +106,7 @@ export function SourceItem({ source, onEdit, onDelete }: SourceItemProps) {
           </ItemDescription>
         )}
         {source.readOnly && (
-          <ItemDescription id={`${id}-ro`}>
-            {source.origin === "env"
-              ? "Set by the Worker's Prowlarr secrets; change it there."
-              : "Always available; it can't be changed."}
-          </ItemDescription>
+          <ItemDescription id={`${id}-ro`}>Always available; it can't be changed.</ItemDescription>
         )}
       </ItemContent>
       <ItemActions className="w-full flex-wrap lg:w-auto">

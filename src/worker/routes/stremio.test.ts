@@ -8,6 +8,7 @@ import {
   HASH_A,
   HASH_B,
   harness,
+  INDEXER_LABEL,
   SAMPLE_META,
   seedAddon,
   sourceResult,
@@ -264,7 +265,7 @@ describe("stream route", () => {
     const path = `/u/${addon.token}/stream/series/tt0903747:1:2.json`;
     await h.call(path, {}, O);
     h.setNow(T0 + 11 * 60_000);
-    h.integ.search.mockRejectedValueOnce(new Error("Prowlarr down"));
+    h.integ.search.mockRejectedValueOnce(new Error("indexer down"));
     await h.call(path, {}, O);
     expect(h.integ.search).toHaveBeenCalledTimes(2);
     const body = (await (await h.call(path, {}, O)).json()) as { streams: StremioStream[] };
@@ -284,15 +285,15 @@ describe("stream route", () => {
   it("records an error event without secrets when the search fails", async () => {
     const h = harness();
     h.integ.search.mockRejectedValueOnce(
-      new Error("fetch https://prowlarr.example.com/api?apikey=prowlarr-secret failed"),
+      new Error("fetch https://indexer.example.com/api?apikey=indexer-secret failed"),
     );
     const addon = await seedAddon(h.repo);
     const res = await h.call(`/u/${addon.token}/stream/movie/tt1.json`, {}, O);
     expect(await res.json()).toEqual({ streams: [], cacheMaxAge: 60 });
     expect(res.headers.get("Cache-Control")).toBe("private, max-age=60");
     const err = h.repo.events.find((e) => e.kind === "error");
-    expect(err?.detail).toContain("Prowlarr search failed");
-    expect(err?.detail).not.toContain("prowlarr-secret");
+    expect(err?.detail).toContain(`${INDEXER_LABEL} search failed`);
+    expect(err?.detail).not.toContain("indexer-secret");
     const entry = [...h.env.kv.store.entries()].find(([k]) => k.startsWith("streams:"));
     expect(entry?.[1].ttl).toBe(5 * 60);
     // the cached empty result is refreshed after a minute

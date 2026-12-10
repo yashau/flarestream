@@ -1,5 +1,5 @@
 export interface IntegrationInfo {
-  key: "tmdb" | "tvdb" | "imdb" | "prowlarr";
+  key: "tmdb" | "tvdb" | "imdb";
   name: string;
   purpose: string;
   /** Worker secrets that configure it (see cloudflare.config.ts). */
@@ -29,12 +29,5 @@ export const INTEGRATIONS: IntegrationInfo[] = [
     purpose: "Resolves IMDb ids (tt…) to titles.",
     secrets: [],
     keyless: true,
-  },
-  {
-    key: "prowlarr",
-    name: "Prowlarr",
-    purpose: "Searches your indexers for releases.",
-    secrets: ["PROWLARR_URL", "PROWLARR_API_KEY"],
-    keyless: false,
   },
 ];

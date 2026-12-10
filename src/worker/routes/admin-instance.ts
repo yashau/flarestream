@@ -1,13 +1,12 @@
 /**
- * Admin API: instance info + integration probes (TMDB, IMDb keyless, TVDB, Prowlarr).
+ * Admin API: instance info + integration probes (TMDB, IMDb keyless, TVDB).
  */
 import { Hono } from "hono";
 import type { InstanceInfo, IntegrationStatus } from "@shared/api.ts";
-import type { MediaMeta, MediaRequest } from "../core/types.ts";
+import type { MediaRequest } from "../core/types.ts";
 import {
   errorMessage,
   metaConfig,
-  prowlarrConfig,
   redact,
   tmdbKey,
   tvdbKey,
@@ -38,14 +37,6 @@ export const TVDB_PROBE_REQ: MediaRequest = {
   season: 1,
   episode: 1,
 };
-const PROBE_META: MediaMeta = {
-  type: "movie",
-  imdbId: "tt0111161",
-  tmdbId: 278,
-  title: "The Shawshank Redemption",
-  aliases: [],
-  year: 1994,
-};
 
 function status(configured: boolean, detail?: string): IntegrationStatus {
   return { configured, ok: null, detail: detail ?? (configured ? "configured" : "not configured") };
@@ -58,7 +49,6 @@ export function instanceInfo(env: AppEnv, user: string): InstanceInfo {
       tmdb: status(Boolean(tmdbKey(env))),
       imdb: status(true, IMDB_DETAIL),
       tvdb: status(Boolean(tvdbKey(env))),
-      prowlarr: status(prowlarrConfig(env) !== null),
     },
   };
 }
@@ -97,7 +87,7 @@ export function instanceRoutes(sc: ServerCtx) {
       if (!meta) throw new Error("no metadata returned for a well-known title");
       return `resolved "${meta.title}"`;
     };
-    const [tmdb, imdb, tvdb, prowlarr] = await Promise.all([
+    const [tmdb, imdb, tvdb] = await Promise.all([
       probe(env, info.integrations.tmdb, () => resolveWith(tmdbKey(env) ?? "")),
       // keyless path: no TMDB key, so the provider must fall back to IMDb/Cinemeta
       probe(env, info.integrations.imdb, async () => `${IMDB_DETAIL}: ${await resolveWith("")}`),
@@ -114,16 +104,8 @@ export function instanceRoutes(sc: ServerCtx) {
         if (!meta) throw new Error("no metadata returned for a well-known series");
         return `resolved "${meta.title}"`;
       }),
-      probe(env, info.integrations.prowlarr, async (signal) => {
-        const cfg = prowlarrConfig(env);
-        if (!cfg) throw new Error("not configured");
-        const results = await integrations
-          .createProwlarrSource(cfg)
-          .search(PROBE_META, PROBE_REQ, signal);
-        return `${results.length} results for "${PROBE_META.title}"`;
-      }),
     ]);
-    const res: InstanceInfo = { ...info, integrations: { tmdb, imdb, tvdb, prowlarr } };
+    const res: InstanceInfo = { ...info, integrations: { tmdb, imdb, tvdb } };
     return c.json(res);
   });
 
