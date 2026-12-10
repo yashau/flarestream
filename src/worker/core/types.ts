@@ -36,6 +36,8 @@ export interface MediaMeta {
   seasonEpisodeCounts?: Record<number, number>;
   /** series only: absolute episode number of the requested season/episode (anime packs), when known */
   absoluteEpisode?: number;
+  /** series only: air date (YYYY-MM-DD) of the requested episode, for date-named daily shows */
+  airDate?: string | null;
 }
 
 export interface MetaProvider {
@@ -66,6 +68,8 @@ export interface ParsedRelease {
   group: string | null;
   /** extras/samples/trailers that should never be offered */
   isExtra: boolean;
+  /** date-named episode of a daily show ("Show.2024.01.15"), as YYYY-MM-DD */
+  airDate?: string | null;
 }
 
 /** A raw torrent result from a source (Prowlarr, ...). */
@@ -129,6 +133,8 @@ export interface PlayTarget {
   title?: string | null;
   /** absolute episode number (anime-style numbering) of the requested episode, when known */
   absoluteEpisode?: number | null;
+  /** air date (YYYY-MM-DD) of the requested episode, for date-named daily-show files */
+  airDate?: string | null;
   /** viewer IP (CF-Connecting-IP), so the provider can hand out a nearby CDN link; also part of link cache keys */
   clientIp?: string | null;
 }

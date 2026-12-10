@@ -98,7 +98,40 @@ function cacheGlyph(cached: boolean | null): string {
   return cached === false ? CACHE_GLYPH.uncached : CACHE_GLYPH.unknown;
 }
 
-/** Stable key so Stremio's autoplay-next stays on an equivalent release. */
+/**
+ * Visual tags in display order, joined with " · " so a DV-only release ("DV") reads clearly
+ * differently from a DV release with an HDR fallback layer ("DV · HDR10").
+ */
+export function visualLabel(visual: readonly VisualTag[]): string {
+  return VISUAL_TAGS.filter((t) => visual.includes(t))
+    .map((t) => VISUAL_LABEL[t])
+    .join(" · ");
+}
+
+/**
+ * When to set behaviorHints.notWebReady (tells Stremio Web to play through its streaming
+ * server instead of the browser's video element).
+ * - "never": debrid links are direct HTTPS files; the flag would make Stremio Web refuse them
+ *   when no local streaming server runs, and native apps play them anyway.
+ * - "non-web-formats": flag containers/codecs/audio a browser usually can't decode.
+ */
+export type NotWebReadyPolicy = "never" | "non-web-formats";
+export const NOT_WEB_READY_POLICY: NotWebReadyPolicy = "never";
+
+const WEB_CONTAINERS = /\.(?:mp4|webm|mov)$/i;
+const WEB_AUDIO = new Set(["aac", "opus", "mp3", "flac"]);
+
+export function notWebReady(c: Candidate, policy: NotWebReadyPolicy): boolean {
+  if (policy === "never") return false;
+  const p = c.parsed;
+  const name = c.file?.name ?? "";
+  // without a known file name the container is unknown: assume the common case (MKV)
+  if (!WEB_CONTAINERS.test(name)) return true;
+  if (p.codec !== "avc" && p.codec !== "av1") return true;
+  return p.audio.some((a) => !WEB_AUDIO.has(a));
+}
+
+/** Stable key so Stremio's autoplay-next stays on an equivalent release (never the hash). */
 export function bingeGroup(c: Candidate): string {
   const p = c.parsed;
   const visual = VISUAL_TAGS.filter((t) => p.visual.includes(t)).join("+") || "sdr";
@@ -113,9 +146,7 @@ export function formatStream(candidate: Candidate, ctx: FormatContext): StremioS
     p.resolution === "unknown" ? "" : p.resolution,
     SOURCE_LABEL[p.source],
     CODEC_LABEL[p.codec],
-    VISUAL_TAGS.filter((t) => p.visual.includes(t))
-      .map((t) => VISUAL_LABEL[t])
-      .join(" "),
+    visualLabel(p.visual),
   ].filter(Boolean);
 
   const audio = [...p.audio.map((a) => AUDIO_LABEL[a]), p.channels ?? ""].filter(Boolean).join(" ");
@@ -137,11 +168,13 @@ export function formatStream(candidate: Candidate, ctx: FormatContext): StremioS
     packNote(candidate) ?? "",
   ].filter(Boolean);
 
+  const filename = file ? basename(file.name) : candidate.result.title;
   const behaviorHints: NonNullable<StremioStream["behaviorHints"]> = {
     bingeGroup: bingeGroup(candidate),
-    filename: file ? basename(file.name) : candidate.result.title,
+    filename,
   };
   if (file) behaviorHints.videoSize = file.sizeBytes;
+  if (notWebReady(candidate, NOT_WEB_READY_POLICY)) behaviorHints.notWebReady = true;
 
   return {
     name: `${ctx.addonName}\n${RESOLUTION_LABEL[p.resolution]} ${cacheGlyph(candidate.cached)}`,

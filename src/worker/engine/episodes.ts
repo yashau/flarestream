@@ -15,6 +15,8 @@ export interface SeriesInfo {
   isComplete: boolean;
   /** index in the name where the first series marker starts; -1 when none */
   index: number;
+  /** YYYY-MM-DD for date-named daily-show episodes, else null */
+  airDate: string | null;
 }
 
 /** Episode-only names (no season) such as anime "Show - 05" are assumed to be this season. */
@@ -24,6 +26,7 @@ interface RuleHit {
   index: number;
   seasons: number[];
   episodes: number[];
+  airDate?: string;
 }
 
 type Rule = (name: string, start: number) => RuleHit | null;
@@ -204,10 +207,37 @@ const ruleAnimeBatch: Rule = (name, start) => {
   return { index: m.index, seasons: [], episodes: intRange(Number(m[1]), Number(m[2])) };
 };
 
+// Daily shows: "Show 2024 01 15" (dots normalised), "Show 2024-01-15", "Show 15 01 2024"
+const DATE_YMD =
+  /(?<![A-Za-z0-9])((?:19|20)\d{2})[ -](0[1-9]|1[0-2])[ -](0[1-9]|[12]\d|3[01])(?![A-Za-z0-9])/g;
+const DATE_DMY =
+  /(?<![A-Za-z0-9])(0[1-9]|[12]\d|3[01])[ -](0[1-9]|1[0-2])[ -]((?:19|20)\d{2})(?![A-Za-z0-9])/g;
+
+/** Only real calendar dates ("2024 02 30" is not one). */
+function isoDate(y: string, m: string, d: string): string | null {
+  const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  if (date.getUTCMonth() !== Number(m) - 1 || date.getUTCDate() !== Number(d)) return null;
+  return `${y}-${m}-${d}`;
+}
+
+const ruleAirDate: Rule = (name, start) => {
+  const ymd = execFrom(DATE_YMD, name, start);
+  const dmy = execFrom(DATE_DMY, name, start);
+  const pick =
+    ymd && (!dmy || ymd.index <= dmy.index)
+      ? { index: ymd.index, date: isoDate(ymd[1] ?? "", ymd[2] ?? "", ymd[3] ?? "") }
+      : dmy
+        ? { index: dmy.index, date: isoDate(dmy[3] ?? "", dmy[2] ?? "", dmy[1] ?? "") }
+        : null;
+  if (!pick?.date) return null;
+  return { index: pick.index, seasons: [], episodes: [], airDate: pick.date };
+};
+
 const RULES: Rule[] = [
   ruleSxE,
   ruleNxN,
   ruleCap,
+  ruleAirDate,
   ruleSeasonDash,
   ruleSeasonPhrase,
   ruleOrdinal,
@@ -241,5 +271,5 @@ export function parseSeries(name: string, start = 0): SeriesInfo {
   if (completeAt >= 0 && (index < 0 || completeAt < index)) index = completeAt;
 
   const isPack = isComplete || (seasons.length > 0 && episodes.length === 0);
-  return { seasons, episodes, isPack, isComplete, index };
+  return { seasons, episodes, isPack, isComplete, index, airDate: hit?.airDate ?? null };
 }

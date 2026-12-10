@@ -133,3 +133,40 @@ describe("selectFile: series packs", () => {
     expect(pick(fs, ep(2, 4, "Show"))).toBe("Show\\Season 02\\Show - 04.mkv");
   });
 });
+
+describe("selectFile: preferences and fallbacks", () => {
+  it("prefers a single-episode file over a bigger multi-episode file", () => {
+    const fs = files(
+      ["Show.S01/Show.S01E01E02.mkv", 3000],
+      ["Show.S01/Show.S01E02.mkv", 1000],
+      ["Show.S01/Show.S01E03.mkv", 1000],
+    );
+    expect(pick(fs, ep(1, 2, "Show.S01"))).toBe("Show.S01/Show.S01E02.mkv");
+    expect(pick(fs, ep(1, 1, "Show.S01"))).toBe("Show.S01/Show.S01E01E02.mkv");
+  });
+  it("keeps season-less complete packs resolvable at file level", () => {
+    const fs = files(
+      ["Show.Complete.Series/Show.S04E01.mkv", 900],
+      ["Show.Complete.Series/Show.S05E16.mkv", 900],
+    );
+    expect(pick(fs, ep(5, 16, "Show.Complete.Series.1080p"))).toBe(
+      "Show.Complete.Series/Show.S05E16.mkv",
+    );
+    expect(pick(fs, ep(5, 15, "Show.Complete.Series.1080p"))).toBeNull();
+  });
+  it("falls back to the air date for daily shows", () => {
+    const fs = files(
+      ["Daily.Show.2024.01/Daily.Show.2024.01.15.Guest.mkv", 800],
+      ["Daily.Show.2024.01/Daily.Show.2024.01.16.Guest.mkv", 800],
+    );
+    const target = ep(29, 10, "Daily.Show.2024.01.720p", { airDate: "2024-01-16" });
+    expect(pick(fs, target)).toBe("Daily.Show.2024.01/Daily.Show.2024.01.16.Guest.mkv");
+    expect(pick(fs, ep(29, 10, "Daily.Show.2024.01.720p", { airDate: "2024-01-17" }))).toBeNull();
+    expect(pick(fs, ep(29, 10, "Daily.Show.2024.01.720p"))).toBeNull();
+  });
+  it("accepts a lone untagged file in a single dated-episode torrent", () => {
+    const fs = files(["Daily.Show.2024.01.15/video.mkv", 800]);
+    const target = ep(29, 10, "Daily.Show.2024.01.15.720p.WEB", { airDate: "2024-01-15" });
+    expect(pick(fs, target)).toBe("Daily.Show.2024.01.15/video.mkv");
+  });
+});
