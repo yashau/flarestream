@@ -129,6 +129,8 @@ export interface PlayTarget {
   title?: string | null;
   /** absolute episode number (anime-style numbering) of the requested episode, when known */
   absoluteEpisode?: number | null;
+  /** viewer IP (CF-Connecting-IP), so the provider can hand out a nearby CDN link; also part of link cache keys */
+  clientIp?: string | null;
 }
 
 export interface DebridProvider {
