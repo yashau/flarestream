@@ -105,7 +105,7 @@ describe("tokyotosho source", () => {
     const src = createSource(spec("tokyotosho"), ctx);
     const out = await src.search(meta, req, signal());
     expect(out).toHaveLength(1);
-    expect(calls.map((c) => `${c.url.origin}${c.url.pathname}?${c.url.searchParams}`)).toEqual([
+    expect(calls.map((c) => c.url.href)).toEqual([
       "https://www.tokyotosho.info/rss.php?terms=Sousou+no+Frieren+33&filter=1%2C11",
       "https://www.tokyotosho.info/rss.php?terms=Sousou+no+Frieren+S02E05&filter=1%2C11",
       "https://www.tokyotosho.info/rss.php?terms=Frieren+Beyond+Journey+s+End+33&filter=1%2C11",

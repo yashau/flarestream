@@ -113,7 +113,7 @@ describe("nekobt source", () => {
     );
     const out = await createSource(spec("nekobt"), ctx).search(meta, req, signal());
     expect(out.map((r) => r.infoHash)).toEqual([H2, H1]);
-    expect(calls.map((c) => `${c.url.origin}${c.url.pathname}?${c.url.searchParams}`)).toEqual([
+    expect(calls.map((c) => c.url.href)).toEqual([
       "https://nekobt.to/api/v1/torrents/search?query=Sousou+no+Frieren&limit=100&offset=0",
       "https://nekobt.to/api/v1/torrents/search?query=S02E05&media_id=s462&limit=100&offset=0",
     ]);

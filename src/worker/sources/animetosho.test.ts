@@ -229,7 +229,7 @@ describe("animetosho source", () => {
     const src = createSource(spec("animetosho"), ctx);
     const out = await src.search(meta, req, signal());
     expect(out.map((r) => r.infoHash)).toEqual([H1, H3]);
-    expect(calls.map((c) => `${c.url.origin}${c.url.pathname}?${c.url.searchParams}`)).toEqual([
+    expect(calls.map((c) => c.url.href)).toEqual([
       "https://feed.animetosho.net/json?aid=18886&q=05",
       "https://feed.animetosho.net/json?aid=18886&q=33",
     ]);

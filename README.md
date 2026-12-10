@@ -152,11 +152,20 @@ only see a hint.
 - **YTS**: films only, looked up by IMDb id through YTS's JSON API.
 - **EZTV**: TV only, the requested episode and its season packs, looked up by IMDb id
   through EZTV's JSON API.
+- **Knaben**: films and TV by title (with the year, or the season), through Knaben's JSON API,
+  an index of public trackers (The Pirate Bay, 1337x, YTS, RuTracker, Nyaa and more). Anime
+  (Kitsu requests, or shows in the anime id index) is also searched in its Anime category, by episode number under
+  both the title and the romanised title, which reaches Nyaa's releases. It allows one request
+  every two seconds, so answers are cached for hours.
+- **Torrents-CSV**: films and TV by title (with the year, or the episode and its season),
+  through the JSON search of Torrents-CSV, an open database of seeded public torrents.
+  Knaben and Torrents-CSV are not retried: when either answers HTTP 429 or 403, it is paused
+  for its Retry-After (one to fifteen minutes) and reported as failing until then.
 - **DMM hash lists**: see below.
 
-YTS and EZTV are public sites that need no account. Each source's base URL can point at a
-mirror. **They may block datacenter IP addresses, including Cloudflare's**, so expect them to
-fail from a Worker at times.
+YTS, EZTV, Knaben and Torrents-CSV are public sites that need no account. Each source's base
+URL can point at a mirror. **They may block datacenter IP addresses, including Cloudflare's**,
+so expect them to fail from a Worker at times.
 
 Results are merged by info hash (also read from magnet links), keeping the most seeders, a
 known size and the most informative title. Releases with the same title and exact size under
