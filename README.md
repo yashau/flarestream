@@ -338,6 +338,13 @@ reinstall. Names and order are fixed in Stremio; Nuvio users can reorder and ren
 the app. Rows whose provider is not built yet answer an empty list, and meta for ids other
 than the library's answers 404 so clients fall back to Cinemeta.
 
+The TMDB rows and searches (`src/worker/browse/tmdb/`) need `TMDB_API_KEY`. Each page is one
+TMDB request (people search: two) and is cached per datacenter for 1–24 hours. They follow
+the addon's `browse` language, region (now playing, upcoming, streaming services), adult
+switch, certification cap and "hide unreleased" settings, and their items carry `tmdb:` ids.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
 ### Debrid library catalog
 
 Every addon also has a **Debrid library** catalog (movies and series, with search) of what
