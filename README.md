@@ -172,6 +172,7 @@ ones to an empty string.
 | `FANART_API_KEY`           | optional | fanart.tv logos and backgrounds (TMDB artwork otherwise)                          |
 | `MDBLIST_API_KEY`          | optional | "My List" slots bound to MDBList lists, IMDb Top 250 and the ratings line         |
 | `GITHUB_TOKEN`             | optional | GitHub token (no scopes) for the DMM hash list import                             |
+| `CF_ACCESS_API_TOKEN`      | optional | Cloudflare API token that keeps the Access policy in step with the users (below)  |
 
 IMDb needs no key. Make an `ENCRYPTION_KEY` with
 `mise exec -- node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`, and
@@ -183,8 +184,9 @@ The admin UI and `/api/*` must be private; the addon URLs (`/u/*`) must stay pub
 Stremio and Nuvio can't sign in. In Cloudflare One, under **Access → Applications**, create two
 self-hosted applications:
 
-1. **Admin**: your hostname (e.g. `stream.example.com`), no path. Policy **Allow**, including
-   your own email(s). Its AUD tag is `ACCESS_AUD`.
+1. **Admin**: your hostname (e.g. `stream.example.com`), no path. A reusable **Allow** policy
+   including your own email (see [Users and sign-in](#users-and-sign-in)). Its AUD tag is
+   `ACCESS_AUD`.
 2. **Addons**: the same hostname, path `u/*`. Policy **Bypass**, including **Everyone**.
 
 The more specific path wins, so `/u/*` skips Access. The Worker also checks the Access JWT
@@ -196,6 +198,32 @@ application. Requests then send `CF-Access-Client-Id` and `CF-Access-Client-Secr
 
 Each addon lives at `/u/<token>/`, where the token is 32 random bytes. Anyone with the link can
 use that addon, so share it like a password, and replace it if it leaks.
+
+## Users and sign-in
+
+Add people under **Users**; only they can sign in. Use any Access login method for the admin
+application (an identity provider, or a one-time PIN by email) with a reusable Allow policy
+(**Access → Policies**). The login method proves an email; the policy decides who gets in, and
+FlareStream also turns away any signed-in email that has no enabled user.
+
+When configured, FlareStream manages that policy: after every user is added, disabled,
+enabled or deleted it rewrites the policy's include list to exactly the enabled users' emails
+(always keeping the root admin and `BOOTSTRAP_ADMIN_EMAIL`), leaving the policy's other
+settings as they are. It refuses to write an empty list. The Users page shows whether the
+policy matches and has **Sync now**; a daily cron fixes any drift. It needs three settings:
+
+- `CF_ACCESS_API_TOKEN` (secret): an account API token with the permission
+  **Access: Apps and Policies — Edit** on your account, and nothing else.
+- `FLARESTREAM_CF_ACCOUNT_ID`: your account id.
+- `FLARESTREAM_ACCESS_POLICY_ID`: the id of the reusable Allow policy.
+
+Put the last two in `mise.local.toml` next to `FLARESTREAM_DOMAIN`; they are deployed as
+plain-text variables `CF_ACCOUNT_ID` and `ACCESS_POLICY_ID`. Without all three (set
+`CF_ACCESS_API_TOKEN` to an empty string when unused), add each person's email to the
+policy by hand when you add them under **Users**, and remove it when you remove them.
+
+The root admin (the first admin, claimed by `FLARESTREAM_BOOTSTRAP_ADMIN_EMAIL` or the first
+sign-in) can't be deleted, disabled or demoted, and only it may change its own nickname.
 
 ## Deploy
 
