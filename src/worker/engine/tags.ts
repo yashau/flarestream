@@ -166,3 +166,26 @@ const EXTRA_TITLE = /^(?:sample|trailer|teaser|featurette|extras?|bonus)$/i;
 export function detectExtra(tagRegion: string, title: string, hasSeriesInfo: boolean): boolean {
   return EXTRA_TAIL.test(tagRegion) || (!hasSeriesInfo && EXTRA_TITLE.test(title.trim()));
 }
+
+// ---------- Dolby Vision layering ----------
+
+/**
+ * A DV release counts as having an HDR fallback layer when it also carries HDR10/HDR10+, or a
+ * generic "HDR" tag (groups label hybrids "DV HDR"); set false to require HDR10/HDR10+.
+ */
+export const GENERIC_HDR_IS_DV_FALLBACK = true;
+
+/**
+ * "dv-only": Dolby Vision with no HDR base layer (e.g. profile 5 web releases), which shows
+ * wrong colours on non-DV displays. "dv-hdr": DV plus an HDR layer, plays as HDR anywhere.
+ */
+export type DvLayer = "none" | "dv-only" | "dv-hdr";
+
+export function dvLayer(visual: readonly VisualTag[]): DvLayer {
+  if (!visual.includes("dv")) return "none";
+  const fallback =
+    visual.includes("hdr10") ||
+    visual.includes("hdr10plus") ||
+    (GENERIC_HDR_IS_DV_FALLBACK && visual.includes("hdr"));
+  return fallback ? "dv-hdr" : "dv-only";
+}

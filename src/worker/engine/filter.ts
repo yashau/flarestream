@@ -5,14 +5,10 @@ import type { Candidate, MediaMeta, MediaRequest, ParsedRelease } from "../core/
 import type { FilterProfile, HdrMode, VisualTag } from "@shared/filters.ts";
 import { matchesRequest } from "./match.ts";
 import { BYTES_PER_GB, playableSize, rankCandidates } from "./rank.ts";
+import { dvLayer } from "./tags.ts";
 
 /** Re-check title/season coverage here so the server can't show a wrong release by accident. */
 export const ENFORCE_MATCH_IN_FILTERS = true;
-/**
- * no-dv-only keeps DV releases that also carry an HDR fallback tag. Generic "HDR" counts as a
- * fallback (groups label hybrids "DV HDR"); set false to require an explicit HDR10/HDR10+ tag.
- */
-export const GENERIC_HDR_IS_DV_FALLBACK = true;
 /** minSeeders is skipped for releases the debrid service already has (seeds don't matter then). */
 export const SEEDERS_IGNORED_WHEN_CACHED = true;
 
@@ -25,10 +21,8 @@ function hdrAllowed(p: ParsedRelease, mode: HdrMode): boolean {
       return true;
     case "no-dv":
       return !v.has("dv");
-    case "no-dv-only": {
-      if (!v.has("dv")) return true;
-      return v.has("hdr10") || v.has("hdr10plus") || (GENERIC_HDR_IS_DV_FALLBACK && v.has("hdr"));
-    }
+    case "no-dv-only":
+      return dvLayer(p.visual) !== "dv-only";
     case "sdr-only":
       return !HDR_LIKE.some((t) => v.has(t));
   }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { MediaMeta } from "../core/types.ts";
-import { matchesRequest } from "./match.ts";
-import { titleKey } from "./text.ts";
+import { matchesRequest, similarKeys } from "./match.ts";
+import { editDistance, similarity, titleKey } from "./text.ts";
 import { parseRelease } from "./title.ts";
 import { episodeReq, movieMeta, movieReq, showMeta } from "./testing.ts";
 
@@ -130,5 +130,95 @@ describe("matchesRequest: series", () => {
     };
     expect(ep("[Group] One Piece - 1100 [1080p]", 21, 50, anime)).toBe(true);
     expect(ep("[Group] One Piece - 1101 [1080p]", 21, 50, anime)).toBe(false);
+  });
+});
+
+describe("similarity", () => {
+  it("computes edit distance and ratio", () => {
+    expect(editDistance("kitten", "sitting")).toBe(3);
+    expect(editDistance("", "abc")).toBe(3);
+    expect(editDistance("same", "same")).toBe(0);
+    expect(similarity("abcdefghij", "abcdefghix")).toBeCloseTo(0.9);
+    expect(similarity("", "")).toBe(1);
+  });
+  it("accepts small typos but guards numbers and short keys", () => {
+    expect(similarKeys("theshawshankredemption", "shawshankredemption")).toBe(true);
+    expect(similarKeys("toystory2", "toystory3")).toBe(false);
+    expect(similarKeys("inception", "inception2")).toBe(false);
+    expect(similarKeys("up", "us")).toBe(false);
+    expect(similarKeys("breakingbad", "bettercallsaul")).toBe(false);
+  });
+});
+
+describe("matchesRequest: fuzzy titles and multi-title names", () => {
+  it("matches a misspelt release title against the title or any alias", () => {
+    const meta: MediaMeta = {
+      ...movieMeta,
+      title: "The Shawshank Redemption",
+      aliases: ["Die Verurteilten"],
+      year: 1994,
+    };
+    expect(movie("The.Shawshank.Redemtion.1994.1080p.BluRay", meta)).toBe(true);
+    expect(movie("Die.Verurteilen.1994.1080p.BluRay", meta)).toBe(true);
+    expect(movie("The.Shawshank.Redemption.2.1994.1080p", meta)).toBe(false);
+  });
+  it("does not fuzzy-match sequels or different films", () => {
+    const meta: MediaMeta = { ...movieMeta, title: "Toy Story 2", year: 1999 };
+    expect(movie("Toy.Story.3.1999.1080p", meta)).toBe(false);
+    expect(movie("Toy.Story.1999.1080p", meta)).toBe(false);
+  });
+  it("splits multi-title names on '/' and tries each part", () => {
+    const meta: MediaMeta = { ...movieMeta, title: "Spirited Away", year: 2001 };
+    expect(movie("Sen to Chihiro no Kamikakushi / Spirited Away 2001 1080p BluRay", meta)).toBe(
+      true,
+    );
+    const ru: MediaMeta = { ...showMeta, title: "Breaking Bad", year: 2008 };
+    expect(ep("Во все тяжкие / Breaking Bad S01E02 1080p", 1, 2, ru)).toBe(true);
+  });
+});
+
+describe("matchesRequest: series years", () => {
+  const dw: MediaMeta = { ...showMeta, title: "Doctor Who", year: 2005 };
+  it("rejects a release year older than the show (minus one)", () => {
+    expect(ep("Doctor.Who.1963.S01E01.DVDRip", 1, 1, dw)).toBe(false);
+    expect(ep("Doctor.Who.2004.S01E01.1080p", 1, 1, dw)).toBe(true);
+  });
+  it("accepts the show's year, later years and missing years", () => {
+    expect(ep("Doctor.Who.2005.S01E01.1080p", 1, 1, dw)).toBe(true);
+    expect(ep("Doctor.Who.2008.S04E01.1080p", 4, 1, dw)).toBe(true);
+    expect(ep("Doctor.Who.S01E01.1080p", 1, 1, dw)).toBe(true);
+  });
+});
+
+describe("matchesRequest: packs", () => {
+  it("drops packs whose season list lacks the requested season", () => {
+    expect(ep("Breaking.Bad.S01.S02.S04.1080p", 3, 1)).toBe(false);
+    expect(ep("Breaking.Bad.Complete.Series.S01-S04.1080p", 5, 1)).toBe(false);
+    expect(ep("Breaking Bad Seasons 1-4 720p", 5, 1)).toBe(false);
+  });
+  it("keeps season-less complete packs for any season", () => {
+    expect(ep("Breaking.Bad.COMPLETE.1080p.BluRay", 5, 16)).toBe(true);
+    expect(ep("Breaking.Bad.The.Complete.Series.1080p", 1, 1)).toBe(true);
+  });
+});
+
+describe("matchesRequest: daily shows by air date", () => {
+  const daily: MediaMeta = {
+    ...showMeta,
+    title: "The Daily Show",
+    year: 1996,
+    airDate: "2024-01-15",
+  };
+  it("matches the release with the requested air date only", () => {
+    expect(ep("The.Daily.Show.2024.01.15.Guest.Name.1080p.WEB.h264", 29, 10, daily)).toBe(true);
+    expect(ep("The.Daily.Show.2024.01.16.Guest.Name.1080p.WEB.h264", 29, 10, daily)).toBe(false);
+  });
+  it("rejects dated releases when the air date is unknown", () => {
+    const noDate: MediaMeta = { ...daily, airDate: null };
+    expect(ep("The.Daily.Show.2024.01.15.1080p.WEB", 29, 10, noDate)).toBe(false);
+  });
+  it("never offers a dated episode for a movie request", () => {
+    const movieDaily: MediaMeta = { ...movieMeta, title: "The Daily Show", year: 2024 };
+    expect(movie("The.Daily.Show.2024.01.15.1080p.WEB", movieDaily)).toBe(false);
   });
 });

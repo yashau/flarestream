@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { FormatContext } from "../core/types.ts";
-import { formatBytes, formatStream } from "./format.ts";
+import { formatBytes, formatStream, notWebReady, visualLabel } from "./format.ts";
 import { candidate, episodeReq, GB, movieMeta, movieReq, showMeta } from "./testing.ts";
 
 const ctx: FormatContext = {
@@ -21,7 +21,7 @@ describe("formatStream", () => {
     expect(s.url).toBe(ctx.playUrl);
     expect(s.description.split("\n")).toEqual([
       "Inception.2010.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos.MULTi-FGT",
-      "2160p • BluRay REMUX • HEVC • DV HDR10",
+      "2160p • BluRay REMUX • HEVC • DV · HDR10",
       "🔊 Atmos TrueHD 7.1 • 🌐 MULTI",
       "💾 60.0 GB • 👤 42 • 🔎 TorrentLeech",
     ]);
@@ -71,6 +71,61 @@ describe("formatStream", () => {
     expect(s.name).toBe("FlareStream\nSD? ⚡");
     expect(s.description).toBe("Inception");
     expect(s.behaviorHints?.videoSize).toBeUndefined();
+  });
+});
+
+describe("formatStream: DV, binge group, filename, notWebReady", () => {
+  const quality = (title: string) => formatStream(candidate(title), ctx).description.split("\n")[1];
+
+  it("shows DV-only distinctly from DV with an HDR fallback layer", () => {
+    expect(quality("Inception.2010.2160p.WEB-DL.DV.H.265")).toBe("2160p • WEB-DL • HEVC • DV");
+    expect(quality("Inception.2010.2160p.WEB-DL.DV.HDR10.H.265")).toBe(
+      "2160p • WEB-DL • HEVC • DV · HDR10",
+    );
+    expect(quality("Inception.2010.2160p.WEB-DL.DV.HDR10+.H.265")).toBe(
+      "2160p • WEB-DL • HEVC • DV · HDR10+",
+    );
+    expect(visualLabel(["hdr10", "10bit"])).toBe("HDR10 · 10bit");
+    expect(visualLabel([])).toBe("");
+  });
+
+  it("never puts the info hash in the binge group", () => {
+    const hash = "0123456789abcdef0123456789abcdef01234567";
+    const c = candidate("Inception.2010.1080p.BluRay.x264-GRP", { hash });
+    const group = formatStream(c, ctx).behaviorHints?.bingeGroup ?? "";
+    expect(group).toBe("flarestream|1080p|bluray|sdr|avc");
+    expect(group.toLowerCase()).not.toContain(hash);
+    const other = candidate("Inception.2010.1080p.BluRay.x264-GRP", { hash: "f".repeat(40) });
+    expect(formatStream(other, ctx).behaviorHints?.bingeGroup).toBe(group);
+  });
+
+  it("uses the bare file name (no folders) and the file's size", () => {
+    const file = { id: "7", name: "Pack/Season 01/Extras-free/Show.S01E02.mkv", sizeBytes: 1234 };
+    const s = formatStream(candidate("Show.S01.1080p.WEB", { file }), ctx);
+    expect(s.behaviorHints?.filename).toBe("Show.S01E02.mkv");
+    expect(s.behaviorHints?.videoSize).toBe(1234);
+    const win = { id: "8", name: "Pack\\Show.S01E03.mkv", sizeBytes: 99 };
+    expect(
+      formatStream(candidate("Show.S01.1080p.WEB", { file: win }), ctx).behaviorHints,
+    ).toMatchObject({ filename: "Show.S01E03.mkv", videoSize: 99 });
+  });
+
+  it("leaves notWebReady unset for direct debrid links (default policy)", () => {
+    const file = { id: "1", name: "Inception.2010.1080p.x265.DTS.mkv", sizeBytes: 5 };
+    const s = formatStream(candidate("Inception.2010.1080p.BluRay.x265.DTS", { file }), ctx);
+    expect(s.behaviorHints?.notWebReady).toBeUndefined();
+  });
+
+  it("can flag non-web formats when that policy is chosen", () => {
+    const c = (title: string, name?: string) =>
+      candidate(title, name ? { file: { id: "1", name, sizeBytes: 1 } } : {});
+    const p = "non-web-formats" as const;
+    expect(notWebReady(c("Inception.2010.1080p.WEB.x264.AAC", "a.mp4"), p)).toBe(false);
+    expect(notWebReady(c("Inception.2010.1080p.WEB.x264.AAC", "a.mkv"), p)).toBe(true);
+    expect(notWebReady(c("Inception.2010.1080p.WEB.x265.AAC", "a.mp4"), p)).toBe(true);
+    expect(notWebReady(c("Inception.2010.1080p.WEB.x264.DDP5.1", "a.mp4"), p)).toBe(true);
+    expect(notWebReady(c("Inception.2010.1080p.WEB.x264.AAC"), p)).toBe(true);
+    expect(notWebReady(c("Inception.2010.1080p.WEB.x265.DTS", "a.mkv"), "never")).toBe(false);
   });
 });
 

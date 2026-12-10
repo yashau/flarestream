@@ -218,9 +218,15 @@ export function parseRelease(name: string): ParsedRelease {
 
   const title = cleanTitle(norm.slice(start, titleEnd >= 0 ? titleEnd : norm.length));
   const group = tailGroup ?? leadGroup;
+  const hasSeriesInfo =
+    series.seasons.length > 0 ||
+    series.episodes.length > 0 ||
+    series.isComplete ||
+    series.airDate !== null;
   return {
     title,
-    year: yearPick.year,
+    // a daily-show date is not the show's year; only a year before the date counts
+    year: series.airDate !== null && yearPick.index < 0 ? null : yearPick.year,
     resolution: detectResolution(region),
     source: detectSource(region),
     codec: detectCodec(region),
@@ -233,10 +239,7 @@ export function parseRelease(name: string): ParsedRelease {
     isPack: series.isPack,
     isComplete: series.isComplete,
     group,
-    isExtra: detectExtra(
-      region,
-      title,
-      series.seasons.length > 0 || series.episodes.length > 0 || series.isComplete,
-    ),
+    isExtra: detectExtra(region, title, hasSeriesInfo),
+    airDate: series.airDate,
   };
 }
