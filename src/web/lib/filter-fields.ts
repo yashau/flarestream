@@ -34,4 +34,6 @@ export const FILTER_FIELDS = {
   regexCaseSensitive: "regexCaseSensitive",
   preferGroups: "preferGroups",
   excludeGroups: "excludeGroups",
+  sizeByResolution: "sizeByResolution",
+  bitrateMbps: "bitrateMbps",
 } as const satisfies Record<keyof FilterProfile, keyof FilterProfile>;

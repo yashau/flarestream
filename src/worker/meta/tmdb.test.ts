@@ -170,6 +170,23 @@ describe("detailsToFragment: original language", () => {
     expect(f).toMatchObject({ originalLanguage: "ja", animation: true });
   });
 
+  it("reads the movie runtime, and a series' episode runtime with the last episode's as fallback", () => {
+    expect(detailsToFragment("movie", { ...movieDetails, runtime: 142 })?.runtimeMinutes).toBe(142);
+    expect(detailsToFragment("movie", { ...movieDetails, runtime: 0 })?.runtimeMinutes).toBe(
+      undefined,
+    );
+    expect(
+      detailsToFragment("series", { ...tvDetails, episode_run_time: [47, 58] })?.runtimeMinutes,
+    ).toBe(47);
+    expect(
+      detailsToFragment("series", {
+        ...tvDetails,
+        episode_run_time: [],
+        last_episode_to_air: { runtime: 52 },
+      })?.runtimeMinutes,
+    ).toBe(52);
+  });
+
   it("leaves both out when TMDB has no language ('xx') or no genres", () => {
     const f = detailsToFragment("movie", { ...movieDetails, original_language: "xx", genres: [] });
     expect(f?.originalLanguage).toBeUndefined();

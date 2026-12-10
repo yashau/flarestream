@@ -15,7 +15,7 @@ import type { MediaRequest } from "../core/types.ts";
 import { fetchJson, HttpError } from "../lib/http.ts";
 import { createKvCache, sha256Hex } from "../lib/kv-cache.ts";
 import { iso6391 } from "../engine/languages.ts";
-import { parseYear, uniqueTitles, type MetaFragment } from "./fragment.ts";
+import { parseRuntime, parseYear, uniqueTitles, type MetaFragment } from "./fragment.ts";
 
 export const TVDB_BASE = "https://api4.thetvdb.com/v4";
 export const TVDB_TOKEN_TTL_SECONDS = 25 * 24 * 3600;
@@ -46,6 +46,8 @@ interface TvdbExtended {
   remoteIds?: { id?: string; sourceName?: string }[];
   /** ISO 639-2 code of the original language ("jpn") */
   originalLanguage?: string;
+  /** typical episode length, minutes */
+  averageRuntime?: number | null;
 }
 
 interface TvdbEpisode {
@@ -203,6 +205,8 @@ export function extendedToFragment(d: TvdbExtended, eps: TvdbEpisode[]): MetaFra
   };
   const original = iso6391(d.originalLanguage);
   if (original) fragment.originalLanguage = original;
+  const runtime = parseRuntime(d.averageRuntime);
+  if (runtime !== null) fragment.runtimeMinutes = runtime;
   const { counts, absolute } = episodeMaps(eps);
   if (Object.keys(counts).length > 0) fragment.seasonEpisodeCounts = counts;
   if (Object.keys(absolute).length > 0) fragment.absoluteByEpisode = absolute;
