@@ -24,8 +24,13 @@ const API = `https://api.github.com/repos/${DMM_REPO}`;
 const RAW = `https://raw.githubusercontent.com/${DMM_REPO}`;
 /** how often to look for new commits */
 export const DMM_REFRESH_MS = 6 * 3600_000;
-/** default per-run budget: lists, and compressed bytes read */
-export const DMM_MAX_PAGES = 25;
+/**
+ * Default per-run budget: lists, and compressed bytes read. Most lists are tiny (median
+ * ~2.5 KB) and each costs ~3 subrequests (fetch, insert batch, mark), while 20 MB of
+ * large lists costs ~300 D1 batch calls: 150 lists + 20 MB stays under 1000 subrequests
+ * and about 3 s of CPU (~150 ms per MB to decode and key).
+ */
+export const DMM_MAX_PAGES = 150;
 export const DMM_MAX_BYTES = 20_000_000;
 const LIST_ID = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(html|txt)$/;
 
