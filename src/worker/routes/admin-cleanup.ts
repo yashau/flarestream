@@ -4,9 +4,10 @@
  *   PUT  /api/accounts/:id/cleanup/settings        ← CleanupSetting (opt-in daily removal)
  *   GET  /api/accounts/:id/cleanup?mode=           → CleanupPreview (dry run)
  *   POST /api/accounts/:id/cleanup                 ← {mode, itemIds} → CleanupRunResult
- * Only torrents FlareStream added by playback are ever listed or removed. Admins only.
+ * Only torrents FlareStream added by playback are ever listed or removed. Admins only; the root
+ * admin's accounts by the root only (root-accounts.ts, 409 root_protected).
  */
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import {
   CLEANUP_MODES,
   cleanupRunSchema,
@@ -22,6 +23,7 @@ import type { CleanupInput } from "../library-cleanup.ts";
 import { planCleanup, runCleanup } from "../library-cleanup.ts";
 import { apiError, parseBody, type C, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
+import { guardRootAccount } from "./root-accounts.ts";
 
 function modeOf(v: string | undefined): CleanupMode | null {
   return CLEANUP_MODES.find((m) => m === v) ?? null;
@@ -29,6 +31,14 @@ function modeOf(v: string | undefined): CleanupMode | null {
 
 export function cleanupRoutes(sc: ServerCtx) {
   const r = new Hono<HonoEnv>();
+
+  /** the root admin's accounts are cleaned up by the root only (root-accounts.ts) */
+  const rootLock: MiddlewareHandler<HonoEnv> = async (c, next) => {
+    const account = await sc.repo(c.env).getAccount(c.req.param("id") ?? "");
+    const locked = account ? guardRootAccount(c, account, "clean up") : null;
+    if (locked) return locked;
+    await next();
+  };
 
   /** the clean-up input for the account, or an error response */
   async function input(
@@ -52,7 +62,7 @@ export function cleanupRoutes(sc: ServerCtx) {
     };
   }
 
-  r.get("/:id/cleanup/settings", requireAdmin, async (c) => {
+  r.get("/:id/cleanup/settings", requireAdmin, rootLock, async (c) => {
     const repo = sc.repo(c.env);
     const id = c.req.param("id");
     if (!(await repo.getAccount(id))) return apiError(c, 404, "debrid account not found");
@@ -60,7 +70,7 @@ export function cleanupRoutes(sc: ServerCtx) {
     return c.json(body);
   });
 
-  r.put("/:id/cleanup/settings", requireAdmin, async (c) => {
+  r.put("/:id/cleanup/settings", requireAdmin, rootLock, async (c) => {
     const body = await parseBody(c, cleanupSettingSchema);
     if (!body.ok) return body.res;
     const repo = sc.repo(c.env);
@@ -70,7 +80,7 @@ export function cleanupRoutes(sc: ServerCtx) {
     return c.json(body.data);
   });
 
-  r.get("/:id/cleanup", requireAdmin, async (c) => {
+  r.get("/:id/cleanup", requireAdmin, rootLock, async (c) => {
     const mode = modeOf(c.req.query("mode"));
     if (!mode) return apiError(c, 400, `mode must be one of ${CLEANUP_MODES.join(", ")}`);
     const got = await input(c, mode);
@@ -84,7 +94,7 @@ export function cleanupRoutes(sc: ServerCtx) {
     }
   });
 
-  r.post("/:id/cleanup", requireAdmin, async (c) => {
+  r.post("/:id/cleanup", requireAdmin, rootLock, async (c) => {
     const body = await parseBody(c, cleanupRunSchema);
     if (!body.ok) return body.res;
     const got = await input(c, body.data.mode);

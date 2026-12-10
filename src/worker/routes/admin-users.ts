@@ -41,6 +41,7 @@ import { newId } from "../lib/crypto.ts";
 import { errorMessage, type HonoEnv } from "../lib/env.ts";
 import { copyDefaultTemplate } from "./admin-templates.ts";
 import { apiError, isoNow, parseBody, type C, type ServerCtx } from "./context.ts";
+import { guardRootGrants } from "./root-accounts.ts";
 
 const NO_COUNTS: UserCounts = { addons: 0, templates: 0, accounts: 0 };
 /** the database refusing to lose its last enabled admin (migration 0016 triggers) */
@@ -206,9 +207,17 @@ export function userRoutes(sc: ServerCtx, opts: { fetch?: AccessFetch } = {}) {
     if (losesAdmin && (await repo.countActiveAdmins()) <= 1) {
       return apiError(c, 409, LAST_ADMIN_MESSAGE);
     }
+    if (id === BOOTSTRAP_USER_ID && patch.grants !== undefined) {
+      // the root may use every debrid account; nobody can narrow that (owner decision)
+      return rootProtected(c, "given or denied grants: it may use every debrid account");
+    }
     if (patch.grants !== undefined) {
       const bad = await badGrants(repo, id, patch.grants);
       if (bad) return apiError(c, 400, bad);
+      const [accounts, grants] = await Promise.all([repo.listAccounts(), repo.listGrants()]);
+      const before = grants.filter((g) => g.userId === id).map((g) => g.accountId);
+      const locked = guardRootGrants(c, accounts, before, patch.grants);
+      if (locked) return locked;
     }
     try {
       await repo.updateUser(next);

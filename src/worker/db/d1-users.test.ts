@@ -138,6 +138,8 @@ describe("D1 user store", () => {
     await repo.insertAccount(account("admins", BOOTSTRAP_USER_ID));
     expect((await repo.getUsableAccount("u1", "mine"))?.id).toBe("mine");
     expect(await repo.getUsableAccount("u1", "admins")).toBeNull();
+    // the root admin may use every account, without a grant
+    expect((await repo.getUsableAccount(BOOTSTRAP_USER_ID, "mine"))?.id).toBe("mine");
     await repo.setGrants("u1", ["admins"], T0);
     expect((await repo.getUsableAccount("u1", "admins"))?.id).toBe("admins");
     expect(await repo.listGrants()).toEqual([{ userId: "u1", accountId: "admins" }]);

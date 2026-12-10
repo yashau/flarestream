@@ -86,7 +86,8 @@ export interface Repo
   getAccount(id: string): Promise<AccountRecord | null>;
   /**
    * The account when an addon of `userId` may use it right now (one query, on every stream
-   * request): the user is enabled and owns the account or holds a grant for it. Else null.
+   * request): the user is enabled and owns the account, holds a grant for it, or is the root
+   * admin (BOOTSTRAP_USER_ID), who may use every account. Else null.
    */
   getUsableAccount(userId: string, accountId: string): Promise<AccountRecord | null>;
   insertAccount(rec: AccountRecord): Promise<void>;
