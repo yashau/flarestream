@@ -15,6 +15,7 @@ const src = (id: string, position: number, over: Partial<Source> = {}): Source =
   readOnly: false,
   createdAt: null,
   updatedAt: null,
+  lastTest: null,
   ...over,
 });
 

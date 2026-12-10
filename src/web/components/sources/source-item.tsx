@@ -1,5 +1,4 @@
-import { SOURCE_KIND_INFO, type Source, type SourceTestResult } from "@shared/api.ts";
-import { useQuery } from "@tanstack/react-query";
+import { SOURCE_KIND_INFO, type Source, type SourceLastTest } from "@shared/api.ts";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -22,7 +21,8 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { sourceSummary } from "@/lib/source-form";
-import { sourceTestQuery, useTestSource, useToggleSource } from "@/lib/sources-api";
+import { formatDateTime, formatRelativeTime } from "@/lib/format";
+import { useTestSource, useToggleSource } from "@/lib/sources-api";
 
 const ORIGIN_LABEL: Record<Source["origin"], string> = {
   db: "Added here",
@@ -36,7 +36,7 @@ function secretHint(label: string, hint: string): string {
   return `${label || "Key"} ••••${hint}`;
 }
 
-function TestResult({ result }: { result: SourceTestResult }) {
+function TestResult({ result }: { result: SourceLastTest }) {
   const Icon = result.ok ? CircleCheckIcon : CircleAlertIcon;
   return (
     <div className="flex min-w-0 flex-col gap-1 text-sm" role="status">
@@ -45,7 +45,10 @@ function TestResult({ result }: { result: SourceTestResult }) {
         <span className="min-w-0 [overflow-wrap:anywhere]">
           {result.ok
             ? `Working: ${result.results} results (${result.withHash} with a hash) in ${result.latencyMs} ms`
-            : `Failed after ${result.latencyMs} ms: ${result.error ?? "no details"}`}
+            : `Failed after ${result.latencyMs} ms: ${result.error ?? "no details"}`}{" "}
+          <span className="text-muted-foreground" title={formatDateTime(result.at)}>
+            · tested {formatRelativeTime(result.at)}
+          </span>
         </span>
       </p>
       {result.sample.length > 0 && (
@@ -69,7 +72,7 @@ export function SourceItem({ source, onEdit, onDelete }: SourceItemProps) {
   const id = useId();
   const test = useTestSource();
   const toggle = useToggleSource();
-  const lastTest = useQuery(sourceTestQuery(source.id)).data;
+  const lastTest = source.lastTest;
   const info = SOURCE_KIND_INFO[source.kind];
   const facts = sourceSummary(source);
 
@@ -97,7 +100,7 @@ export function SourceItem({ source, onEdit, onDelete }: SourceItemProps) {
           {!source.enabled && <Badge variant="outline">Off</Badge>}
         </div>
         {(facts.length > 0 || source.keyHint) && (
-          <ItemDescription className="[overflow-wrap:anywhere]">
+          <ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
             {[...facts, source.keyHint ? secretHint(info?.secretLabel ?? "", source.keyHint) : null]
               .filter(Boolean)
               .join(" · ")}

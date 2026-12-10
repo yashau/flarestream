@@ -1,6 +1,5 @@
 /**
- * TanStack Query layer for /api/sources. Keys: ["sources"] for the list and
- * ["sources", "test", id] for the last test result of each source in this session.
+ * TanStack Query layer for /api/sources. Key: ["sources"] (each source carries its last test).
  */
 import type { Source, SourceInput, SourcePatch, SourceTestResult } from "@shared/api.ts";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -9,7 +8,6 @@ import { apiRequest, errorMessage } from "./api-client.ts";
 
 export const sourceKeys = {
   all: ["sources"] as const,
-  test: (id: string) => ["sources", "test", id] as const,
 };
 
 const enc = encodeURIComponent;
@@ -18,16 +16,6 @@ export const sourcesQuery = queryOptions({
   queryKey: sourceKeys.all,
   queryFn: () => apiRequest<Source[]>("GET", "/api/sources"),
 });
-
-/** The last test of a source, kept in the cache so the list can show it; never fetched. */
-export const sourceTestQuery = (id: string) =>
-  queryOptions<SourceTestResult | null>({
-    queryKey: sourceKeys.test(id),
-    queryFn: () => null,
-    enabled: false,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
 
 const onError = (error: unknown) => {
   toast.error(errorMessage(error));
@@ -79,7 +67,6 @@ export function useDeleteSource() {
     mutationFn: (source: Source) =>
       apiRequest<{ ok: true }>("DELETE", `/api/sources/${enc(source.id)}`),
     onSuccess: (_, source) => {
-      qc.removeQueries({ queryKey: sourceKeys.test(source.id) });
       void qc.invalidateQueries({ queryKey: sourceKeys.all, exact: true });
       toast.success(`Deleted ${source.name}`);
     },
@@ -94,7 +81,12 @@ export function useTestSource() {
     mutationFn: (id: string) =>
       apiRequest<SourceTestResult>("POST", `/api/sources/${enc(id)}/test`),
     onSuccess: (result, id) => {
-      qc.setQueryData(sourceKeys.test(id), result);
+      // the endpoint saves it as the source's lastTest: show it now, then refetch
+      const at = new Date().toISOString();
+      qc.setQueryData<Source[]>(sourceKeys.all, (list) =>
+        list?.map((s) => (s.id === id ? { ...s, lastTest: { ...result, at } } : s)),
+      );
+      void qc.invalidateQueries({ queryKey: sourceKeys.all, exact: true });
     },
     onError,
   });

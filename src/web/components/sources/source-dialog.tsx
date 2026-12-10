@@ -39,22 +39,13 @@ import { ChoiceCards } from "../filters/choice-cards.tsx";
 import { SecretInput } from "../secret-input.tsx";
 import { ConfigFieldInput } from "./config-field-input.tsx";
 
-/** One line per kind for the kind picker; kinds without one get a generic line. */
-const KIND_BLURB: Partial<Record<SourceKind, string>> = {
-  prowlarr: "Searches every indexer in your Prowlarr.",
-  torznab: "Any Torznab endpoint, e.g. Jackett or a single indexer.",
-  "stremio-addon": "Takes torrents from another Stremio stream addon.",
-  "debrid-library": "What's already in the playing person's debrid account.",
-};
-
 const CREATABLE = SOURCE_KINDS.filter((k) => SOURCE_KIND_INFO[k].creatable);
 
 const KIND_CHOICES = Object.fromEntries(
-  CREATABLE.map((k) => {
-    const info = SOURCE_KIND_INFO[k];
-    const fallback = info.secret === "none" ? "No settings needed." : `Needs: ${info.secretLabel}.`;
-    return [k, { title: info.label, description: KIND_BLURB[k] ?? fallback }];
-  }),
+  CREATABLE.map((k) => [
+    k,
+    { title: SOURCE_KIND_INFO[k].label, description: SOURCE_KIND_INFO[k].description },
+  ]),
 ) as Record<SourceKind, Explained>;
 
 function SourceForm({ existing, onDone }: { existing: Source | null; onDone: () => void }) {

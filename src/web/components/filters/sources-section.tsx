@@ -68,6 +68,8 @@ export const SourcesSection = withFieldGroup({
                       <div
                         className="grid gap-2 sm:grid-cols-2"
                         role="group"
+                        aria-invalid={picked.length === 0 || undefined}
+                        aria-describedby={picked.length === 0 ? `${id}-empty` : undefined}
                         aria-labelledby={`${id}-pick`}
                       >
                         {pickRows(list, picked).map((row) => (
@@ -91,10 +93,11 @@ export const SourcesSection = withFieldGroup({
                         ))}
                       </div>
                       {picked.length === 0 && (
-                        <Alert variant="destructive">
+                        <Alert variant="destructive" id={`${id}-empty`} role="alert">
                           <TriangleAlertIcon aria-hidden />
                           <AlertDescription>
-                            No source picked. Pick at least one, or turn on "All enabled sources".
+                            Pick at least one source, or turn on "All enabled sources". These
+                            filters can't be saved with none.
                           </AlertDescription>
                         </Alert>
                       )}

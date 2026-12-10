@@ -26,19 +26,29 @@ const source = (over: Partial<Source> = {}): Source => ({
   readOnly: false,
   createdAt: null,
   updatedAt: null,
+  lastTest: null,
   ...over,
 });
 
 describe("describeConfig", () => {
-  it("turns a kind's schema into form fields", () => {
+  it("turns a kind's schema into form fields, with its descriptions as help", () => {
     const fields = describeConfig(SOURCE_CONFIG_SCHEMAS.torznab);
     expect(fields.map((f) => [f.key, f.kind, f.optional])).toEqual([
       ["url", "url", false],
       ["categories", "number-list", true],
-      ["timeoutMs", "seconds", true],
+      ["timeoutMs", "number", true],
     ]);
-    const timeout = fields.find((f) => f.key === "timeoutMs");
-    expect(timeout).toMatchObject({ label: "Timeout", min: 1, max: 15 });
+    expect(fields[0]).toMatchObject({
+      label: "URL",
+      help: SOURCE_CONFIG_SCHEMAS.torznab.shape.url.description,
+    });
+    expect(fields[2]).toMatchObject({
+      label: "Timeout",
+      unit: "ms",
+      min: 1000,
+      max: 15000,
+      help: SOURCE_CONFIG_SCHEMAS.torznab.shape.timeoutMs.description,
+    });
   });
 
   it("handles kinds it has never seen: text, numbers, switches, choices, lists", () => {
@@ -50,7 +60,7 @@ describe("describeConfig", () => {
       tags: z.array(z.string()).optional(),
     });
     expect(describeConfig(schema)).toMatchObject([
-      { key: "apiBase", kind: "text", label: "API base path", optional: false },
+      { key: "apiBase", kind: "text", label: "API base", help: "API base path", optional: false },
       { key: "pageSize", kind: "number", label: "Page size", min: 1, max: 100 },
       { key: "onlyFreeleech", kind: "boolean", label: "Only freeleech" },
       { key: "mode", kind: "enum", options: ["fast", "full"], optional: true },
@@ -66,12 +76,12 @@ describe("describeConfig", () => {
 describe("config <-> form values", () => {
   const fields = describeConfig(SOURCE_CONFIG_SCHEMAS.torznab);
 
-  it("round-trips, editing timeouts in seconds and categories as chips", () => {
+  it("round-trips, editing categories as chips", () => {
     const form = configToForm(fields, source().config);
     expect(form).toEqual({
       url: "http://jackett:9117/api",
       categories: ["2000", "5000"],
-      timeoutMs: 5,
+      timeoutMs: 5000,
     });
     expect(configFromForm(fields, form)).toEqual(source().config);
   });
@@ -88,7 +98,7 @@ describe("sourceSummary", () => {
     expect(sourceSummary(source())).toEqual([
       "jackett:9117",
       "Categories 2000, 5000",
-      "Timeout 5 s",
+      "Timeout 5000 ms",
     ]);
     expect(sourceSummary(source({ kind: "stremio-addon", config: {} }))).toEqual([]);
   });
@@ -125,7 +135,7 @@ describe("source form", () => {
       secret: "new",
     });
     expect(
-      toSourcePatch({ ...values, config: { ...values.config, timeoutMs: 9 } }, existing),
+      toSourcePatch({ ...values, config: { ...values.config, timeoutMs: 9000 } }, existing),
     ).toEqual({
       config: { url: "http://jackett:9117/api", categories: [2000, 5000], timeoutMs: 9000 },
     });

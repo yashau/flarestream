@@ -49,7 +49,6 @@ export function ConfigFieldInput({
   let control;
   switch (field.kind) {
     case "number":
-    case "seconds":
       control = (
         <NumberInput
           id={inputId}
@@ -57,7 +56,7 @@ export function ConfigFieldInput({
           value={typeof value === "number" ? value : null}
           onValueChange={onChange}
           onBlur={onBlur}
-          suffix={field.kind === "seconds" ? "s" : undefined}
+          suffix={field.unit}
           placeholder={
             field.min !== undefined && field.max !== undefined
               ? `${field.min}–${field.max}`

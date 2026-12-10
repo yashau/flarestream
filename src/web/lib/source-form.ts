@@ -1,11 +1,11 @@
 /**
- * Source add/edit form, generated from each kind's zod config schema (SOURCE_CONFIG_SCHEMAS) and
- * SOURCE_KIND_INFO, so a new source kind needs no UI code. Pure.
+ * Source add/edit form, generated from each kind's zod config schema (SOURCE_CONFIG_SCHEMAS):
+ * the field's key gives its label, its type the control and its `.describe()` text the help, so a
+ * new source kind needs no UI code. Pure.
  */
 import {
   SOURCE_CONFIG_SCHEMAS,
   SOURCE_KIND_INFO,
-  SOURCE_TIMEOUT_DEFAULT_MS,
   type Source,
   type SourceInput,
   type SourceKind,
@@ -17,8 +17,6 @@ export type ConfigFieldKind =
   | "url"
   | "text"
   | "number"
-  /** a number of milliseconds (key ending in "Ms"), edited in seconds */
-  | "seconds"
   | "boolean"
   | "enum"
   | "number-list"
@@ -28,9 +26,11 @@ export interface ConfigField {
   key: string;
   kind: ConfigFieldKind;
   label: string;
+  /** the schema's `.describe()` text */
   help?: string;
+  /** shown after a number, e.g. "ms" for keys ending in "Ms" */
+  unit?: string;
   optional: boolean;
-  /** in the unit the form edits (seconds for "seconds") */
   min?: number;
   max?: number;
   options?: string[];
@@ -39,35 +39,31 @@ export interface ConfigField {
 export type ConfigValue = string | number | null | boolean | string[];
 export type ConfigFormValues = Record<string, ConfigValue>;
 
-/** Labels and help for keys the current kinds use; other keys get a label from their name. */
-const KNOWN_KEYS: Record<string, { label: string; help?: string }> = {
-  url: { label: "URL" },
-  timeoutMs: {
-    label: "Timeout",
-    help: `Seconds to wait for this source before searching on without it. Empty: ${SOURCE_TIMEOUT_DEFAULT_MS / 1000}.`,
-  },
-  categories: {
-    label: "Categories",
-    help: "Newznab category ids, e.g. 2000 for movies and 5000 for TV. Empty: all categories.",
-  },
-};
+/** Unit suffixes on keys: "timeoutMs" is labelled "Timeout" with the unit "ms". */
+const KEY_UNITS: Record<string, string> = { Ms: "ms" };
+const ACRONYMS = new Set(["url", "urls", "api", "id", "ids", "ip", "http", "https", "tv"]);
 
-/** Per-kind help for the URL field; kinds without an entry get none. */
-const URL_HELP: Partial<Record<SourceKind, string>> = {
-  prowlarr: "Prowlarr's base URL, e.g. http://prowlarr:9696.",
-  torznab: "The Torznab endpoint, e.g. http://jackett:9117/api/v2.0/indexers/all/results/torznab.",
-};
+function splitUnit(key: string): { base: string; unit?: string } {
+  for (const [suffix, unit] of Object.entries(KEY_UNITS)) {
+    if (key.length > suffix.length && key.endsWith(suffix)) {
+      return { base: key.slice(0, -suffix.length), unit };
+    }
+  }
+  return { base: key };
+}
 
-/** "onlyFreeleech" -> "Only freeleech" */
+/** "onlyFreeleech" -> "Only freeleech", "apiBase" -> "API base" */
 function humanize(key: string): string {
   const words = key
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[-_]+/g, " ")
-    .toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map((w) => (ACRONYMS.has(w.toLowerCase()) ? w.toUpperCase() : w.toLowerCase()));
+  const text = words.join(" ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-interface ZodInternals {
+interface ZodLike {
   _zod: { def: { type: string; innerType?: ZodLike; element?: ZodLike } };
   description?: string;
   format?: string | null;
@@ -76,7 +72,6 @@ interface ZodInternals {
   options?: readonly unknown[];
   shape?: Record<string, ZodLike>;
 }
-type ZodLike = ZodInternals;
 
 function unwrap(schema: ZodLike): { inner: ZodLike; optional: boolean; description?: string } {
   let inner = schema;
@@ -93,10 +88,10 @@ function unwrap(schema: ZodLike): { inner: ZodLike; optional: boolean; descripti
   return { inner, optional, description };
 }
 
-function fieldKind(key: string, inner: ZodLike): ConfigFieldKind {
+function fieldKind(inner: ZodLike): ConfigFieldKind {
   const type = inner._zod.def.type;
   if (type === "string") return inner.format === "url" ? "url" : "text";
-  if (type === "number") return key.endsWith("Ms") ? "seconds" : "number";
+  if (type === "number") return "number";
   if (type === "boolean") return "boolean";
   if (type === "enum") return "enum";
   if (type === "array") {
@@ -105,37 +100,30 @@ function fieldKind(key: string, inner: ZodLike): ConfigFieldKind {
   return "text";
 }
 
-/** Form fields for a kind's config schema, in schema order. */
-export function describeConfig(schema: z.ZodType, kind?: SourceKind): ConfigField[] {
+const finite = (n: number | null | undefined): n is number =>
+  typeof n === "number" && Number.isFinite(n);
+
+/** Form fields for a config schema, in schema order. */
+export function describeConfig(schema: z.ZodType): ConfigField[] {
   const shape = (schema as unknown as ZodLike).shape ?? {};
   return Object.entries(shape).map(([key, fieldSchema]) => {
     const { inner, optional, description } = unwrap(fieldSchema);
-    const fieldType = fieldKind(key, inner);
-    const known = KNOWN_KEYS[key];
-    const field: ConfigField = {
-      key,
-      kind: fieldType,
-      label: description ?? known?.label ?? humanize(key),
-      optional,
-    };
-    const help = key === "url" && kind ? URL_HELP[kind] : known?.help;
-    if (help) field.help = help;
-    if (fieldType === "number" || fieldType === "seconds") {
-      const scale = fieldType === "seconds" ? 1000 : 1;
-      if (typeof inner.minValue === "number" && Number.isFinite(inner.minValue)) {
-        field.min = inner.minValue / scale;
-      }
-      if (typeof inner.maxValue === "number" && Number.isFinite(inner.maxValue)) {
-        field.max = inner.maxValue / scale;
-      }
+    const kind = fieldKind(inner);
+    const { base, unit } = kind === "number" ? splitUnit(key) : { base: key };
+    const field: ConfigField = { key, kind, label: humanize(base), optional };
+    if (description) field.help = description;
+    if (unit) field.unit = unit;
+    if (kind === "number") {
+      if (finite(inner.minValue)) field.min = inner.minValue;
+      if (finite(inner.maxValue)) field.max = inner.maxValue;
     }
-    if (fieldType === "enum") field.options = (inner.options ?? []).map(String);
+    if (kind === "enum") field.options = (inner.options ?? []).map(String);
     return field;
   });
 }
 
 export function configFields(kind: SourceKind): ConfigField[] {
-  return describeConfig(SOURCE_CONFIG_SCHEMAS[kind], kind);
+  return describeConfig(SOURCE_CONFIG_SCHEMAS[kind]);
 }
 
 export function configToForm(
@@ -148,9 +136,6 @@ export function configToForm(
     switch (f.kind) {
       case "number":
         out[f.key] = typeof v === "number" ? v : null;
-        break;
-      case "seconds":
-        out[f.key] = typeof v === "number" ? v / 1000 : null;
         break;
       case "boolean":
         out[f.key] = v === true;
@@ -176,11 +161,8 @@ export function configFromForm(
     const v = values[f.key];
     switch (f.kind) {
       case "number":
-      case "seconds": {
-        if (typeof v !== "number") break;
-        out[f.key] = f.kind === "seconds" ? Math.round(v * 1000) : v;
+        if (typeof v === "number") out[f.key] = v;
         break;
-      }
       case "boolean":
         if (v === true || !f.optional) out[f.key] = v === true;
         break;
@@ -234,7 +216,7 @@ export function sourceFormFromSource(source: Source): SourceFormValues {
 }
 
 function rangeMessage(f: ConfigField): string {
-  const unit = f.kind === "seconds" ? " seconds" : "";
+  const unit = f.unit ? ` ${f.unit}` : "";
   if (f.min !== undefined && f.max !== undefined) return `Between ${f.min} and ${f.max}${unit}`;
   if (f.min !== undefined) return `At least ${f.min}${unit}`;
   return `At most ${f.max}${unit}`;
@@ -263,7 +245,7 @@ export function sourceFormErrors(
       const path = `config.${key}`;
       if (errors[path]) continue;
       const field = fields.find((f) => f.key === key);
-      if (field && (field.kind === "number" || field.kind === "seconds")) {
+      if (field?.kind === "number") {
         errors[path] =
           issue.code === "too_big" || issue.code === "too_small"
             ? rangeMessage(field)
@@ -324,7 +306,7 @@ export function sourceSummary(source: Source): string[] {
       } catch {
         out.push(v);
       }
-    } else if (f.kind === "seconds" && typeof v === "number") out.push(`${f.label} ${v / 1000} s`);
+    } else if (f.unit && typeof v === "number") out.push(`${f.label} ${v} ${f.unit}`);
     else if (Array.isArray(v)) out.push(`${f.label} ${v.join(", ")}`);
     else if (typeof v === "boolean") out.push(v ? f.label : `No ${f.label.toLowerCase()}`);
     else if (typeof v === "string" || typeof v === "number") out.push(`${f.label} ${v}`);
