@@ -26,9 +26,9 @@ import { poolHashes, type StreamPool } from "./stream-pool.ts";
 /**
  * 4: entries hold the ranked pool with resolutions, limits applied on serve; 5: tiers and
  * groups; 6: data only (candidates), formatted per request; settings fingerprint in the key;
- * 7: the selected file's videoHash (OpenSubtitles hash).
+ * 7: the selected file's videoHash (OpenSubtitles hash); 8: meta carries the TMDB adult flag.
  */
-export const POOL_CACHE_VERSION = 7;
+export const POOL_CACHE_VERSION = 8;
 
 /** empty or partially failed results are refreshed after this (or sooner, per freshness) */
 export const EMPTY_REFRESH_AFTER_S = 60;
@@ -104,6 +104,7 @@ export const FILTER_FIELD_USE: Record<keyof FilterProfile, "search" | "serve" | 
   // capped while ranking the pool (engine applyFilters), not when serving
   maxPerLanguage: "search",
   hideUnreleased: "search",
+  showAdult: "search",
   // acts after a play (precache-next.ts), never on what a search returns
   precacheNext: "serve",
   libraryCatalog: "catalog",

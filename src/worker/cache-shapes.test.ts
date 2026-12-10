@@ -145,6 +145,7 @@ const META: Full<MediaMeta> = {
   localTitles: { "ru-RU": "Во все тяжкие" },
   originalLanguage: "en",
   animation: true,
+  adult: true,
   runtimeMinutes: 47,
   releaseDates: { theatrical: "2008-01-20", digital: "2008-02-01", primary: "2008-01-20" },
   nextEpisode: { season: 6, episode: 1, airDate: "2026-12-11" },
@@ -217,6 +218,7 @@ describe("cache shapes", () => {
     const history: Record<string, string> = {
       "6": "f70c812587d2705d",
       "7": "286ec9f89aa104d1",
+      "8": "7984f53792fb7795",
     };
     await expectRecorded(history, String(POOL_CACHE_VERSION), await fingerprint(entry));
   });
@@ -233,6 +235,7 @@ describe("cache shapes", () => {
     const miss: Full<Extract<MetaCacheEntry, { miss: true }>> = { miss: true };
     const history: Record<string, string> = {
       v6: "5375850dcc66057c",
+      v7: "641d529b4b80d994",
     };
     await expectRecorded(history, META_CACHE_VERSION, await fingerprint(hit, miss));
   });

@@ -9,6 +9,7 @@ import type {
   RankHints,
 } from "../core/types.ts";
 import type { FilterProfile, HdrMode, VisualTag } from "@shared/filters.ts";
+import { isAdult } from "./adult.ts";
 import { matchesRequest } from "./match.ts";
 import { channelLayout, limitLanguage } from "./preferences.ts";
 import { rankCandidates, rankingLanguages } from "./rank.ts";
@@ -51,6 +52,7 @@ function haystack(c: Candidate): string {
 export type DropReason =
   | "extra"
   | "unreleased"
+  | "adult"
   | "resolution"
   | "source"
   | "codec"
@@ -82,6 +84,8 @@ export function ruleDropReason(
   const p = c.parsed;
   const isMovie = req.type === "movie";
   if (p.isExtra) return "extra";
+  // hidden unless switched on, whatever the library holds (engine/adult.ts)
+  if (profile.showAdult !== true && isAdult(c.result.title, meta)) return "adult";
   // what the person already has in their library plays whatever the calendar says
   if (profile.hideUnreleased && !c.inLibrary && notYetReleased(meta, req, now)) {
     return "unreleased";

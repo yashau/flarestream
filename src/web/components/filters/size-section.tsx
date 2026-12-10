@@ -185,6 +185,18 @@ export const SizeSection = withFieldGroup({
           )}
         </group.Field>
 
+        <group.Field name="showAdult">
+          {(field) => (
+            <SwitchRow
+              id={`${id}-adult`}
+              title="Show adult content"
+              description="Off (the default): stream lists hide titles TMDB marks as adult and releases named like adult content (an XXX tag or a known adult studio). Catalogs have their own age limit under Catalogs."
+              checked={field.state.value === true}
+              onCheckedChange={field.handleChange}
+            />
+          )}
+        </group.Field>
+
         <group.Field name="minSeeders">
           {(field) => {
             const errors = visibleErrors(field.state.meta);

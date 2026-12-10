@@ -258,6 +258,12 @@ export const filterProfileSchema = z.object({
    */
   hideUnreleased: z.boolean().optional(),
   /**
+   * Show adult content in stream lists. Absent / false = hidden: titles TMDB flags as adult
+   * and releases named like adult content (src/worker/engine/adult.ts). Catalogs have their
+   * own age cap (browse settings).
+   */
+  showAdult: z.boolean().optional(),
+  /**
    * After an episode plays, ask the debrid service to prepare the next one (src/worker/
    * precache-next.ts): nothing when it is cached or in the same pack; on TorBox an uncached
    * next episode is queued within the person's hourly allowance and the account's slots;

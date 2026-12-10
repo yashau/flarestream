@@ -17,6 +17,8 @@ export interface MetaFragment {
   localTitles?: Record<string, string>;
   /** ISO 639-1 original language */
   originalLanguage?: string | null;
+  /** TMDB adult-content flag */
+  adult?: boolean;
   /** listed under Animation */
   animation?: boolean;
   /** movie runtime / typical episode runtime, minutes */
@@ -121,6 +123,7 @@ export function mergeFragments(fragments: MetaFragment[]): ResolvedMeta | null {
   const original = pick("originalLanguage");
   if (original) meta.originalLanguage = original;
   if (all.some((f) => f.animation === true)) meta.animation = true;
+  if (all.some((f) => f.adult === true)) meta.adult = true;
   const runtime = pick("runtimeMinutes");
   if (runtime) meta.runtimeMinutes = runtime;
   const abs = all.find(
