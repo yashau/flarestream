@@ -261,6 +261,8 @@ export function harness(
     /** fetch for the provider checks (/api/diagnostics) */
     diagnosticsFetch?: AppOptions["diagnosticsFetch"];
     warmupWaitMs?: AppOptions["warmupWaitMs"];
+    /** fetch for the Access JWKS (tests that sign their own Access tokens) */
+    jwksFetch?: AppOptions["jwksFetch"];
     env?: Partial<AppEnv>;
     edgeCache?: boolean;
     /** false: start without the default configured source (indexerSource) */
@@ -285,6 +287,7 @@ export function harness(
       edgeCache: () => (opts.edgeCache === false ? null : edge),
       diagnosticsFetch: opts.diagnosticsFetch,
       warmupWaitMs: opts.warmupWaitMs,
+      jwksFetch: opts.jwksFetch,
     });
   let app = build();
   const env = makeEnv({ ACCESS_TEAM_DOMAIN: "", ...opts.env });

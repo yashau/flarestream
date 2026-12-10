@@ -353,8 +353,22 @@ export interface BrowsePreviewResult {
 export const BROWSE_PREVIEW_LIMIT = 12;
 
 /**
- * REST endpoints (all JSON; errors are non-2xx with ApiError body):
- *   GET    /api/instance                      -> InstanceInfo
+ * REST endpoints (all JSON; errors are non-2xx with ApiError body). Every route answers an
+ * email without an enabled user with 403 { error: NO_ACCESS_ERROR, code: NO_ACCESS_CODE }
+ * (users.ts). [admin] = admins only (403 code ADMIN_ONLY_CODE for users); the rest are per
+ * user: a user's lists hold only their own rows (another user's row is a 404), an admin's hold
+ * everyone's (`?owner=<userId>` filters; a user naming another owner gets 403).
+ *   GET    /api/me                            -> Me
+ *   PATCH  /api/me              UpdateMeInput -> Me
+ *   GET    /api/users                         -> User[]            [admin]
+ *   POST   /api/users          CreateUserInput -> User             [admin] (409 email taken)
+ *   PATCH  /api/users/:id      UpdateUserInput -> User             [admin]
+ *   DELETE /api/users/:id                     -> { ok: true }     [admin] (cascade)
+ *   GET    /api/accounts/usable[?userId=]     -> UsableAccount[]  (userId: admins only)
+ *   GET    /api/health                        -> { ok: true }
+ *   GET    /api/instance                      -> InstanceInfo     [admin; also /test, sources,
+ *            diagnostics, warmup, /api/accounts/:id/cleanup*, /api/addons/:id/library-mapping,
+ *            /api/addons/:id/anime-meta]
  *   POST   /api/instance/test                 -> InstanceInfo (integrations probed)
  *   GET    /api/accounts                      -> DebridAccount[]
  *   POST   /api/accounts         CreateAccountInput -> DebridAccount
