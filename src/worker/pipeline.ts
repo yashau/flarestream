@@ -26,7 +26,6 @@ import type {
   StremioStream,
 } from "./core/types.ts";
 import type { AddonRecord, Repo } from "./db/repo.ts";
-import { cachedFirst, queuesUncached } from "./debrid/uncached.ts";
 import type { AppDeps } from "./deps.ts";
 import { sha256Hex } from "./lib/crypto.ts";
 import { errorMessage, metaConfig, redact, type AppEnv } from "./lib/env.ts";
@@ -280,6 +279,9 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   warnings.push(...stage.warnings);
   const sourceRuns = stage.runs;
   const results = stage.results;
+  // any result whose hash the account already holds, whichever source returned it
+  const inLibrary = (hash: string | null) =>
+    hash !== null && stage.libraryHashes.has(hash.toLowerCase());
   const totalFound = results.length;
   if (totalFound === 0) return { ...empty(meta), sourceRuns };
 
@@ -298,7 +300,14 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     const parsed = parse(result.title);
     if (!engine.matchesRequest(parsed, meta, req)) return;
     // placeholder hash keeps candidates distinct until the real hash is known
-    matching.push({ infoHash: result.infoHash ?? `pending:${i}`, result, parsed, cached: null });
+    const c: Candidate = {
+      infoHash: result.infoHash ?? `pending:${i}`,
+      result,
+      parsed,
+      cached: null,
+    };
+    if (inLibrary(result.infoHash)) c.inLibrary = true;
+    matching.push(c);
   });
 
   // 4. cheap pre-filter before spending requests on hash resolution; duplicates of one release
@@ -329,7 +338,9 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   for (const result of mergeDuplicates(resolved, (t) => titleScore(parse(t)))) {
     const hash = result.infoHash?.toLowerCase();
     if (!hash || !/^[0-9a-f]{40}$/.test(hash) || byHash.has(hash)) continue;
-    byHash.set(hash, { infoHash: hash, result, parsed: parse(result.title), cached: null });
+    const c: Candidate = { infoHash: hash, result, parsed: parse(result.title), cached: null };
+    if (inLibrary(hash)) c.inLibrary = true;
+    byHash.set(hash, c);
   }
   const candidates = [...byHash.values()];
   if (candidates.length === 0) return { ...empty(meta), totalFound, sourceRuns };
@@ -363,13 +374,11 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   }
   learnFrom(input, candidates, meta, now);
 
-  // 7. final filter + rank into the pool (the addon's limits are applied when serving);
-  // uncached TorBox results, when allowed, rank after cached ones
-  const profile = queuesUncached(account.provider, addon.filters)
-    ? cachedFirst(addon.filters)
-    : addon.filters;
+  // 7. final filter + rank into the pool (the addon's limits are applied when serving); the
+  // engine ranks by debrid tier first (in the library, cached, unknown, not cached), then by
+  // the addon's sort (engine/rank.ts DEBRID_TIERS_FIRST)
   const poolProfile: FilterProfile = {
-    ...profile,
+    ...addon.filters,
     maxResults: REFILL_POOL_MAX,
     maxPerResolution: 0,
   };

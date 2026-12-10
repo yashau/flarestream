@@ -8,6 +8,7 @@ import {
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
+import { DEBRID_TIERS_NOTE } from "@/lib/filter-labels";
 import { visibleErrors, withFieldGroup } from "@/lib/form";
 import { NumberInput } from "../number-input.tsx";
 import { FilterSection } from "./filter-section.tsx";
@@ -46,6 +47,7 @@ export const RankingSection = withFieldGroup({
                 onChange={field.handleChange}
                 aria-labelledby={`${id}-sort`}
               />
+              <FieldDescription>{DEBRID_TIERS_NOTE}</FieldDescription>
             </FieldSet>
           )}
         </group.Field>
