@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import type { MediaMeta, MediaRequest } from "../core/types.ts";
 import { PUBLIC_SOURCE_USER_AGENT } from "./cooldown.ts";
 import { json, type RecordedRequest } from "./fetch-mock.ts";
 import {
   buildKnabenQueries,
+  isAnimeRequest,
+  knabenCategories,
   KNABEN_MIN_INTERVAL_MS,
   KNABEN_PAGE_SIZE,
   knabenBody,
@@ -61,6 +64,18 @@ const LIVE_HITS: KnabenHit[] = [
   { bytes: 1, hash: "B".repeat(40), title: "   " },
 ];
 
+const ANIME_META: MediaMeta = {
+  type: "series",
+  imdbId: "tt22248376",
+  tmdbId: 209867,
+  title: "Frieren: Beyond Journey's End",
+  aliases: ["Sousou no Frieren"],
+  year: 2023,
+  anilistId: 182255,
+  absoluteEpisode: 33,
+};
+const ANIME_REQ: MediaRequest = { ...seriesReq, rawId: "tt22248376:2:5", season: 2, episode: 5 };
+
 const H = (c: string) => c.repeat(40);
 const hit = (hash: string, title: string): KnabenHit => ({
   hash,
@@ -110,16 +125,19 @@ describe("knaben mapping", () => {
   it("builds queries: title + year, title + season with an episode fallback", () => {
     expect(buildKnabenQueries({ ...movieMeta, title: "Mission: Impossible" }, movieReq)).toEqual({
       query: "Mission Impossible 1999",
-      episodeQuery: null,
+      followUp: null,
+      followUpAlways: false,
     });
     expect(buildKnabenQueries({ ...movieMeta, year: null }, movieReq)?.query).toBe("The Matrix");
     expect(buildKnabenQueries(seriesMeta, seriesReq)).toEqual({
       query: "Breaking Bad S02",
-      episodeQuery: "Breaking Bad S02E03",
+      followUp: "Breaking Bad S02E03",
+      followUpAlways: false,
     });
     expect(buildKnabenQueries(seriesMeta, { ...seriesReq, episode: null })).toEqual({
       query: "Breaking Bad S02",
-      episodeQuery: null,
+      followUp: null,
+      followUpAlways: false,
     });
     expect(
       buildKnabenQueries(seriesMeta, { ...seriesReq, season: null, episode: null })?.query,
@@ -127,7 +145,43 @@ describe("knaben mapping", () => {
     expect(buildKnabenQueries({ ...movieMeta, title: " ?! " }, movieReq)).toBeNull();
   });
 
-  it("asks for one seeder-ordered page without unsafe or adult results", () => {
+  it("anime: title + episode (absolute when known), then the other Latin title", () => {
+    expect(buildKnabenQueries(ANIME_META, ANIME_REQ, true)).toEqual({
+      query: "Frieren Beyond Journey s End 33",
+      followUp: "Sousou no Frieren 33",
+      followUpAlways: true,
+    });
+    const noAbs = { ...ANIME_META, absoluteEpisode: undefined, aliases: ["葬送のフリーレン"] };
+    expect(buildKnabenQueries(noAbs, ANIME_REQ, true)).toEqual({
+      query: "Frieren Beyond Journey s End 05",
+      followUp: null,
+      followUpAlways: true,
+    });
+    expect(buildKnabenQueries({ ...movieMeta, title: "Akira" }, movieReq, true)?.query).toBe(
+      "Akira",
+    );
+  });
+
+  it("categories: films or TV, with Anime first for anime", () => {
+    expect(knabenCategories(movieReq, false)).toEqual([3_000_000]);
+    expect(knabenCategories(seriesReq, false)).toEqual([2_000_000]);
+    expect(knabenCategories(seriesReq, true)).toEqual([6_000_000, 2_000_000]);
+    expect(knabenCategories(movieReq, true)).toEqual([6_000_000, 3_000_000]);
+  });
+
+  it("knows anime by its ids; plain IMDb requests are not anime", async () => {
+    const { ctx, calls } = testContext(() => json({}));
+    // a show with a TVDB id is looked up in the anime id index only if it is already built
+    expect(await isAnimeRequest(ctx, { ...seriesMeta, tvdbId: 81189 }, seriesReq)).toBe(false);
+    expect(calls).toHaveLength(0);
+    expect(await isAnimeRequest(ctx, ANIME_META, ANIME_REQ)).toBe(true);
+    expect(await isAnimeRequest(ctx, seriesMeta, { ...seriesReq, kitsuId: 46474 })).toBe(true);
+    expect(await isAnimeRequest(ctx, { ...seriesMeta, malId: 52991 }, seriesReq)).toBe(true);
+    expect(await isAnimeRequest(ctx, seriesMeta, seriesReq)).toBe(false);
+    expect(await isAnimeRequest(ctx, movieMeta, movieReq)).toBe(false);
+  });
+
+  it("asks for one seeder-ordered page; unsafe rows kept, adult rows hidden", () => {
     expect(knabenBody("The Matrix 1999", [3_000_000])).toEqual({
       search_field: "title",
       query: "The Matrix 1999",
@@ -136,7 +190,7 @@ describe("knaben mapping", () => {
       order_direction: "desc",
       from: 0,
       size: KNABEN_PAGE_SIZE,
-      hide_unsafe: true,
+      hide_unsafe: false,
       hide_xxx: true,
     });
   });
@@ -190,6 +244,29 @@ describe("knaben source", () => {
     // timers may fire a millisecond early
     expect((at[1] ?? 0) - (at[0] ?? 0)).toBeGreaterThanOrEqual(KNABEN_MIN_INTERVAL_MS - 5);
     expect(res.map((r) => r.infoHash)).toEqual([H("e"), H("d")]);
+  });
+
+  it("anime: both titles in the Anime + TV categories, the second paced", async () => {
+    const at: number[] = [];
+    const { ctx, calls } = testContext((req) => {
+      at.push(performance.now());
+      return (bodyOf(req) as { query: string }).query.startsWith("Sousou")
+        ? answer([hit(H("A"), "[SubsPlease] Sousou no Frieren - 05 (1080p)")])
+        : answer([hit(H("B"), "Frieren Beyond Journeys End S02E05 1080p")]);
+    });
+    const res = await createSource(spec("knaben"), ctx).search(ANIME_META, ANIME_REQ, signal());
+    expect(calls.map((c) => bodyOf(c))).toEqual([
+      expect.objectContaining({
+        query: "Frieren Beyond Journey s End 33",
+        categories: [6_000_000, 2_000_000],
+      }),
+      expect.objectContaining({
+        query: "Sousou no Frieren 33",
+        categories: [6_000_000, 2_000_000],
+      }),
+    ]);
+    expect((at[1] ?? 0) - (at[0] ?? 0)).toBeGreaterThanOrEqual(KNABEN_MIN_INTERVAL_MS - 5);
+    expect(res.map((r) => r.infoHash)).toEqual([H("a"), H("b")]);
   });
 
   it("keeps the season's results when the episode query fails; no pause after a cached page", async () => {

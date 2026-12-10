@@ -6,23 +6,25 @@
  *      liveSeeders, tracker, categoryId, ...}]}
  * `hash` is uppercase hex and may be null (some 1337x rows carry only a magnet, or only a
  * `link` to a .torrent through Knaben's proxy). Every query word must appear in the title.
- * The API asks for at most one request every two seconds, so one search is one request
- * (a season query also finds that season's episodes and packs), answers are cached for hours,
+ * The API asks for at most one request every two seconds, so a search is one request (two,
+ * paced, for anime or an overflowing season), answers are cached for hours,
  * and an HTTP 429 or 403 pauses the source for a while instead of retrying (cooldown.ts).
  */
 import { KNABEN_DEFAULT_URL, SOURCE_TIMEOUT_DEFAULT_MS } from "@shared/sources.ts";
-import type { MediaMeta, MediaRequest, SourceResult } from "../core/types.ts";
+import type { MediaMeta, MediaRequest, SourceContext, SourceResult } from "../core/types.ts";
 import { fetchJson } from "../lib/http.ts";
 import { sha256Hex } from "../lib/kv-cache.ts";
 import { PUBLIC_SOURCE_USER_AGENT, sourceCooldown } from "./cooldown.ts";
 import { infoHashFromMagnet, normalizeInfoHash } from "./infohash.ts";
 import { searchTitle } from "./source-helpers.ts";
 import type { SourceFactory } from "./registry.ts";
+import { anilistIdFor } from "./seadex.ts";
 import { uniqueByHash } from "./unique.ts";
 
-/** Knaben's top-level categories (its search form): 3000000 Movies, 2000000 TV */
+/** Knaben's top-level categories (its search form): 3000000 Movies, 2000000 TV, 6000000 Anime */
 export const KNABEN_MOVIE_CATEGORIES: readonly number[] = [3_000_000];
 export const KNABEN_TV_CATEGORIES: readonly number[] = [2_000_000];
+export const KNABEN_ANIME_CATEGORIES: readonly number[] = [6_000_000];
 /** the API's maximum page size; one page per query */
 export const KNABEN_PAGE_SIZE = 300;
 /** answers are cached this long (the API is rate-limited) */
@@ -58,29 +60,78 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
 const count = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : null;
 
+export interface KnabenQueries {
+  query: string;
+  /** a second query, sent 2 s later: when the first overflowed its page, or always (anime) */
+  followUp: string | null;
+  followUpAlways: boolean;
+}
+
+/** First Latin-script alias that differs from the title (fansub names are romanised). */
+function otherLatinTitle(meta: MediaMeta, title: string): string | null {
+  for (const alias of meta.aliases) {
+    const s = searchTitle(alias);
+    if (s && /^[\x20-\x7e]+$/.test(s) && s.toLowerCase() !== title.toLowerCase()) return s;
+  }
+  return null;
+}
+
 /**
- * The query (title + year for films; title + Sxx for an episode or season, which also finds
- * that season's packs) and, for an episode, the narrower SxxEyy query used only when the
- * season query had more matches than one page. null without a usable title.
+ * Queries, null without a usable title.
+ * - films: title + year;
+ * - series: title + Sxx (Knaben splits "S02E03" into words, so this also finds the season's
+ *   episodes and packs), with title + SxxEyy as the follow-up when that overflows a page;
+ * - anime: title + episode number ("Show 05" matches "Show - 05" and "Show S02E05"), the
+ *   absolute number when known; films by title alone. The follow-up is the same query
+ *   under the first other Latin title (e.g. the romanised one).
  */
 export function buildKnabenQueries(
   meta: MediaMeta,
   req: MediaRequest,
-): { query: string; episodeQuery: string | null } | null {
+  anime = false,
+): KnabenQueries | null {
   const title = searchTitle(meta.title);
   if (!title) return null;
+  if (anime) {
+    const ep = req.type === "series" ? (meta.absoluteEpisode ?? req.episode) : null;
+    const q = (t: string) => (ep === null ? t : `${t} ${pad2(ep)}`);
+    const other = otherLatinTitle(meta, title);
+    return { query: q(title), followUp: other ? q(other) : null, followUpAlways: true };
+  }
   if (req.type === "series") {
-    if (req.season === null) return { query: title, episodeQuery: null };
+    if (req.season === null) return { query: title, followUp: null, followUpAlways: false };
     const season = `${title} S${pad2(req.season)}`;
     return {
       query: season,
-      episodeQuery: req.episode === null ? null : `${season}E${pad2(req.episode)}`,
+      followUp: req.episode === null ? null : `${season}E${pad2(req.episode)}`,
+      followUpAlways: false,
     };
   }
-  return { query: meta.year ? `${title} ${meta.year}` : title, episodeQuery: null };
+  const query = meta.year ? `${title} ${meta.year}` : title;
+  return { query, followUp: null, followUpAlways: false };
 }
 
-/** The POST body for one query. */
+/** Categories: films or TV, plus Anime for anime (Knaben files Nyaa's items there). */
+export function knabenCategories(req: MediaRequest, anime: boolean): number[] {
+  const base = req.type === "series" ? KNABEN_TV_CATEGORIES : KNABEN_MOVIE_CATEGORIES;
+  return anime ? [...KNABEN_ANIME_CATEGORIES, ...base] : [...base];
+}
+
+/** Whether the request is anime: anime ids on it, or its show is in the anime id index. */
+export async function isAnimeRequest(
+  ctx: Pick<SourceContext, "fetch" | "cache">,
+  meta: MediaMeta,
+  req: MediaRequest,
+): Promise<boolean> {
+  const ids = [meta.anilistId, meta.malId, meta.kitsuId, meta.anidbId, req.kitsuId];
+  if (ids.some((id) => id != null) || req.anime) return true;
+  return (await anilistIdFor(ctx, meta, req)) != null;
+}
+
+/**
+ * The POST body for one query. `hide_unsafe` stays off: besides very old and likely-malware
+ * rows it hides whole trackers (RuTracker, 1337x, LimeTorrents were missing with it on).
+ */
 export function knabenBody(query: string, categories: readonly number[]) {
   return {
     search_field: "title",
@@ -90,7 +141,7 @@ export function knabenBody(query: string, categories: readonly number[]) {
     order_direction: "desc",
     from: 0,
     size: KNABEN_PAGE_SIZE,
-    hide_unsafe: true,
+    hide_unsafe: false,
     hide_xxx: true,
   };
 }
@@ -181,17 +232,20 @@ export const createKnabenSource: SourceFactory<"knaben"> = (config, _secret, ctx
   return {
     id: spec.id,
     async search(meta, req, signal) {
-      const queries = buildKnabenQueries(meta, req);
+      const anime = await isAnimeRequest(ctx, meta, req);
+      const queries = buildKnabenQueries(meta, req, anime);
       if (!queries) return [];
-      const categories = req.type === "series" ? KNABEN_TV_CATEGORIES : KNABEN_MOVIE_CATEGORIES;
+      const categories = knabenCategories(req, anime);
       const first = await page(queries.query, categories, signal);
-      if (!first.truncated || !queries.episodeQuery) return uniqueByHash(first.results);
-      // the season had more matches than one page: also ask for the episode by name,
-      // keeping to the API's pace; its failure keeps the season's results
+      const { followUp } = queries;
+      if (!followUp || !(queries.followUpAlways || first.truncated)) {
+        return uniqueByHash(first.results);
+      }
+      // keeping to the API's pace; a failed follow-up keeps the first query's results
       try {
         if (first.fetched) await sleep(KNABEN_MIN_INTERVAL_MS, signal);
-        const episode = await page(queries.episodeQuery, categories, signal);
-        return uniqueByHash([...episode.results, ...first.results]);
+        const more = await page(followUp, categories, signal);
+        return uniqueByHash([...more.results, ...first.results]);
       } catch {
         return uniqueByHash(first.results);
       }

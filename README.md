@@ -155,8 +155,10 @@ only see a hint.
 - **The Pirate Bay**: films and TV from its video categories, through its JSON search API, by
   IMDb id first and then by title.
 - **Knaben**: films and TV by title (with the year, or the season), through Knaben's JSON API,
-  an index of public trackers (The Pirate Bay, 1337x, YTS, RuTracker, Nyaa and more). It
-  allows one request every two seconds, so answers are cached for hours.
+  an index of public trackers (The Pirate Bay, 1337x, YTS, RuTracker, Nyaa and more). Anime
+  (Kitsu requests, or shows in the anime id index) is also searched in its Anime category, by episode number under
+  both the title and the romanised title, which reaches Nyaa's releases. It allows one request
+  every two seconds, so answers are cached for hours.
 - **Torrents-CSV**: films and TV by title (with the year, or the episode and its season),
   through the JSON search of Torrents-CSV, an open database of seeded public torrents.
   Knaben and Torrents-CSV are not retried: when either answers HTTP 429 or 403, it is paused
