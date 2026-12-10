@@ -537,7 +537,9 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
   [
     BROWSE_CATALOG_EDGE_NS,
     [{ metas: [PREVIEW], ttlSeconds: 1 } satisfies Full<BrowseCachedPage>],
-    { "browse-catalog-v1": "7fed3841c02633a9" },
+    // v2 (same shape) drops the pages v1 kept from before the keys carried the deployed
+    // version, so this line moved rather than grew
+    { "browse-catalog-v2": "7fed3841c02633a9" },
   ],
   // browse enrichers: id-keyed lookups ({ v: null } = the service had none)
   [

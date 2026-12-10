@@ -120,6 +120,11 @@ export interface BrowseCtx {
   now: number;
   /** work that may outlive the response */
   background(work: () => Promise<unknown>): void;
+  /**
+   * The deployed Worker version (lib/env.ts deployVersion): part of the catalog page and built
+   * meta cache keys, so a deploy never serves what older code built. Absent: "dev".
+   */
+  deployVersion?: string;
 }
 
 export interface CatalogExtraValues {

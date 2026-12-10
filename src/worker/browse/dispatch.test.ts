@@ -81,6 +81,21 @@ describe("catalog dispatch", () => {
     expect(list).toHaveBeenCalledTimes(1);
   });
 
+  it("starts fresh pages on every deploy (a new version never serves older code's pages)", async () => {
+    const NEW: MetaPreview = { ...ITEM, name: "The Matrix (fixed)" };
+    const list = vi
+      .fn(async (_q: CatalogQuery) => ({ metas: [NEW] }))
+      .mockResolvedValueOnce({ metas: [ITEM] });
+    fake.tables = tables({ catalogs: new Map([["fs.tmdb.top_rated", { ids: [], list }]]) });
+    const { h, get } = await setup();
+    h.env.CF_VERSION_METADATA = { id: "version-1" };
+    expect((await get("/catalog/movie/fs.tmdb.top_rated.json")).body.metas).toEqual([ITEM]);
+    expect((await get("/catalog/movie/fs.tmdb.top_rated.json")).body.metas).toEqual([ITEM]);
+    h.env.CF_VERSION_METADATA = { id: "version-2" };
+    expect((await get("/catalog/movie/fs.tmdb.top_rated.json")).body.metas).toEqual([NEW]);
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
   it("runs the enrichers' preview hooks after the page cache, on every request", async () => {
     const list = listing([ITEM]);
     let rating = "7.0";
@@ -224,13 +239,32 @@ describe("meta dispatch", () => {
       },
       cacheMaxAge: 7200,
     });
-    expect([...h.env.kv.store.keys()]).toContain(`${META_KV_PREFIX}de-DE:series:tt0903747`);
+    expect([...h.env.kv.store.keys()]).toContain(`${META_KV_PREFIX}dev:de-DE:series:tt0903747`);
     // the cached meta is stored before enrichment and attribution (its shape is unchanged)
-    const stored = h.env.kv.store.get(`${META_KV_PREFIX}de-DE:series:tt0903747`)?.value ?? "";
+    const stored = h.env.kv.store.get(`${META_KV_PREFIX}dev:de-DE:series:tt0903747`)?.value ?? "";
     expect(stored).not.toContain("logo");
     expect(stored).not.toContain("thetvdb.com");
     await get("/meta/series/tt0903747.json");
     expect(b.build).toHaveBeenCalledTimes(1);
+  });
+
+  it("rebuilds metas after a deploy (older code's metas stay behind in KV)", async () => {
+    const b = builder();
+    fake.tables = tables({ meta: [b] });
+    const { h, get } = await setup();
+    h.env.CF_VERSION_METADATA = { id: "version-1" };
+    await get("/meta/series/tt0903747.json");
+    await get("/meta/series/tt0903747.json");
+    expect(b.build).toHaveBeenCalledTimes(1);
+    h.env.CF_VERSION_METADATA = { id: "version-2" };
+    await get("/meta/series/tt0903747.json");
+    expect(b.build).toHaveBeenCalledTimes(2);
+    expect([...h.env.kv.store.keys()]).toEqual(
+      expect.arrayContaining([
+        `${META_KV_PREFIX}version-1:en-US:series:tt0903747`,
+        `${META_KV_PREFIX}version-2:en-US:series:tt0903747`,
+      ]),
+    );
   });
 
   it("404s when the addon switches FlareStream meta off, or the builder fails", async () => {

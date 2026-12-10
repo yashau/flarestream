@@ -49,6 +49,8 @@ export default defineConfig(({ mode }) => ({
         mode === "development" ? { name: D1_NAME, id: LOCAL_D1_ID } : { name: D1_NAME },
       ),
       CACHE: bindings.kv(),
+      // The deployed version's id: browse catalog pages and built metas are cached per deploy.
+      CF_VERSION_METADATA: bindings.versionMetadata(),
       // Cloudflare Access (admin gate). Team domain like "myteam.cloudflareaccess.com".
       ACCESS_TEAM_DOMAIN: bindings.secret(),
       ACCESS_AUD: bindings.secret(),

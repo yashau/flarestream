@@ -357,7 +357,7 @@ than the library's answers 404 so clients fall back to Cinemeta.
 The TMDB rows and searches (`src/worker/browse/tmdb/`) need `TMDB_API_KEY`. A page is one
 TMDB request, except Trending with a genre (it reads 5–10 pages of the trending feed and
 keeps that genre), title search (1–3 pages, keeping only titles that contain the query's
-words) and people search (two). Pages are cached per datacenter for 1–24 hours. The rows
+words) and people search (two). Pages are cached per datacenter for 1–24 hours, and built title pages in KV, both per deployed Worker version (`CF_VERSION_METADATA`), so a deploy never serves what older code built. The rows
 follow the addon's `browse` language, region (now playing, upcoming, airing today, on the
 air, streaming services), adult switch, certification cap and "hide unreleased" settings,
 and their items carry `tmdb:` ids. Top Rated counts only titles out for six months with
