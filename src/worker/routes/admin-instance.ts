@@ -1,9 +1,15 @@
 /**
- * Admin API: instance info + integration probes (TMDB, IMDb keyless, TVDB).
+ * Admin API: instance info + integration probes. TMDB, IMDb (keyless) and TVDB resolve a known
+ * title through the meta provider; MyAnimeList, fanart.tv and MDBList run their provider checks
+ * (diagnostics/apis.ts), MDBList only while its quota pause is off.
  */
 import { Hono } from "hono";
 import type { InstanceInfo, IntegrationStatus } from "@shared/api.ts";
+import type { ProviderCheck } from "@shared/diagnostics.ts";
+import { mdblistPausedUntil } from "../browse/ratings/mdblist.ts";
 import type { MediaRequest } from "../core/types.ts";
+import { apiProbes } from "../diagnostics/apis.ts";
+import { runProbes } from "../diagnostics/probe.ts";
 import {
   errorMessage,
   fanartKey,
@@ -57,7 +63,7 @@ export function instanceInfo(env: AppEnv, user: string): InstanceInfo {
   };
 }
 
-/** The optional browse keys: configured flags only (never probed, so no network calls). */
+/** The optional browse keys: configured flags only (no network calls). */
 export function optionalKeys(env: AppEnv) {
   return {
     mal: status(
@@ -68,8 +74,66 @@ export function optionalKeys(env: AppEnv) {
       Boolean(fanartKey(env)),
       fanartKey(env) ? "configured" : "not configured (TMDB artwork)",
     ),
-    mdblist: status(Boolean(mdblistKey(env))),
+    mdblist: status(
+      Boolean(mdblistKey(env)),
+      mdblistKey(env) ? "configured" : "not configured (no list slots or ratings line)",
+    ),
   };
+}
+
+type OptionalName = keyof ReturnType<typeof optionalKeys>;
+
+/** what each check looked at, added to a passing count ("3 images" → "3 images for …") */
+const CHECKED_TITLE: Record<OptionalName, string> = {
+  mal: "",
+  fanart: " for The Shawshank Redemption",
+  mdblist: " for The Shawshank Redemption",
+};
+
+function fromCheck(name: OptionalName, check: ProviderCheck | undefined): IntegrationStatus {
+  if (!check) return { configured: true, ok: false, detail: "check failed unexpectedly" };
+  if (check.verdict === "ok") {
+    return { configured: true, ok: true, detail: `${check.detail}${CHECKED_TITLE[name]}` };
+  }
+  // "skipped" here means the run's request budget ran out: untested rather than failing
+  return { configured: true, ok: check.verdict === "skipped" ? null : false, detail: check.detail };
+}
+
+function utcMinute(ms: number): string {
+  return `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+/**
+ * MyAnimeList, fanart.tv and MDBList: one real request each (their provider checks, which look
+ * at what came back). MDBList is not called while its daily-quota pause is on. Details never
+ * hold a key: the check runner builds them and never copies an answer or an error.
+ */
+export async function testOptional(
+  env: AppEnv,
+  opts: { nowMs: number; fetch?: typeof fetch },
+): Promise<Record<OptionalName, IntegrationStatus>> {
+  const out = optionalKeys(env);
+  let run = (Object.keys(out) as OptionalName[]).filter((n) => out[n].configured);
+  if (run.includes("mdblist")) {
+    const until = await mdblistPausedUntil(env.CACHE);
+    if (until > opts.nowMs) {
+      run = run.filter((n) => n !== "mdblist");
+      out.mdblist = {
+        configured: true,
+        ok: null,
+        detail: `paused until ${utcMinute(until)} (daily quota): not called`,
+      };
+    }
+  }
+  const probes = apiProbes(env, opts.nowMs).filter((p) => (run as string[]).includes(p.name));
+  if (probes.length === 0) return out;
+  const { checks } = await runProbes(probes, opts.fetch ? { fetch: opts.fetch } : {});
+  for (const name of run)
+    out[name] = fromCheck(
+      name,
+      checks.find((c) => c.name === name),
+    );
+  return out;
 }
 
 async function probe(
@@ -92,7 +156,7 @@ async function probe(
   }
 }
 
-export function instanceRoutes(sc: ServerCtx) {
+export function instanceRoutes(sc: ServerCtx, opts: { fetch?: typeof fetch } = {}) {
   const r = new Hono<HonoEnv>();
   const { integrations } = sc.deps;
 
@@ -106,7 +170,7 @@ export function instanceRoutes(sc: ServerCtx) {
       if (!meta) throw new Error("no metadata returned for a well-known title");
       return `resolved "${meta.title}"`;
     };
-    const [tmdb, imdb, tvdb] = await Promise.all([
+    const [tmdb, imdb, tvdb, optional] = await Promise.all([
       probe(env, info.integrations.tmdb, () => resolveWith(tmdbKey(env) ?? "")),
       // keyless path: no TMDB key, so the provider must fall back to IMDb/Cinemeta
       probe(env, info.integrations.imdb, async () => `${IMDB_DETAIL}: ${await resolveWith("")}`),
@@ -123,10 +187,11 @@ export function instanceRoutes(sc: ServerCtx) {
         if (!meta) throw new Error("no metadata returned for a well-known series");
         return `resolved "${meta.title}"`;
       }),
+      testOptional(env, { nowMs: sc.now(), fetch: opts.fetch }),
     ]);
     const res: InstanceInfo = {
       ...info,
-      integrations: { ...info.integrations, tmdb, imdb, tvdb },
+      integrations: { ...info.integrations, tmdb, imdb, tvdb, ...optional },
     };
     return c.json(res);
   });

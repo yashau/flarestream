@@ -63,7 +63,7 @@ export function createApp(deps: AppDeps, opts: AppOptions = {}) {
     c.res.headers.set("Cache-Control", "no-store");
   });
   app.get("/api/health", (c) => c.json({ ok: true }));
-  app.route("/api/instance", instanceRoutes(sc));
+  app.route("/api/instance", instanceRoutes(sc, { fetch: opts.diagnosticsFetch }));
   app.route("/api/accounts", accountRoutes(sc));
   app.route("/api/accounts", cleanupRoutes(sc));
   app.route("/api/templates", templateRoutes(sc));

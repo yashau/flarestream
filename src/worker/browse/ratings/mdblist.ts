@@ -77,6 +77,18 @@ async function pausedNow(ctx: BrowseCtx): Promise<boolean> {
   return pause.until > ctx.now;
 }
 
+/** When the quota pause ends (0 or past: not paused), from this isolate and the shared flag. */
+export async function mdblistPausedUntil(kv: KVNamespace): Promise<number> {
+  let until = pause.until;
+  try {
+    const flag = await kv.get<{ until: number }>(PAUSE_KEY, "json");
+    if (flag && typeof flag.until === "number") until = Math.max(until, flag.until);
+  } catch {
+    // KV unavailable: go by this isolate's state
+  }
+  return until;
+}
+
 function pauseUntil(until: number, ctx: BrowseCtx): void {
   if (until <= pause.until) return;
   pause.until = until;
