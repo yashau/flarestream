@@ -8,7 +8,9 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import type { ReactNode } from "react";
 import { SIGN_OUT_URL } from "@/lib/me";
+import { isAdminOnlyPath } from "@/lib/nav";
 
 /**
  * Full page for a signed-in email without an invite (403 NO_ACCESS_CODE from /api/me). No
@@ -44,6 +46,22 @@ export function NoAccessScreen({ email }: { email: string | null }) {
       </Empty>
     </div>
   );
+}
+
+/**
+ * A page, or the "admins only" notice when a user opens an admin page directly: the admin page
+ * never mounts for them, so its admin-only requests never run.
+ */
+export function AdminRouteGate({
+  admin,
+  pathname,
+  children,
+}: {
+  admin: boolean;
+  pathname: string;
+  children: ReactNode;
+}) {
+  return !admin && isAdminOnlyPath(pathname) ? <AdminOnlyNotice /> : children;
 }
 
 /** Shown in place of an admin-only page when a user opens it directly. */

@@ -4,6 +4,9 @@ import {
   canAssign,
   defaultAccountName,
   firstAvailableAccount,
+  firstAvailablePicker,
+  pickerAccounts,
+  pickerChoice,
   isFull,
   toCreateAccountInput,
   toCreateAddonInput,
@@ -96,6 +99,27 @@ describe("toCreateAddonInput", () => {
   });
 });
 
+describe("toCreateAddonInput owner", () => {
+  const v: NewAddonFormValues = {
+    recipient: "TV",
+    name: "FlareStream",
+    templateId: null,
+    accountMode: "existing",
+    debridAccountId: "acc",
+    newProvider: "torbox",
+    newApiKey: "",
+    newAccountName: "",
+  };
+
+  it("sends ownerUserId only when an admin picked someone", () => {
+    expect(toCreateAddonInput(v, "u2")).toMatchObject({
+      ownerUserId: "u2",
+      debridAccountId: "acc",
+    });
+    expect(toCreateAddonInput(v)).not.toHaveProperty("ownerUserId");
+  });
+});
+
 describe("defaultAccountName", () => {
   it("mirrors the server default", () => {
     expect(defaultAccountName("Alice", "torbox")).toBe("Alice · TorBox");
@@ -135,6 +159,50 @@ describe("toUpdateAccountInput", () => {
   it("never sends a limit for Real-Debrid", () => {
     const r = { name: "RD", provider: "realdebrid" as const, maxAddons: 1 };
     expect(toUpdateAccountInput(r, { name: "RD", apiKey: "", maxAddons: 4 })).toEqual({});
+  });
+});
+
+describe("pickerAccounts / pickerChoice", () => {
+  const full = (id: string, name: string) => ({
+    id,
+    name,
+    provider: "torbox" as const,
+    keyHint: "abcd",
+    createdAt: "2026-12-01T00:00:00Z",
+    addonCount: 2,
+    maxAddons: 2,
+  });
+
+  it("adds usage for accounts the caller can see; shared ones carry only full", () => {
+    const usable = [
+      { id: "own", name: "Mine", provider: "torbox" as const, access: "own" as const, full: false },
+      {
+        id: "g",
+        name: "Family",
+        provider: "torbox" as const,
+        access: "granted" as const,
+        full: false,
+      },
+    ];
+    const [own, shared] = pickerAccounts(usable, [full("own", "Mine")]);
+    expect(own).toMatchObject({ full: true, shared: false, capacity: { addonCount: 2 } });
+    expect(pickerChoice(own!)).toMatchObject({ disabled: true, usage: "Full · 2 / 2 people" });
+    expect(shared).toMatchObject({ full: false, shared: true, capacity: null });
+    expect(pickerChoice(shared!)).toMatchObject({
+      disabled: false,
+      usage: "Has room",
+      shared: true,
+    });
+    expect(firstAvailablePicker([own!, shared!])?.id).toBe("g");
+  });
+
+  it("keeps the addon's current shared account selectable even when full", () => {
+    const [g] = pickerAccounts(
+      [{ id: "g", name: "Family", provider: "torbox", access: "granted", full: true }],
+      [],
+    );
+    expect(pickerChoice(g!)).toMatchObject({ disabled: true, usage: "Full" });
+    expect(pickerChoice(g!, "g").disabled).toBe(false);
   });
 });
 

@@ -4,11 +4,10 @@ import { ThemeProvider } from "next-themes";
 import { AppFooter } from "@/components/app-footer";
 import { AppHeader } from "@/components/app-header";
 import { AppSidebar } from "@/components/app-sidebar";
-import { AdminOnlyNotice, NoAccessScreen } from "@/components/no-access";
+import { AdminRouteGate, NoAccessScreen } from "@/components/no-access";
 import { QueryError } from "@/components/query-error";
 import { Spinner } from "@/components/ui/spinner";
 import { meQuery, noAccess, useIsAdmin } from "@/lib/me";
-import { isAdminOnlyPath } from "@/lib/nav";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -90,8 +89,9 @@ function AppShell() {
       <SidebarInset className="min-w-0">
         <AppHeader />
         <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 p-4 md:p-6">
-          {/* admin pages never mount for users, so their admin-only requests never run */}
-          {!admin && isAdminOnlyPath(pathname) ? <AdminOnlyNotice /> : <Outlet />}
+          <AdminRouteGate admin={admin} pathname={pathname}>
+            <Outlet />
+          </AdminRouteGate>
         </main>
         <AppFooter />
       </SidebarInset>
