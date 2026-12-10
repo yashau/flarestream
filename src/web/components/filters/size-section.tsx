@@ -95,8 +95,10 @@ export const SizeSection = withFieldGroup({
               <FieldContent>
                 <FieldLabel htmlFor={`${id}-cached`}>Cached only</FieldLabel>
                 <FieldDescription>
-                  Hide results the debrid service reports as not cached, so everything starts
-                  instantly. Results with unknown status (all of Real-Debrid's) are kept.
+                  On: only results the debrid service already has, so everything starts instantly.
+                  Off on a TorBox account: uncached results are listed after cached ones, and
+                  playing one queues a download on TorBox that plays when it's ready (up to 5 per
+                  person per hour). Real-Debrid stays cached-only.
                 </FieldDescription>
               </FieldContent>
               <Switch
