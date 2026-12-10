@@ -7,12 +7,6 @@ exports[`manifest > matches the frozen snapshot (any change here is a reinstall 
     "configurationRequired": false,
   },
   "catalogs": [
-    "{"type":"movie","id":"fs.list.1","name":"My List 1","extra":[{"name":"skip"}],"showInHome":true}",
-    "{"type":"series","id":"fs.list.1","name":"My List 1","extra":[{"name":"skip"}],"showInHome":true}",
-    "{"type":"movie","id":"fs.list.2","name":"My List 2","extra":[{"name":"skip"}],"showInHome":true}",
-    "{"type":"series","id":"fs.list.2","name":"My List 2","extra":[{"name":"skip"}],"showInHome":true}",
-    "{"type":"movie","id":"fs.list.3","name":"My List 3","extra":[{"name":"skip"}],"showInHome":true}",
-    "{"type":"series","id":"fs.list.3","name":"My List 3","extra":[{"name":"skip"}],"showInHome":true}",
     "{"type":"movie","id":"fs.tmdb.trending","name":"Trending Movies","extra":[{"name":"genre","options":["Action","Adventure","Animation","Comedy","Crime","Documentary","Drama","Family","Fantasy","History","Horror","Music","Mystery","Romance","Science Fiction","TV Movie","Thriller","War","Western"]},{"name":"skip"}],"showInHome":true}",
     "{"type":"series","id":"fs.tmdb.trending","name":"Trending Series","extra":[{"name":"genre","options":["Action & Adventure","Animation","Comedy","Crime","Documentary","Drama","Family","Kids","Mystery","News","Reality","Sci-Fi & Fantasy","Soap","Talk","War & Politics","Western"]},{"name":"skip"}],"showInHome":true}",
     "{"type":"movie","id":"fs.tmdb.popular","name":"Popular Movies","extra":[{"name":"genre","options":["Action","Adventure","Animation","Comedy","Crime","Documentary","Drama","Family","Fantasy","History","Horror","Music","Mystery","Romance","Science Fiction","TV Movie","Thriller","War","Western"]},{"name":"skip"}],"showInHome":true}",
@@ -30,6 +24,12 @@ exports[`manifest > matches the frozen snapshot (any change here is a reinstall 
     "{"type":"movie","id":"fs.anime.top","name":"Anime: Top Movies","extra":[{"name":"genre","options":["Action","Adventure","Comedy","Drama","Ecchi","Fantasy","Horror","Mahou Shoujo","Mecha","Music","Mystery","Psychological","Romance","Sci-Fi","Slice of Life","Sports","Supernatural","Thriller"]},{"name":"skip"}],"showInHome":true}",
     "{"type":"series","id":"fs.anime.upcoming","name":"Anime: Upcoming","extra":[{"name":"genre","options":["Action","Adventure","Comedy","Drama","Ecchi","Fantasy","Horror","Mahou Shoujo","Mecha","Music","Mystery","Psychological","Romance","Sci-Fi","Slice of Life","Sports","Supernatural","Thriller"]},{"name":"skip"}],"showInHome":true}",
     "{"type":"series","id":"fs.tvmaze.schedule","name":"Airing Tonight","extra":[{"name":"genre","options":["US","GB","CA","AU","JP","KR","DE","FR"]}],"showInHome":true}",
+    "{"type":"movie","id":"fs.list.1","name":"My List 1","extra":[{"name":"skip"}],"showInHome":true}",
+    "{"type":"series","id":"fs.list.1","name":"My List 1","extra":[{"name":"skip"}],"showInHome":true}",
+    "{"type":"movie","id":"fs.list.2","name":"My List 2","extra":[{"name":"skip"}],"showInHome":true}",
+    "{"type":"series","id":"fs.list.2","name":"My List 2","extra":[{"name":"skip"}],"showInHome":true}",
+    "{"type":"movie","id":"fs.list.3","name":"My List 3","extra":[{"name":"skip"}],"showInHome":true}",
+    "{"type":"series","id":"fs.list.3","name":"My List 3","extra":[{"name":"skip"}],"showInHome":true}",
     "{"type":"movie","id":"fslib-library","name":"Debrid library","extra":[{"name":"search"},{"name":"skip"}],"showInHome":true}",
     "{"type":"series","id":"fslib-library","name":"Debrid library","extra":[{"name":"search"},{"name":"skip"}],"showInHome":true}",
     "{"type":"movie","id":"fs.tmdb.genre","name":"By Genre","extra":[{"name":"genre","isRequired":true,"options":["Action","Adventure","Animation","Comedy","Crime","Documentary","Drama","Family","Fantasy","History","Horror","Music","Mystery","Romance","Science Fiction","TV Movie","Thriller","War","Western"]},{"name":"skip"}],"showInHome":false}",
@@ -87,6 +87,6 @@ exports[`manifest > matches the frozen snapshot (any change here is a reinstall 
     "series",
     "anime",
   ],
-  "version": "0.2.0",
+  "version": "0.2.1",
 }
 `;

@@ -16,7 +16,7 @@
 import { CATALOGS, catalogGenres, type CatalogDef, type CatalogExtra } from "@shared/browse.ts";
 import { FSLIB_PREFIX } from "../library/groups.ts";
 
-export const ADDON_VERSION = "0.2.0";
+export const ADDON_VERSION = "0.2.1";
 
 /** ids the stream resource (top-level idPrefixes) and the meta resource accept */
 export const ADDON_ID_PREFIXES = [
