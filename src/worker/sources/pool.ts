@@ -61,11 +61,14 @@ export function createConnectionPool(limit: number, base: typeof fetch = fetch):
   return { run, fetch: pooledFetch, active: () => running };
 }
 
+/** key prefix of every source cache entry in KV */
+export const SOURCE_CACHE_PREFIX = "src:";
+
 /** A KV-backed SourceCache whose calls also go through the pool (KV calls are connections too). */
 export function pooledCache(
   ns: KVNamespace | undefined,
   pool: ConnectionPool,
-  prefix = "src:",
+  prefix = SOURCE_CACHE_PREFIX,
 ): SourceCache {
   const kv = createKvCache(ns, prefix);
   return {

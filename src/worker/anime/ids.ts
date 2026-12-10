@@ -12,7 +12,6 @@
  *   in KV as ANIME_ID_BUCKETS small buckets, so a lookup reads one bucket, not the file.
  *   Rebuilt in the background after ANIME_IDS_REFRESH_S.
  */
-import { createKvCache } from "../lib/kv-cache.ts";
 import { fetchJson, HttpError, MAX_OUTBOUND_CONNECTIONS, settledWithLimit } from "../lib/http.ts";
 
 export const ANIME_IDS_URL =
@@ -25,7 +24,7 @@ export const ANIME_IDS_REFRESH_S = 7 * 86_400;
 export const ANIME_IDS_TTL_S = 30 * 86_400;
 export const KITSU_MAPPING_TTL_S = 30 * 86_400;
 export const KITSU_MISS_TTL_S = 86_400;
-const PREFIX = "anime:ids:v1:";
+export const ANIME_IDS_PREFIX = "anime:ids:v1:";
 const BUILT_KEY = "built";
 const MEMO_MS = 10 * 60_000;
 
@@ -61,6 +60,14 @@ export interface AnimeIds {
 export interface LookupOptions {
   /** schedules a stale-index rebuild after the response (waitUntil); without it, inline */
   background?: (work: () => Promise<unknown>) => void;
+  /** never download the dataset: a missing index reads as empty (for cheap, optional lookups) */
+  readOnly?: boolean;
+}
+
+/** a JSON key/value store (KV, or a source's ctx.cache) */
+export interface AnimeIdStore {
+  get<T>(key: string): Promise<T | null>;
+  put<T>(key: string, value: T, ttlSeconds: number): Promise<void>;
 }
 
 export interface AnimeIdResolver {
@@ -70,7 +77,8 @@ export interface AnimeIdResolver {
 }
 
 export interface AnimeIdDeps {
-  cache?: KVNamespace;
+  /** where the index and Kitsu answers live (keys get the ANIME_IDS_PREFIX prefix) */
+  store?: AnimeIdStore;
   fetch?: typeof fetch;
   now?: () => number;
   datasetUrl?: string;
@@ -111,6 +119,25 @@ export function parseAnimeIds(data: unknown): AnimeEntry[] {
     });
   }
   return out;
+}
+
+/**
+ * AniList id of a TVDB season among a series' dataset entries: the entry of that season whose
+ * episode offset covers `episode` (split cours), else an absolutely numbered entry (season -1).
+ */
+export function anilistForSeason(
+  entries: AnimeEntry[],
+  season: number,
+  episode: number | null,
+): number | null {
+  const inSeason = entries
+    .filter((e) => e.season === season && e.anilist.length > 0)
+    .sort((a, b) => b.offset - a.offset);
+  const hit =
+    inSeason.find((e) => episode === null || e.offset < episode) ??
+    inSeason.at(-1) ??
+    entries.find((e) => e.season === -1 && e.anilist.length > 0);
+  return hit?.anilist[0] ?? null;
 }
 
 /** FNV-1a, so the bucket of a key is stable across isolates and deploys. */
@@ -174,7 +201,13 @@ export function parseKitsuMappings(data: unknown): KitsuMapping {
 type BuiltMarker = { at: number };
 
 export function createAnimeIdResolver(deps: AnimeIdDeps = {}): AnimeIdResolver {
-  const kv = createKvCache(deps.cache, PREFIX);
+  const store = deps.store;
+  const kv: AnimeIdStore = {
+    get: async <T>(key: string) => (store ? store.get<T>(ANIME_IDS_PREFIX + key) : null),
+    put: async (key, value, ttl) => {
+      if (store) await store.put(ANIME_IDS_PREFIX + key, value, ttl);
+    },
+  };
   const now = deps.now ?? Date.now;
   const doFetch = deps.fetch ?? fetch;
   const memo = new Map<number, { at: number; bucket: Record<string, AnimeEntry[]> }>();
@@ -204,20 +237,26 @@ export function createAnimeIdResolver(deps: AnimeIdDeps = {}): AnimeIdResolver {
     return building;
   }
 
-  async function ensureIndex(opts?: LookupOptions): Promise<void> {
+  /** false: there is no index (read-only lookups don't build one) */
+  async function ensureIndex(opts?: LookupOptions): Promise<boolean> {
     const built = await kv.get<BuiltMarker>(BUILT_KEY);
-    if (!built) return rebuildOnce();
+    if (opts?.readOnly) return built !== null;
+    if (!built) {
+      await rebuildOnce();
+      return true;
+    }
     if (now() - built.at > ANIME_IDS_REFRESH_S * 1000) {
       if (opts?.background) opts.background(() => rebuildOnce().catch(() => undefined));
       else await rebuildOnce();
     }
+    return true;
   }
 
   async function lookup(key: string, opts?: LookupOptions): Promise<AnimeEntry[]> {
     const n = bucketOf(key);
     const hit = memo.get(n);
     if (hit && now() - hit.at < MEMO_MS) return hit.bucket[key] ?? [];
-    await ensureIndex(opts);
+    if (!(await ensureIndex(opts))) return [];
     const bucket = (await kv.get<Record<string, AnimeEntry[]>>(`b${n}`)) ?? {};
     memo.set(n, { at: now(), bucket });
     return bucket[key] ?? [];

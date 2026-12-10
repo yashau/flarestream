@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { createKvCache } from "../lib/kv-cache.ts";
 import { memoryKv } from "../sources/fetch-mock.ts";
 import {
   ANIME_ID_BUCKETS,
+  anilistForSeason,
   ANIME_IDS_REFRESH_S,
   bucketOf,
   buildBuckets,
@@ -60,6 +62,22 @@ describe("anime id dataset", () => {
     expect(parseKitsuMappings(KITSU)).toEqual({ anidb: 3, mal: 1225, anilist: 1225, tvdb: 70973 });
     expect(parseKitsuMappings(null)).toEqual({ anidb: null, mal: null, anilist: null, tvdb: null });
   });
+
+  it("picks the AniList id of a TVDB season, split cours by episode", () => {
+    const entries = parseAnimeIds({
+      "10": { tvdb_id: 5, tvdb_season: 1, tvdb_epoffset: 0, anilist_id: 100 },
+      "11": { tvdb_id: 5, tvdb_season: 2, tvdb_epoffset: 0, anilist_id: 200 },
+      "12": { tvdb_id: 5, tvdb_season: 2, tvdb_epoffset: 12, anilist_id: 201 },
+      "13": { tvdb_id: 5, tvdb_season: 0, tvdb_epoffset: 0, anilist_id: 900 },
+    });
+    expect(anilistForSeason(entries, 1, 3)).toBe(100);
+    expect(anilistForSeason(entries, 2, 12)).toBe(200);
+    expect(anilistForSeason(entries, 2, 13)).toBe(201);
+    expect(anilistForSeason(entries, 2, null)).toBe(201);
+    expect(anilistForSeason(entries, 3, 1)).toBeNull();
+    const absolute = parseAnimeIds({ "69": { tvdb_id: 81797, tvdb_season: -1, anilist_id: 21 } });
+    expect(anilistForSeason(absolute, 4, 90)).toBe(21);
+  });
 });
 
 describe("anime id resolver", () => {
@@ -73,7 +91,7 @@ describe("anime id resolver", () => {
     });
     const cache = memoryKv();
     const resolver = createAnimeIdResolver({
-      cache,
+      store: createKvCache(cache),
       fetch: fetch as unknown as typeof globalThis.fetch,
       now: () => now,
       datasetUrl: "https://data.example/anime_ids.json",
@@ -104,6 +122,14 @@ describe("anime id resolver", () => {
       ANIME_ID_BUCKETS,
     );
     expect((await resolver.byTvdb(81797))[0]).toMatchObject({ anidb: 69, season: -1 });
+  });
+
+  it("never downloads the dataset for read-only lookups", async () => {
+    const { fetch, resolver } = setup();
+    expect(await resolver.byTvdb(81797, { readOnly: true })).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+    await resolver.byKitsu(7442);
+    expect((await resolver.byTvdb(81797, { readOnly: true }))[0]).toMatchObject({ anidb: 69 });
   });
 
   it("returns null for unknown Kitsu ids and remembers the miss", async () => {

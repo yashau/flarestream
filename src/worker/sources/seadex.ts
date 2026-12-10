@@ -8,11 +8,20 @@
  */
 import {
   SEADEX_DEFAULT_URL,
+  SOURCE_CONFIG_SCHEMAS,
   SOURCE_TIMEOUT_DEFAULT_MS,
   type SourceConfigOf,
 } from "@shared/sources.ts";
-import type { MediaMeta, SourceContext, SourceProvider, SourceResult } from "../core/types.ts";
+import { anilistForSeason, createAnimeIdResolver } from "../anime/ids.ts";
+import type {
+  MediaMeta,
+  MediaRequest,
+  SourceContext,
+  SourceProvider,
+  SourceResult,
+} from "../core/types.ts";
 import { fetchJson } from "../lib/http.ts";
+import type { RankHintProvider } from "./hints.ts";
 import { normalizeInfoHash } from "./infohash.ts";
 import type { SourceFactory } from "./registry.ts";
 
@@ -118,6 +127,36 @@ export interface SeadexSource extends SourceProvider {
   bestGroups(anilistId: number, signal?: AbortSignal): Promise<SeadexHints>;
 }
 
+/**
+ * AniList id of the request: from the meta (kitsu requests), else from the series' TVDB id
+ * and season through the anime id index, only when that index is already built (no download).
+ */
+export async function anilistIdFor(
+  ctx: Pick<SourceContext, "fetch" | "cache">,
+  meta: MediaMeta,
+  req: MediaRequest,
+): Promise<number | null> {
+  if (meta.anilistId != null) return meta.anilistId;
+  const tvdbId = meta.tvdbId ?? req.tvdbId;
+  if (req.type !== "series" || req.season === null || !tvdbId) return null;
+  const ids = createAnimeIdResolver({ store: ctx.cache, fetch: ctx.fetch });
+  const entries = await ids.byTvdb(tvdbId, { readOnly: true });
+  return anilistForSeason(entries, req.season, req.episode);
+}
+
+/** Rank hint (hints.ts): SeaDex's best groups first, then its alternatives. */
+export const seadexRankHint: RankHintProvider = async (spec, ctx, meta, req, signal) => {
+  const config = SOURCE_CONFIG_SCHEMAS.seadex.safeParse(spec.config);
+  if (!config.success) return null;
+  const anilistId = await anilistIdFor(ctx, meta, req);
+  if (anilistId == null) return null;
+  const groups = await createSeadexClient(config.data, ctx, spec.name).bestGroups(
+    anilistId,
+    signal,
+  );
+  return groups.best.length + groups.alternatives.length > 0 ? { preferGroups: groups } : null;
+};
+
 /** Registry factory (see registry.ts). */
 export const createSeadexSource: SourceFactory<"seadex"> = (config, _secret, ctx, spec) => ({
   ...createSeadexClient(config, ctx, spec.name),
@@ -157,8 +196,8 @@ export function createSeadexClient(
     async bestGroups(anilistId, signal) {
       return hintsFrom(await torrents(anilistId, signal));
     },
-    async search(meta, _req, signal) {
-      const anilistId = meta.anilistId;
+    async search(meta, req, signal) {
+      const anilistId = await anilistIdFor(ctx, meta, req);
       if (anilistId == null) return [];
       const out: SourceResult[] = [];
       for (const t of await torrents(anilistId, signal)) {

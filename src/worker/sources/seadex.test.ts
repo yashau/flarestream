@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { MediaMeta, MediaRequest, SourceCache } from "../core/types.ts";
 import { parseRelease } from "../engine/title.ts";
-import { createSeadexClient } from "./seadex.ts";
+import { createAnimeIdResolver } from "../anime/ids.ts";
+import { anilistIdFor, createSeadexClient, seadexRankHint } from "./seadex.ts";
+import { testSourceCtx } from "./test-ctx.ts";
 
 const H1 = "4bbbbf109278448aab03abab49608c7bfe34d3a4";
 const H2 = "98b93566867dad64053811ae5da3a032cb2edfa5";
@@ -176,5 +178,48 @@ describe("seadex source", () => {
       },
     );
     await expect(failing.search(meta, req, new AbortController().signal)).rejects.toThrow(/SeaDex/);
+  });
+});
+
+describe("seadex rank hint", () => {
+  function ctxWith() {
+    const cache = memoryCache();
+    const fetch = vi.fn(async (input: string | URL) =>
+      String(input).startsWith("https://data.example/")
+        ? Response.json({ "5": { tvdb_id: 81189, tvdb_season: 2, anilist_id: 154587 } })
+        : Response.json(body),
+    );
+    const ctx = { fetch: fetch as unknown as typeof globalThis.fetch, cache };
+    return { ctx, fetch };
+  }
+
+  it("gives SeaDex groups for the AniList id of the meta", async () => {
+    const { ctx } = ctxWith();
+    const hint = await seadexRankHint(
+      { id: "s", kind: "seadex", name: "SeaDex", config: {}, secret: null },
+      testSourceCtx(ctx).ctx,
+      meta,
+      req,
+      new AbortController().signal,
+    );
+    expect(hint).toEqual({
+      preferGroups: { best: ["GroupA", "GroupB"], alternatives: ["GroupC"] },
+    });
+  });
+
+  it("finds the AniList id of a tvdb series season only in an already built index", async () => {
+    const { ctx, fetch } = ctxWith();
+    const plain = { ...meta, anilistId: null, tvdbId: 81189 };
+    const ttReq = { ...req, rawId: "tt0903747:2:3", imdbId: "tt0903747", season: 2, episode: 3 };
+    expect(await anilistIdFor(ctx, plain, ttReq)).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    await createAnimeIdResolver({
+      store: ctx.cache,
+      fetch: ctx.fetch,
+      datasetUrl: "https://data.example/anime_ids.json",
+    }).byTvdb(81189);
+    expect(await anilistIdFor(ctx, plain, ttReq)).toBe(154587);
+    expect(await anilistIdFor(ctx, plain, { ...ttReq, season: 1 })).toBeNull();
+    expect(await anilistIdFor(ctx, { ...plain, tvdbId: null }, ttReq)).toBeNull();
   });
 });
