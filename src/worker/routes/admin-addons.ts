@@ -22,7 +22,9 @@ import {
   sealNewAccount,
 } from "./account-capacity.ts";
 import { apiError, isoNow, originOf, parseBody, type C, type ServerCtx } from "./context.ts";
-import { openAccount } from "./debrid-account.ts";
+import { isAdmin, ownerFilter, ownerForCreate, requireAdmin } from "../auth/users.ts";
+import { openAddonAccount } from "./debrid-account.ts";
+import { accountUsable, loadOwnership, ownerRef, visibleAddon } from "./ownership.ts";
 import { addonDto } from "./dto.ts";
 import { libraryMappingResponse } from "./library-diagnostic.ts";
 import { sourceSummary } from "../sources/run.ts";
@@ -52,25 +54,54 @@ function fillDays(rows: DailyStat[], nowMs: number, days: number): DailyStat[] {
 export function addonRoutes(sc: ServerCtx) {
   const r = new Hono<HonoEnv>();
 
-  async function templateFilters(repo: Repo, templateId: string): Promise<FilterProfile | null> {
+  /**
+   * A template's filters when `ownerUserId`'s addon may use it: a builtin, or a stored
+   * template of theirs (an admin may use any). undefined: no such template it may use.
+   */
+  async function templateFor(
+    c: C,
+    repo: Repo,
+    templateId: string,
+    ownerUserId: string,
+  ): Promise<FilterProfile | undefined> {
     const builtin = sc.deps.builtinTemplates.find((t) => t.id === templateId);
     if (builtin) return builtin.filters;
-    return (await repo.getTemplate(templateId))?.filters ?? null;
+    const t = await repo.getTemplate(templateId);
+    if (!t || (!isAdmin(c) && t.ownerUserId !== ownerUserId)) return undefined;
+    return t.filters;
   }
 
   async function one(c: C, repo: Repo, rec: AddonRecord) {
-    const stats = await repo.summaryStats(statsSince(sc.now(), STATS_DEFAULT_DAYS), rec.id);
-    return addonDto(rec, originOf(c), stats.get(rec.id));
+    const [stats, o] = await Promise.all([
+      repo.summaryStats(statsSince(sc.now(), STATS_DEFAULT_DAYS), rec.id),
+      loadOwnership(repo),
+    ]);
+    return addonDto(rec, originOf(c), stats.get(rec.id), {
+      owner: ownerRef(o, rec.ownerUserId),
+      accountUsable: accountUsable(o, rec.ownerUserId, rec.debridAccountId),
+    });
   }
 
   r.get("/", async (c) => {
+    const filter = ownerFilter(c);
+    if (!filter.ok) return apiError(c, 403, "you can only list your own addons");
     const repo = sc.repo(c.env);
-    const [addons, stats] = await Promise.all([
+    const [addons, stats, o] = await Promise.all([
       repo.listAddons(),
       repo.summaryStats(statsSince(sc.now(), STATS_DEFAULT_DAYS)),
+      loadOwnership(repo),
     ]);
     const origin = originOf(c);
-    return c.json(addons.map((a) => addonDto(a, origin, stats.get(a.id))));
+    return c.json(
+      addons
+        .filter((a) => !filter.owner || a.ownerUserId === filter.owner)
+        .map((a) =>
+          addonDto(a, origin, stats.get(a.id), {
+            owner: ownerRef(o, a.ownerUserId),
+            accountUsable: accountUsable(o, a.ownerUserId, a.debridAccountId),
+          }),
+        ),
+    );
   });
 
   r.post("/", async (c) => {
@@ -78,13 +109,25 @@ export function addonRoutes(sc: ServerCtx) {
     if (!body.ok) return body.res;
     const input = body.data;
     const repo = sc.repo(c.env);
-    if (input.debridAccountId !== undefined && !(await repo.getAccount(input.debridAccountId))) {
+    const owner = await ownerForCreate(c, repo, input.ownerUserId);
+    if (!owner.ok) return apiError(c, owner.status, owner.error);
+    const ownerUserId = owner.ownerUserId;
+    if (
+      input.debridAccountId !== undefined &&
+      !(await repo.getUsableAccount(ownerUserId, input.debridAccountId))
+    ) {
       return apiError(c, 400, "unknown debrid account");
     }
     let filters: FilterProfile = DEFAULT_FILTERS;
+    const fromTemplate = input.templateId
+      ? await templateFor(c, repo, input.templateId, ownerUserId)
+      : undefined;
+    // a stored template the owner may not use is refused even when filters are given
+    if (input.templateId && !fromTemplate && (await repo.getTemplate(input.templateId))) {
+      return apiError(c, 400, "unknown template");
+    }
     if (input.filters) filters = input.filters;
     else if (input.templateId) {
-      const fromTemplate = await templateFilters(repo, input.templateId);
       if (!fromTemplate) return apiError(c, 400, "unknown template");
       filters = fromTemplate;
     }
@@ -102,6 +145,7 @@ export function addonRoutes(sc: ServerCtx) {
       createdAt: now,
       updatedAt: now,
       lastSeenAt: null,
+      ownerUserId,
     };
     if (input.newAccount) {
       const { provider, apiKey, name } = input.newAccount;
@@ -113,6 +157,7 @@ export function addonRoutes(sc: ServerCtx) {
             provider,
             apiKey,
             maxAddons: initialMaxAddons(provider),
+            ownerUserId,
           },
           c.env.ENCRYPTION_KEY,
           now,
@@ -129,19 +174,26 @@ export function addonRoutes(sc: ServerCtx) {
       const refusal = await capacityRefusal(repo, rec.debridAccountId);
       return apiError(c, refusal.status, refusal.message);
     }
-    return c.json(addonDto(rec, originOf(c), EMPTY_SUMMARY), 201);
+    const o = await loadOwnership(repo);
+    return c.json(
+      addonDto(rec, originOf(c), EMPTY_SUMMARY, {
+        owner: ownerRef(o, ownerUserId),
+        accountUsable: true,
+      }),
+      201,
+    );
   });
 
   r.get("/:id", async (c) => {
     const repo = sc.repo(c.env);
-    const rec = await repo.getAddon(c.req.param("id"));
+    const rec = await visibleAddon(c, repo, c.req.param("id"));
     if (!rec) return apiError(c, 404, "addon not found");
     return c.json(await one(c, repo, rec));
   });
 
   r.patch("/:id", async (c) => {
     const repo = sc.repo(c.env);
-    const cur = await repo.getAddon(c.req.param("id"));
+    const cur = await visibleAddon(c, repo, c.req.param("id"));
     if (!cur) return apiError(c, 404, "addon not found");
     const body = await parseBody(c, updateAddonSchema);
     if (!body.ok) return body.res;
@@ -149,9 +201,17 @@ export function addonRoutes(sc: ServerCtx) {
     if (
       patch.debridAccountId !== undefined &&
       patch.debridAccountId !== cur.debridAccountId &&
-      !(await repo.getAccount(patch.debridAccountId))
+      !(await repo.getUsableAccount(cur.ownerUserId, patch.debridAccountId))
     ) {
       return apiError(c, 400, "unknown debrid account");
+    }
+    if (
+      patch.templateId &&
+      patch.templateId !== cur.templateId &&
+      (await repo.getTemplate(patch.templateId)) &&
+      !(await templateFor(c, repo, patch.templateId, cur.ownerUserId))
+    ) {
+      return apiError(c, 400, "unknown template");
     }
     const next: AddonRecord = { ...cur, updatedAt: isoNow(sc) };
     if (patch.name !== undefined) next.name = patch.name;
@@ -171,7 +231,9 @@ export function addonRoutes(sc: ServerCtx) {
   });
 
   r.delete("/:id", async (c) => {
-    if (!(await sc.repo(c.env).deleteAddon(c.req.param("id")))) {
+    const repo = sc.repo(c.env);
+    const id = c.req.param("id");
+    if (!(await visibleAddon(c, repo, id)) || !(await repo.deleteAddon(id))) {
       return apiError(c, 404, "addon not found");
     }
     return c.json({ ok: true as const });
@@ -179,20 +241,21 @@ export function addonRoutes(sc: ServerCtx) {
 
   r.post("/:id/rotate-token", async (c) => {
     const repo = sc.repo(c.env);
-    const cur = await repo.getAddon(c.req.param("id"));
+    const cur = await visibleAddon(c, repo, c.req.param("id"));
     if (!cur) return apiError(c, 404, "addon not found");
     const next = { ...cur, token: newToken(), updatedAt: isoNow(sc) };
     await repo.updateAddon(next);
     return c.json(await one(c, repo, next));
   });
 
-  // the library catalog's title mapping, with a fresh lookup per unmapped item (routes/library-diagnostic.ts)
-  r.get("/:id/library-mapping", (c) => libraryMappingResponse(c, sc));
+  // the library catalog's title mapping, with a fresh lookup per unmapped item
+  // (routes/library-diagnostic.ts): a diagnostic, admins only
+  r.get("/:id/library-mapping", requireAdmin, (c) => libraryMappingResponse(c, sc));
 
   r.get("/:id/stats", async (c) => {
     const repo = sc.repo(c.env);
     const id = c.req.param("id");
-    if (!(await repo.getAddon(id))) return apiError(c, 404, "addon not found");
+    if (!(await visibleAddon(c, repo, id))) return apiError(c, 404, "addon not found");
     const q = c.req.query("days");
     const n = q === undefined ? STATS_DEFAULT_DAYS : Number(q);
     if (!Number.isInteger(n) || n < 1 || n > STATS_MAX_DAYS) {
@@ -223,21 +286,22 @@ export function addonRoutes(sc: ServerCtx) {
   r.get("/:id/devices", async (c) => {
     const repo = sc.repo(c.env);
     const id = c.req.param("id");
-    if (!(await repo.getAddon(id))) return apiError(c, 404, "addon not found");
+    if (!(await visibleAddon(c, repo, id))) return apiError(c, 404, "addon not found");
     const res: AddonDevices = { addonId: id, devices: await repo.listDevices(id) };
     return c.json(res);
   });
 
   r.get("/:id/preview", async (c) => {
     const repo = sc.repo(c.env);
-    const addon = await repo.getAddon(c.req.param("id"));
+    const addon = await visibleAddon(c, repo, c.req.param("id"));
     if (!addon) return apiError(c, 404, "addon not found");
     const type = c.req.query("type");
     const id = c.req.query("id");
     if (!type || !id) return apiError(c, 400, "type and id query parameters are required");
     const req = sc.deps.integrations.parseMediaRequest(type, id);
     if (!req) return apiError(c, 400, "unsupported type or id");
-    const opened = await openAccount(c.env, repo, addon.debridAccountId);
+    // the same account resolution as the addon's own stream requests (grants, disabled owner)
+    const opened = await openAddonAccount(c.env, repo, addon);
     if (!opened.ok) return apiError(c, 400, opened.message);
     const started = sc.now();
     const out = await searchStreams({

@@ -4,6 +4,8 @@
 import { Hono } from "hono";
 import type { ApiError } from "@shared/api.ts";
 import { accessAuth, createAccessVerifier } from "./auth/access.ts";
+import { currentUser, requireAdmin } from "./auth/users.ts";
+import { meRoutes, userRoutes } from "./routes/admin-users.ts";
 import { D1Repo } from "./db/d1-repo.ts";
 import type { AppDeps, AppOptions } from "./deps.ts";
 import { deployScoped, deployScopedEdge } from "./lib/deploy-cache.ts";
@@ -19,6 +21,13 @@ import { sourceRoutes } from "./routes/admin-sources.ts";
 import { warmupRoutes } from "./routes/admin-warmup.ts";
 import { defer, type ServerCtx } from "./routes/context.ts";
 import { corsHeaders, stremioRoutes } from "./routes/stremio.ts";
+
+/**
+ * /api areas only admins reach. Also admin-only, per route: /api/accounts/:id/cleanup*
+ * (admin-cleanup.ts), /api/addons/:id/library-mapping and /api/addons/:id/anime-meta
+ * (diagnostics). Every other route is per user: rows scoped by owner (routes/ownership.ts).
+ */
+export const ADMIN_ONLY_AREAS = ["instance", "sources", "diagnostics", "warmup", "users"];
 
 export function createApp(deps: AppDeps, opts: AppOptions = {}) {
   const edgeCache = opts.edgeCache ?? defaultEdgeCache;
@@ -57,12 +66,28 @@ export function createApp(deps: AppDeps, opts: AppOptions = {}) {
 
   app.route("/u", stremioRoutes(sc));
 
-  app.use("/api/*", accessAuth(verifier));
   app.use("/api/*", async (c, next) => {
     await next();
     c.res.headers.set("Cache-Control", "no-store");
   });
+  // Access proves an identity; the users table decides whether it gets in (auth/users.ts):
+  // every /api route below answers the "no access" 403 to an unknown or disabled email
+  app.use("/api/*", accessAuth(verifier));
+  app.use(
+    "/api/*",
+    currentUser(
+      (env) => sc.repo(env),
+      () => sc.now(),
+    ),
+  );
+  // instance-wide areas: admins only (per-user areas scope rows by owner in their routes)
+  for (const area of ADMIN_ONLY_AREAS) {
+    app.use(`/api/${area}`, requireAdmin);
+    app.use(`/api/${area}/*`, requireAdmin);
+  }
   app.get("/api/health", (c) => c.json({ ok: true }));
+  app.route("/api/me", meRoutes(sc));
+  app.route("/api/users", userRoutes(sc));
   app.route("/api/instance", instanceRoutes(sc, { fetch: opts.diagnosticsFetch }));
   app.route("/api/accounts", accountRoutes(sc));
   app.route("/api/accounts", cleanupRoutes(sc));

@@ -20,6 +20,7 @@ import type {
 import { MemoryRepo } from "../db/memory-repo.ts";
 import { createSource } from "../sources/registry.ts";
 import type { AccountRecord, AddonRecord } from "../db/repo.ts";
+import { BOOTSTRAP_USER_ID } from "../db/user-store.ts";
 import type { SourceRecord } from "../db/source-store.ts";
 import type { AppDeps, AppOptions } from "../deps.ts";
 import { bytesToBase64, encryptSecret } from "../lib/crypto.ts";
@@ -260,6 +261,8 @@ export function harness(
     /** fetch for the provider checks (/api/diagnostics) */
     diagnosticsFetch?: AppOptions["diagnosticsFetch"];
     warmupWaitMs?: AppOptions["warmupWaitMs"];
+    /** fetch for the Access JWKS (tests that sign their own Access tokens) */
+    jwksFetch?: AppOptions["jwksFetch"];
     env?: Partial<AppEnv>;
     edgeCache?: boolean;
     /** false: start without the default configured source (indexerSource) */
@@ -284,6 +287,7 @@ export function harness(
       edgeCache: () => (opts.edgeCache === false ? null : edge),
       diagnosticsFetch: opts.diagnosticsFetch,
       warmupWaitMs: opts.warmupWaitMs,
+      jwksFetch: opts.jwksFetch,
     });
   let app = build();
   const env = makeEnv({ ACCESS_TEAM_DOMAIN: "", ...opts.env });
@@ -331,6 +335,7 @@ export async function seedAccount(
     keyHint: API_KEY.slice(-4),
     createdAt: new Date(T0).toISOString(),
     maxAddons: 10,
+    ownerUserId: BOOTSTRAP_USER_ID,
     ...over,
   };
   await repo.insertAccount(rec);
@@ -356,6 +361,7 @@ export async function seedAddon(
     createdAt: new Date(T0).toISOString(),
     updatedAt: new Date(T0).toISOString(),
     lastSeenAt: null,
+    ownerUserId: BOOTSTRAP_USER_ID,
     ...over,
   };
   if (!(await repo.insertAddon(rec))) throw new Error(`seed: ${rec.debridAccountId} is full`);

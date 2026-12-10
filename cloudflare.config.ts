@@ -26,6 +26,15 @@ const DOMAINS = (configEnv?.FLARESTREAM_DOMAIN ?? "")
   .map((d) => d.trim())
   .filter((d) => d !== "");
 
+/**
+ * Optional: the only email that may claim the bootstrap admin (src/worker/auth/users.ts), from
+ * the environment like FLARESTREAM_DOMAIN (e.g. in `mise.local.toml`):
+ *   FLARESTREAM_BOOTSTRAP_ADMIN_EMAIL = "owner@example.com"
+ * Not a secret (deployed as a plain-text variable). Unset: the first person to sign in after
+ * migration 0016 claims it, so sign in once before letting everyone through Access.
+ */
+const BOOTSTRAP_ADMIN_EMAIL = configEnv?.FLARESTREAM_BOOTSTRAP_ADMIN_EMAIL?.trim() ?? "";
+
 export default defineConfig(({ mode }) => ({
   worker: {
     name: "flarestream",
@@ -54,6 +63,9 @@ export default defineConfig(({ mode }) => ({
       // Cloudflare Access (admin gate). Team domain like "myteam.cloudflareaccess.com".
       ACCESS_TEAM_DOMAIN: bindings.secret(),
       ACCESS_AUD: bindings.secret(),
+      ...(BOOTSTRAP_ADMIN_EMAIL
+        ? { BOOTSTRAP_ADMIN_EMAIL: bindings.text(BOOTSTRAP_ADMIN_EMAIL) }
+        : {}),
       // 32 random bytes, base64. Encrypts debrid API keys at rest in D1.
       ENCRYPTION_KEY: bindings.secret(),
       // Instance-wide integrations: one key each.

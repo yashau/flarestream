@@ -36,6 +36,7 @@ async function seeded(repo: Repo): Promise<() => Promise<string | null | undefin
     keyHint: "abcd",
     createdAt: T0,
     maxAddons: 2,
+    ownerUserId: "bootstrap",
   });
   await repo.insertAddon({
     id: "ad1",
@@ -50,6 +51,7 @@ async function seeded(repo: Repo): Promise<() => Promise<string | null | undefin
     createdAt: T0,
     updatedAt: T0,
     lastSeenAt: null,
+    ownerUserId: "bootstrap",
   });
   return async () => (await repo.getAddonByToken("tok1"))?.sourcesStamp;
 }
@@ -92,9 +94,18 @@ describe.each(repos)("sources stamp (%s)", (_name, make) => {
 
 describe("sources stamp before migration 0012 is applied", () => {
   it("still reads addons (the count and newest edit) instead of failing every request", async () => {
-    const repo = new D1Repo(adapter(freshDb("0012")));
-    const stamp = await seeded(repo);
+    // the schema of then: no revision counter (0012) and no owners (0016), rows written raw
+    const db = freshDb("0012");
+    db.exec(`INSERT INTO debrid_accounts (id, name, provider, api_key_enc, key_hint, created_at)
+      VALUES ('acc1', 'TorBox', 'torbox', 'enc', 'abcd', '${T0}')`);
+    db.exec(`INSERT INTO addons (id, token, name, recipient, debrid_account_id, filters, created_at, updated_at)
+      VALUES ('ad1', 'tok1', 'FlareStream', 'Alice', 'acc1', '{}', '${T0}', '${T0}')`);
+    const repo = new D1Repo(adapter(db));
+    const stamp = async () => (await repo.getAddonByToken("tok1"))?.sourcesStamp;
     expect(await stamp()).toBe("0|");
+    // before 0016 every addon reads as the bootstrap admin's, its account usable as before
+    expect((await repo.getAddonByToken("tok1"))?.ownerUserId).toBe("bootstrap");
+    expect((await repo.getUsableAccount("bootstrap", "acc1"))?.id).toBe("acc1");
     await repo.insertSource(src());
     expect(await stamp()).toBe(`1|${T0}`);
   });

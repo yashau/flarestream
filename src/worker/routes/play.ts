@@ -27,7 +27,7 @@ import { pinAfterPlay } from "../pack-pin.ts";
 import { precacheNext } from "../precache-next.ts";
 import { errorMessage, redact } from "../lib/env.ts";
 import { defer, originOf, type C, type ServerCtx } from "./context.ts";
-import { openAccount } from "./debrid-account.ts";
+import { openAddonAccount } from "./debrid-account.ts";
 import { PLAY_DEDUPE_S, recordEvent, recordEventOnce } from "./events.ts";
 import { STATUS_VIDEOS, statusVideoFor } from "./status.ts";
 
@@ -263,7 +263,7 @@ async function resolveTarget(
   addon: AddonRecord,
   target: PlayTarget,
 ): Promise<ResolveResult> {
-  const opened = await openAccount(c.env, repo, addon.debridAccountId);
+  const opened = await openAddonAccount(c.env, repo, addon);
   if (!opened.ok) return { status: "error", message: opened.message };
   const { account } = opened;
   try {

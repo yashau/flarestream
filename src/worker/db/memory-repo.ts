@@ -27,6 +27,27 @@ import {
 import { MemoryDeviceStore, type DeviceSighting } from "./device-store.ts";
 import { MemoryPackPinStore } from "./pack-pin-store.ts";
 import { MemorySourceStore, type SourceRecord } from "./source-store.ts";
+import {
+  BOOTSTRAP_USER_ID,
+  type ClaimMode,
+  type DeleteUserResult,
+  type Grant,
+  type UserRecord,
+} from "./user-store.ts";
+
+/** the row migration 0016 creates */
+export function bootstrapUser(): UserRecord {
+  const at = "2026-01-01T00:00:00.000Z";
+  return {
+    id: BOOTSTRAP_USER_ID,
+    email: null,
+    nickname: "Owner",
+    role: "admin",
+    disabled: false,
+    createdAt: at,
+    updatedAt: at,
+  };
+}
 
 export class MemoryRepo implements Repo {
   accounts = new Map<string, AccountRecord>();
@@ -117,6 +138,110 @@ export class MemoryRepo implements Repo {
     return this.sourceStore.setSourceLastTest(id, test);
   }
 
+  users = new Map<string, UserRecord>([[BOOTSTRAP_USER_ID, bootstrapUser()]]);
+  grants: (Grant & { createdAt: string })[] = [];
+
+  async listUsers() {
+    return [...this.users.values()]
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+      .map((u) => ({
+        ...u,
+        counts: {
+          addons: [...this.addons.values()].filter((x) => x.ownerUserId === u.id).length,
+          templates: [...this.templates.values()].filter((x) => x.ownerUserId === u.id).length,
+          accounts: [...this.accounts.values()].filter((x) => x.ownerUserId === u.id).length,
+        },
+      }));
+  }
+  async getUser(id: string) {
+    const u = this.users.get(id);
+    return u ? { ...u } : null;
+  }
+  async getUserByEmail(email: string) {
+    const e = email.trim().toLowerCase();
+    const u = [...this.users.values()].find((x) => x.email?.toLowerCase() === e);
+    return u ? { ...u } : null;
+  }
+  async insertUser(rec: UserRecord) {
+    const email = rec.email?.trim().toLowerCase() ?? null;
+    if (this.users.has(rec.id) || (email !== null && (await this.getUserByEmail(email)))) {
+      throw new Error("UNIQUE constraint failed: users");
+    }
+    this.users.set(rec.id, { ...rec, email });
+  }
+  #leavesNoAdmin(id: string, next: UserRecord | null) {
+    const cur = this.users.get(id);
+    if (!cur || cur.role !== "admin" || cur.disabled) return false;
+    if (next && next.role === "admin" && !next.disabled) return false;
+    return ![...this.users.values()].some((u) => u.id !== id && u.role === "admin" && !u.disabled);
+  }
+  async updateUser(rec: UserRecord) {
+    const cur = this.users.get(rec.id);
+    if (!cur) return false;
+    if (this.#leavesNoAdmin(rec.id, rec)) throw new Error("last admin");
+    this.users.set(rec.id, { ...cur, ...rec, email: cur.email, createdAt: cur.createdAt });
+    return true;
+  }
+  async claimBootstrap(email: string, now: string, mode: ClaimMode) {
+    const b = this.users.get(BOOTSTRAP_USER_ID);
+    if (!b || b.email !== null || b.role !== "admin" || b.disabled) return false;
+    const humanAdmin = [...this.users.values()].some((u) => u.role === "admin" && u.email);
+    if (mode === "first-sign-in" && humanAdmin) return false;
+    this.users.set(b.id, { ...b, email: email.trim().toLowerCase(), updatedAt: now });
+    return true;
+  }
+  async countActiveAdmins() {
+    return [...this.users.values()].filter((u) => u.role === "admin" && !u.disabled).length;
+  }
+  async listGrants() {
+    return this.grants.map(({ userId, accountId }) => ({ userId, accountId }));
+  }
+  async setGrants(userId: string, accountIds: string[], now: string) {
+    if (!this.users.has(userId) || accountIds.some((id) => !this.accounts.has(id))) {
+      throw new Error("FOREIGN KEY constraint failed");
+    }
+    this.grants = [
+      ...this.grants.filter((g) => g.userId !== userId),
+      ...[...new Set(accountIds)].map((accountId) => ({ userId, accountId, createdAt: now })),
+    ];
+  }
+  async deleteUserCascade(id: string): Promise<DeleteUserResult> {
+    if (!this.users.has(id)) return { ok: false, reason: "not-found" };
+    const owned = new Set(
+      [...this.accounts.values()].filter((a) => a.ownerUserId === id).map((a) => a.id),
+    );
+    const inUse = [
+      ...new Set(
+        [...this.addons.values()]
+          .filter((d) => d.ownerUserId !== id && owned.has(d.debridAccountId))
+          .map((d) => d.debridAccountId),
+      ),
+    ].sort();
+    if (inUse.length > 0) return { ok: false, reason: "accounts-in-use", accountIds: inUse };
+    if (this.#leavesNoAdmin(id, null)) throw new Error("last admin");
+    for (const a of this.addons.values()) {
+      if (a.ownerUserId === id) await this.deleteAddon(a.id);
+    }
+    for (const t of this.templates.values()) {
+      if (t.ownerUserId === id) this.templates.delete(t.id);
+    }
+    this.grants = this.grants.filter((g) => g.userId !== id);
+    for (const accountId of owned) await this.deleteAccount(accountId);
+    this.users.delete(id);
+    return { ok: true };
+  }
+
+  async getUsableAccount(userId: string, accountId: string) {
+    const user = this.users.get(userId);
+    const acc = this.accounts.get(accountId);
+    if (!user || user.disabled || !acc) return null;
+    const granted = this.grants.some((g) => g.userId === userId && g.accountId === accountId);
+    return acc.ownerUserId === userId || granted ? { ...acc } : null;
+  }
+  async setDefaultTemplate(id: string | null) {
+    for (const t of this.templates.values()) t.isDefault = t.id === id;
+  }
+
   async listAccounts() {
     return [...this.accounts.values()].map((a) => ({
       ...a,
@@ -138,6 +263,7 @@ export class MemoryRepo implements Repo {
   async deleteAccount(id: string) {
     if (await this.countAddonsUsingAccount(id)) throw new Error("FOREIGN KEY constraint failed");
     this.library.deleteAccount(id);
+    this.grants = this.grants.filter((g) => g.accountId !== id);
     return this.accounts.delete(id);
   }
   async countAddonsUsingAccount(id: string) {

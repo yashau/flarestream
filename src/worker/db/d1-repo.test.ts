@@ -25,6 +25,7 @@ function addon(over: Partial<AddonRecord> = {}): AddonRecord {
     createdAt: T0,
     updatedAt: T0,
     lastSeenAt: null,
+    ownerUserId: "bootstrap",
     ...over,
   };
 }
@@ -41,6 +42,7 @@ beforeEach(async () => {
     keyHint: "abcd",
     createdAt: T0,
     maxAddons: 2,
+    ownerUserId: "bootstrap",
   });
 });
 
@@ -56,6 +58,7 @@ describe("D1Repo", () => {
         keyHint: "abcd",
         createdAt: T0,
         maxAddons: 2,
+        ownerUserId: "bootstrap",
         addonCount: 1,
       },
     ]);
@@ -119,6 +122,8 @@ describe("D1Repo", () => {
       filters: DEFAULT_FILTERS,
       createdAt: T0,
       updatedAt: T0,
+      ownerUserId: "bootstrap",
+      isDefault: false,
     };
     await repo.insertTemplate(t);
     expect(await repo.updateTemplate({ ...t, name: "UHD" })).toBe(true);
@@ -188,6 +193,7 @@ describe("D1Repo account capacity", () => {
     keyHint: "wxyz",
     createdAt: T0,
     maxAddons: 1,
+    ownerUserId: "bootstrap",
   };
 
   it("inserts addons only while the account has room", async () => {
