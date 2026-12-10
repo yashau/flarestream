@@ -76,4 +76,10 @@ describe("summarizeFilters", () => {
       "Top 10",
     ]);
   });
+
+  it("mentions the library catalog only when it is switched off", () => {
+    expect(summarizeFilters(profile({ libraryCatalog: false }))).toContain("No library catalog");
+    expect(summarizeFilters(profile({ libraryCatalog: true }))).not.toContain("No library catalog");
+    expect(summarizeFilters(DEFAULT_FILTERS)).not.toContain("No library catalog");
+  });
 });

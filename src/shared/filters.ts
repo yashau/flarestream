@@ -159,6 +159,11 @@ export const filterProfileSchema = z.object({
    * Unknown or disabled ids are ignored; the built-in learned source is always searched.
    */
   sources: z.array(z.string().min(1).max(64)).min(1).max(50).optional(),
+  /**
+   * Show the debrid account's finished downloads as the "Debrid library" catalog in
+   * Stremio/Nuvio. Absent = on. Off empties the catalog; the manifest never changes.
+   */
+  libraryCatalog: z.boolean().optional(),
 });
 export type FilterProfile = z.infer<typeof filterProfileSchema>;
 

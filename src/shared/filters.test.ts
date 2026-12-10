@@ -27,6 +27,15 @@ describe("filterProfileSchema", () => {
     expect(filterProfileSchema.parse(p)).toEqual(p);
   });
 
+  it("keeps the library catalog switch (absent = on) and rejects non-booleans", () => {
+    const off = { ...DEFAULT_FILTERS, libraryCatalog: false };
+    expect(filterProfileSchema.parse(off).libraryCatalog).toBe(false);
+    expect(filterProfileSchema.parse(DEFAULT_FILTERS).libraryCatalog).toBeUndefined();
+    expect(
+      filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, libraryCatalog: "no" }).success,
+    ).toBe(false);
+  });
+
   it("rejects malformed language values", () => {
     const bad = (patch: object) =>
       filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, ...patch }).success;

@@ -28,4 +28,5 @@ export const FILTER_FIELDS = {
   maxResults: "maxResults",
   maxPerResolution: "maxPerResolution",
   sources: "sources",
+  libraryCatalog: "libraryCatalog",
 } as const satisfies Record<keyof FilterProfile, keyof FilterProfile>;

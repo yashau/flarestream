@@ -5,7 +5,7 @@
  * by title here and precisely (season / episode / year) by the engine afterwards.
  */
 import type { DebridProviderId } from "@shared/api.ts";
-import type { MediaMeta, ResolveErrorCode, SourceResult } from "../core/types.ts";
+import type { MediaMeta, ResolveErrorCode, SourceCache, SourceResult } from "../core/types.ts";
 import { toDebridError } from "../debrid/common.ts";
 import { RD_BASE, readRealDebridError } from "../debrid/realdebrid.ts";
 import { readTorboxError } from "../debrid/torbox-api.ts";
@@ -26,12 +26,15 @@ export interface LibraryItem {
   hash: string;
   name: string;
   size: number | null;
+  /** when the torrent was added to the account (ISO 8601); absent/null = unknown */
+  added?: string | null;
 }
 
 interface TorboxItem {
   hash?: unknown;
   name?: unknown;
   size?: unknown;
+  created_at?: unknown;
   download_finished?: unknown;
   download_present?: unknown;
 }
@@ -40,15 +43,21 @@ interface RdItem {
   hash?: unknown;
   filename?: unknown;
   bytes?: unknown;
+  added?: unknown;
   status?: unknown;
 }
 
 const num = (v: unknown) => (typeof v === "number" && v > 0 ? v : null);
 
-function item(hash: unknown, name: unknown, size: unknown): LibraryItem | null {
+function date(v: unknown): string | null {
+  const ms = typeof v === "string" ? Date.parse(v) : Number.NaN;
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+function item(hash: unknown, name: unknown, size: unknown, added: unknown): LibraryItem | null {
   const h = normalizeInfoHash(typeof hash === "string" ? hash : null);
   if (!h || typeof name !== "string" || !name.trim()) return null;
-  return { hash: h, name: name.trim(), size: num(size) };
+  return { hash: h, name: name.trim(), size: num(size), added: date(added) };
 }
 
 const LIBRARY_ACCOUNT_CODES: ReadonlySet<ResolveErrorCode> = new Set(["auth", "subscription"]);
@@ -96,7 +105,7 @@ async function readLibrary(
     const list = Array.isArray(body?.data) ? (body.data as TorboxItem[]) : [];
     return list
       .filter((t) => t.download_finished === true && t.download_present === true)
-      .map((t) => item(t.hash, t.name, t.size))
+      .map((t) => item(t.hash, t.name, t.size, t.created_at))
       .filter((i): i is LibraryItem => i !== null);
   }
   const list = await fetchJson<unknown>(`${RD_BASE}/torrents?limit=${RD_LIBRARY_PAGE}`, {
@@ -105,7 +114,7 @@ async function readLibrary(
   });
   return (Array.isArray(list) ? (list as RdItem[]) : [])
     .filter((t) => t.status === "downloaded")
-    .map((t) => item(t.hash, t.filename, t.bytes))
+    .map((t) => item(t.hash, t.filename, t.bytes, t.added))
     .filter((i): i is LibraryItem => i !== null);
 }
 
@@ -118,6 +127,28 @@ export function titleMatches(name: string, meta: MediaMeta): boolean {
     .some((t) => n.includes(` ${t} `));
 }
 
+/** cache key of an account's listing (by a hash of the key, never the key itself) */
+export async function libraryCacheKey(provider: DebridProviderId, apiKey: string): Promise<string> {
+  return `library:${provider}:${(await sha256Hex(apiKey)).slice(0, 32)}`;
+}
+
+/**
+ * The account's finished torrents, from the LIBRARY_CACHE_S cache or the provider. The
+ * stream source and the library catalog (src/worker/library) share the cache entry.
+ */
+export async function loadLibrary(
+  account: { provider: DebridProviderId; apiKey: string },
+  cache: SourceCache,
+  opts: HttpOptions,
+): Promise<LibraryItem[]> {
+  const key = await libraryCacheKey(account.provider, account.apiKey);
+  const cached = await cache.get<LibraryItem[]>(key);
+  if (cached) return cached;
+  const items = await fetchLibrary(account.provider, account.apiKey, opts);
+  await cache.put(key, items, LIBRARY_CACHE_S);
+  return items;
+}
+
 export const createDebridLibrarySource: SourceFactory<"debrid-library"> = (
   config,
   _secret,
@@ -128,16 +159,11 @@ export const createDebridLibrarySource: SourceFactory<"debrid-library"> = (
   async search(meta, _req, signal) {
     const account = ctx.debrid;
     if (!account) return [];
-    const key = `library:${account.provider}:${(await sha256Hex(account.apiKey)).slice(0, 32)}`;
-    let items = await ctx.cache.get<LibraryItem[]>(key);
-    if (!items) {
-      items = await fetchLibrary(account.provider, account.apiKey, {
-        fetch: ctx.fetch,
-        signal,
-        timeoutMs: config.timeoutMs ?? LIBRARY_DEFAULT_TIMEOUT_MS,
-      });
-      await ctx.cache.put(key, items, LIBRARY_CACHE_S);
-    }
+    const items = await loadLibrary(account, ctx.cache, {
+      fetch: ctx.fetch,
+      signal,
+      timeoutMs: config.timeoutMs ?? LIBRARY_DEFAULT_TIMEOUT_MS,
+    });
     // every hash the account holds, for the debrid tier (an indexer result whose library
     // name didn't pass the title pre-match still ranks as in the library)
     for (const i of items) ctx.libraryHashes?.add(i.hash);
