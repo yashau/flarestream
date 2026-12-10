@@ -124,6 +124,34 @@ describe("eztv source", () => {
     expect(big.calls).toHaveLength(EZTV_MAX_PAGES);
   });
 
+  it("reads deep enough for an old season (found on page 5) and stops below it", async () => {
+    // newest first: pages 1-4 list seasons 9..6, page 5 seasons 3 and 2, pages 6+ season 1
+    const seasonOf = (n: number) => (n <= 4 ? 10 - n : n === 5 ? 3 : 1);
+    const show = (n: number): EztvTorrent[] => {
+      const rows = Array.from({ length: EZTV_PAGE_SIZE }, (_, i) =>
+        row(n * 1000 + i, seasonOf(n), 1),
+      );
+      if (n === 5) rows[50] = row(2, 2, 3);
+      return rows;
+    };
+    const { ctx, calls } = testContext((req) => page(show(pageNo(req)), 1000, pageNo(req)));
+    const source = createSource(spec("eztv"), ctx);
+
+    // the newest season: pages 1-2 suffice (page 3 comes in the same batch)
+    const s9 = await source.search(seriesMeta, { ...seriesReq, season: 9, episode: 1 }, signal());
+    expect(s9).toHaveLength(EZTV_PAGE_SIZE);
+    expect(calls.map(pageNo)).toEqual([1, 2, 3]);
+
+    // season 2: reading continues from page 4 (the cache holds 1-3) until a page of season 1
+    const s2 = await source.search(seriesMeta, seriesReq, signal());
+    expect(s2.map((r) => r.infoHash)).toEqual([hash(2)]);
+    expect(calls.map(pageNo).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+
+    // season 2 again: from the cache
+    await source.search(seriesMeta, seriesReq, signal());
+    expect(calls).toHaveLength(7);
+  });
+
   it("returns nothing for unknown shows, films and requests without an IMDb id", async () => {
     const { ctx, calls } = testContext(() => page(undefined, 0));
     const source = createSource(spec("eztv"), ctx);

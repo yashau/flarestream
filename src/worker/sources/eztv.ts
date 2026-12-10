@@ -4,8 +4,9 @@
  * ("Show S01E02 720p WEB x264-GROUP EZTV"), season, episode (strings; episode "0" = a season
  * pack or a special), seeds, size_bytes}]}; `torrents` is absent past the last page.
  * Never ask without an IMDb id: the endpoint then lists the newest torrents of every show.
- * The show's list (up to EZTV_MAX_PAGES pages) is cached per IMDb id, so every episode of
- * a show shares it; each search keeps the requested episode and the season's packs.
+ * The show's list is read newest first until the requested season is covered (see
+ * EZTV_MAX_PAGES) and cached per IMDb id, so every episode of a show shares it; each search
+ * keeps the requested episode and the season's packs.
  */
 import { EZTV_DEFAULT_URL, SOURCE_TIMEOUT_DEFAULT_MS } from "@shared/sources.ts";
 import type { SourceResult } from "../core/types.ts";
@@ -17,8 +18,17 @@ import { uniqueByHash } from "./unique.ts";
 
 /** results per page (the API's maximum) */
 export const EZTV_PAGE_SIZE = 100;
-/** most pages read for one show; long-running shows list newest first */
-export const EZTV_MAX_PAGES = 3;
+/**
+ * Most pages read for one show (1000 torrents). The list is newest first, so an old season
+ * of a long-running show sits deep in it; reading stops as soon as a page lists only older
+ * seasons. Every page is a subrequest (two if retried), and a stream request shares the
+ * Worker's per-request subrequest limit (50 on the free plan) with metadata, the other
+ * sources and the debrid checks, so the cap stays at a fifth of that. Later episodes of the
+ * show are served from the cache.
+ */
+export const EZTV_MAX_PAGES = 10;
+/** pages fetched together after the first (leaves the shared connection pool to others) */
+export const EZTV_PAGES_AT_ONCE = 2;
 /** a show's list is cached this long */
 export const EZTV_CACHE_TTL_S = 15 * 60;
 const ORIGIN = "EZTV";
@@ -37,6 +47,19 @@ export interface EztvTorrent {
 interface EztvPage {
   torrents_count?: number | string | null;
   torrents?: EztvTorrent[] | null;
+}
+
+/** what has been read of a show's list (cached per show) */
+interface EztvShow {
+  results: EztvResult[];
+  /** pages read so far */
+  pages: number;
+  /** true when the list has no more pages */
+  done: boolean;
+  /** the newest season on the last page read (null: none seen yet) */
+  lastSeason: number | null;
+  /** torrents the API reports for the show (from page 1) */
+  total: number | null;
 }
 
 /** an EZTV result plus the season/episode numbers EZTV assigned it (0 = none) */
@@ -116,26 +139,61 @@ export const createEztvSource: SourceFactory<"eztv"> = (config, _secret, ctx, sp
     return body;
   }
 
-  /** every torrent EZTV lists for the show, up to EZTV_MAX_PAGES pages */
-  async function show(imdbDigits: string, signal: AbortSignal): Promise<EztvResult[]> {
-    const key = `eztv:v1:${(await sha256Hex(`${base}|${imdbDigits}`)).slice(0, 32)}`;
-    const cached = await ctx.cache.get<EztvResult[]>(key);
-    if (cached) return cached;
-    const first = await page(imdbDigits, 1, signal);
-    const torrents = [...(first.torrents ?? [])];
-    // stop early: a short first page, or a total that fits in the pages already read
-    const total = count(first.torrents_count) ?? 0;
-    const pages =
-      torrents.length < EZTV_PAGE_SIZE
-        ? 1
-        : Math.min(EZTV_MAX_PAGES, Math.max(1, Math.ceil(total / EZTV_PAGE_SIZE)));
-    const rest = await Promise.all(
-      Array.from({ length: pages - 1 }, (_, i) => page(imdbDigits, i + 2, signal)),
-    );
-    for (const p of rest) torrents.push(...(p.torrents ?? []));
-    const results = torrents.map(mapEztvTorrent).filter((r): r is EztvResult => r !== null);
-    await ctx.cache.put(key, results, EZTV_CACHE_TTL_S);
-    return results;
+  /** adds one page to the state; the list ends at a short page or the reported total */
+  function absorb(state: EztvShow, p: EztvPage): void {
+    const torrents = p.torrents ?? [];
+    state.pages++;
+    const mapped = torrents.map(mapEztvTorrent).filter((r): r is EztvResult => r !== null);
+    state.results.push(...mapped);
+    const seasons = mapped.map((r) => r.season).filter((n) => n > 0);
+    if (seasons.length > 0) state.lastSeason = Math.max(...seasons);
+    const total = count(p.torrents_count);
+    if (state.total === null && total !== null) state.total = total;
+    if (
+      torrents.length < EZTV_PAGE_SIZE ||
+      (state.total !== null && state.pages * EZTV_PAGE_SIZE >= state.total)
+    ) {
+      state.done = true;
+    }
+  }
+
+  /**
+   * The show's torrents, read newest first until the requested season is covered: the last
+   * page read lists only older seasons, the list has no more pages, or the cap is hit. What
+   * was read is cached per show and extended when an older season is asked for.
+   */
+  async function show(
+    imdbDigits: string,
+    season: number,
+    signal: AbortSignal,
+  ): Promise<EztvResult[]> {
+    const key = `eztv:v2:${(await sha256Hex(`${base}|${imdbDigits}`)).slice(0, 32)}`;
+    const state: EztvShow = (await ctx.cache.get<EztvShow>(key)) ?? {
+      results: [],
+      pages: 0,
+      done: false,
+      lastSeason: null,
+      total: null,
+    };
+    const covered = () => state.done || (state.lastSeason !== null && state.lastSeason < season);
+    let read = false;
+    while (!covered() && state.pages < EZTV_MAX_PAGES) {
+      // page 1 alone (it reports the total), then a few at a time
+      const want = state.pages === 0 ? 1 : EZTV_PAGES_AT_ONCE;
+      const knownPages =
+        state.total === null ? EZTV_MAX_PAGES : Math.ceil(state.total / EZTV_PAGE_SIZE);
+      const upTo = Math.min(EZTV_MAX_PAGES, knownPages, state.pages + want);
+      const numbers = Array.from({ length: upTo - state.pages }, (_, i) => state.pages + i + 1);
+      if (numbers.length === 0) break;
+      const pages = await Promise.all(numbers.map((n) => page(imdbDigits, n, signal)));
+      read = true;
+      for (const p of pages) {
+        if (state.done) break;
+        absorb(state, p);
+      }
+    }
+    if (read) await ctx.cache.put(key, state, EZTV_CACHE_TTL_S);
+    return state.results;
   }
 
   return {
@@ -145,7 +203,7 @@ export const createEztvSource: SourceFactory<"eztv"> = (config, _secret, ctx, sp
       const imdb = (req.imdbId ?? meta.imdbId)?.trim().toLowerCase();
       const digits = imdb && /^tt\d+$/.test(imdb) ? imdb.slice(2) : null;
       if (!digits) return [];
-      const all = await show(digits, signal);
+      const all = await show(digits, req.season, signal);
       return uniqueByHash(filterEztvEpisode(all, req.season, req.episode));
     },
   };
