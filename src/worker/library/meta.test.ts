@@ -136,11 +136,13 @@ describe("library streams", () => {
       token: "tok",
       addonName: "FlareStream",
       parse: parseRelease,
+      debrid: "realdebrid",
     });
     expect(s.url).toBe(
       `https://stream.example.com/u/tok/play/${H1}/${encodeURIComponent("[Grp] Some Anime - 01 (1080p).mkv")}?s=1&e=1&f=10`,
     );
-    expect(s.name).toBe("FlareStream 📚\n1080p");
+    // in the person's own account: counts as cached
+    expect(s.name).toBe("[RD⚡] FlareStream\n1080p");
     expect(s.behaviorHints).toMatchObject({
       filename: "[Grp] Some Anime - 01 (1080p).mkv",
       videoSize: 1e9,

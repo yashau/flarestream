@@ -3,6 +3,7 @@
  * rules, ranking and stream formatter) in the browser: those modules are pure TypeScript with
  * no I/O, so the preview can never drift from what the addon actually serves.
  */
+import type { DebridProviderId } from "@shared/api.ts";
 import type { FilterProfile } from "@shared/filters.ts";
 import type { Candidate, MediaMeta, MediaRequest } from "../../worker/core/types.ts";
 import { rankAndLimit, ruleDropReason, type DropReason } from "../../worker/engine/filter.ts";
@@ -219,6 +220,7 @@ export function previewSamples(
   addonName: string,
   original: PreviewOriginal = "unknown",
   unreleased = false,
+  debrid: DebridProviderId = "torbox",
 ): PreviewOutcome[] {
   const { meta, req } = previewContext(type, original, unreleased);
   const candidates = samples.map(toCandidate);
@@ -232,7 +234,7 @@ export function previewSamples(
     if (reason) return { kind: "dropped", reason };
     const position = shown.indexOf(c);
     if (position === -1) return { kind: "limited" };
-    const stream = formatStream(c, { addonName, playUrl: "", meta, req });
+    const stream = formatStream(c, { addonName, playUrl: "", meta, req, debrid });
     return {
       kind: "shown",
       position: position + 1,

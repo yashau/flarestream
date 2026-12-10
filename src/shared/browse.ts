@@ -505,6 +505,19 @@ function checkSlots(slots: ListSlot[], ctx: z.RefinementCtx): void {
 }
 
 export const ART_SOURCES = ["fanart", "tmdb"] as const;
+/** Ratings the description line can show (from MDBList), in the order a person picks them. */
+export const RATING_SOURCES = [
+  "imdb",
+  "tomatoes",
+  "audience",
+  "metacritic",
+  "letterboxd",
+  "tmdb",
+  "trakt",
+  "rogerebert",
+  "mal",
+] as const;
+export type RatingSource = (typeof RATING_SOURCES)[number];
 export const ANIME_SEARCH_ENGINES = ["anilist", "mal", "kitsu"] as const;
 export const EPISODE_ORDERS = ["tmdb", "tvdb"] as const;
 /** US-style certification cap for catalogs (the TMDB provider maps it per type). */
@@ -543,6 +556,8 @@ export const browseSettingsSchema = z.object({
   englishArtOnly: z.boolean().optional(),
   /** "IMDb 8.1 · RT 94%" line in descriptions (needs MDBLIST_API_KEY) */
   ratingsLine: z.boolean().optional(),
+  /** which ratings the line shows, in this order (absent = the default set) */
+  ratingSources: z.array(z.enum(RATING_SOURCES)).max(RATING_SOURCES.length).optional(),
   includeAdult: z.boolean().optional(),
   maxCertification: z.enum(CERTIFICATIONS).optional(),
   hideUnreleased: z.boolean().optional(),
@@ -563,6 +578,7 @@ export interface ResolvedBrowse {
   art: { logo: "fanart" | "tmdb"; background: "fanart" | "tmdb"; poster: "fanart" | "tmdb" };
   englishArtOnly: boolean;
   ratingsLine: boolean;
+  ratingSources: RatingSource[];
   includeAdult: boolean;
   maxCertification: (typeof CERTIFICATIONS)[number] | null;
   hideUnreleased: boolean;
@@ -580,6 +596,7 @@ export const BROWSE_DEFAULTS: ResolvedBrowse = {
   art: { logo: "fanart", background: "fanart", poster: "tmdb" },
   englishArtOnly: false,
   ratingsLine: true,
+  ratingSources: ["imdb", "tomatoes", "metacritic", "letterboxd"],
   includeAdult: false,
   maxCertification: null,
   hideUnreleased: false,
@@ -599,6 +616,7 @@ export function resolveBrowse(s: BrowseSettings | undefined): ResolvedBrowse {
     art: { ...d.art, ...s?.art },
     englishArtOnly: s?.englishArtOnly ?? d.englishArtOnly,
     ratingsLine: s?.ratingsLine ?? d.ratingsLine,
+    ratingSources: [...new Set(s?.ratingSources ?? d.ratingSources)],
     includeAdult: s?.includeAdult ?? d.includeAdult,
     maxCertification: s?.maxCertification ?? d.maxCertification,
     hideUnreleased: s?.hideUnreleased ?? d.hideUnreleased,
