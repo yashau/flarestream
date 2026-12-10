@@ -152,13 +152,11 @@ only see a hint.
 - **YTS**: films only, looked up by IMDb id through YTS's JSON API.
 - **EZTV**: TV only, the requested episode and its season packs, looked up by IMDb id
   through EZTV's JSON API.
-- **The Pirate Bay**: films and TV from its video categories, through its JSON search API, by
-  IMDb id first and then by title.
 - **DMM hash lists**: see below.
 
-YTS, EZTV and The Pirate Bay are public sites that need no account. Each source's base URL
-can point at a mirror. **They may block datacenter IP addresses, including Cloudflare's**, so
-expect them to fail from a Worker at times.
+YTS and EZTV are public sites that need no account. Each source's base URL can point at a
+mirror. **They may block datacenter IP addresses, including Cloudflare's**, so expect them to
+fail from a Worker at times.
 
 Results are merged by info hash (also read from magnet links), keeping the most seeders, a
 known size and the most informative title. Releases with the same title and exact size under
@@ -201,8 +199,7 @@ licence file. Decide for yourself whether you're comfortable using them.
   [Anime-IDs](https://github.com/Kometa-Team/Anime-IDs) dataset (MIT licence). The dataset
   (~2 MB) is downloaded on first use, kept in KV and refreshed weekly. Absolute episode numbers
   come from the per-season episode counts, so releases named `Show - 1080` match too.
-- Sources **Nyaa** (RSS search; base URL and categories configurable, for mirrors) and
-  **SeaDex** (the recommended releases of a show, by AniList id) need no keys. SeaDex lists
+- Source **SeaDex** (the recommended releases of a show, by AniList id) needs no key. It lists
   only public-tracker torrents; private-tracker entries are skipped.
 
 ## Debrid accounts
