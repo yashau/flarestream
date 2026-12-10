@@ -11,6 +11,7 @@
  * This file is a contract: extend it additively.
  */
 import { z } from "zod";
+import { listSlotProblem } from "./list-refs.ts";
 
 export const BROWSE_TYPES = ["movie", "series"] as const;
 export type BrowseType = (typeof BROWSE_TYPES)[number];
@@ -443,8 +444,8 @@ export const CATALOGS: readonly CatalogDef[] = [
     "misc",
     { movie: IMDB_TOP_GENRES, series: IMDB_TOP_GENRES },
     { movie: "IMDb Top", series: "IMDb Top" },
-    "IMDb's top titles (Cinemeta, keyless).",
-  ),
+    "IMDb Top 250 in rank order (MDBList); without MDBLIST_API_KEY, Cinemeta's popular titles.",
+  ).map((d): CatalogDef => ({ ...d, improvedBy: "MDBLIST_API_KEY" })),
   ...search(
     "fs.search",
     "tmdb",
@@ -489,7 +490,34 @@ export const listSlotSchema = z.object({
 });
 export type ListSlot = z.infer<typeof listSlotSchema>;
 
+/** Each slot bound once, every reference parseable for its source (src/shared/list-refs.ts). */
+function checkSlots(slots: ListSlot[], ctx: z.RefinementCtx): void {
+  const seen = new Set<string>();
+  slots.forEach((s, i) => {
+    const key = `${s.type}/${s.slot}`;
+    if (seen.has(key)) {
+      ctx.addIssue({ code: "custom", path: [i, "slot"], message: `${key} is bound twice.` });
+    }
+    seen.add(key);
+    const problem = listSlotProblem(s);
+    if (problem) ctx.addIssue({ code: "custom", path: [i, "ref"], message: problem });
+  });
+}
+
 export const ART_SOURCES = ["fanart", "tmdb"] as const;
+/** Ratings the description line can show (from MDBList), in the order a person picks them. */
+export const RATING_SOURCES = [
+  "imdb",
+  "tomatoes",
+  "audience",
+  "metacritic",
+  "letterboxd",
+  "tmdb",
+  "trakt",
+  "rogerebert",
+  "mal",
+] as const;
+export type RatingSource = (typeof RATING_SOURCES)[number];
 export const ANIME_SEARCH_ENGINES = ["anilist", "mal", "kitsu"] as const;
 export const EPISODE_ORDERS = ["tmdb", "tvdb"] as const;
 /** US-style certification cap for catalogs (the TMDB provider maps it per type). */
@@ -514,6 +542,7 @@ export const browseSettingsSchema = z.object({
   slots: z
     .array(listSlotSchema)
     .max(LIST_SLOTS * BROWSE_TYPES.length)
+    .superRefine(checkSlots)
     .optional(),
   /** serve meta for non-library ids (off: 404, so clients fall back to Cinemeta) */
   meta: z.boolean().optional(),
@@ -527,6 +556,8 @@ export const browseSettingsSchema = z.object({
   englishArtOnly: z.boolean().optional(),
   /** "IMDb 8.1 · RT 94%" line in descriptions (needs MDBLIST_API_KEY) */
   ratingsLine: z.boolean().optional(),
+  /** which ratings the line shows, in this order (absent = the default set) */
+  ratingSources: z.array(z.enum(RATING_SOURCES)).max(RATING_SOURCES.length).optional(),
   includeAdult: z.boolean().optional(),
   maxCertification: z.enum(CERTIFICATIONS).optional(),
   hideUnreleased: z.boolean().optional(),
@@ -547,6 +578,7 @@ export interface ResolvedBrowse {
   art: { logo: "fanart" | "tmdb"; background: "fanart" | "tmdb"; poster: "fanart" | "tmdb" };
   englishArtOnly: boolean;
   ratingsLine: boolean;
+  ratingSources: RatingSource[];
   includeAdult: boolean;
   maxCertification: (typeof CERTIFICATIONS)[number] | null;
   hideUnreleased: boolean;
@@ -564,6 +596,7 @@ export const BROWSE_DEFAULTS: ResolvedBrowse = {
   art: { logo: "fanart", background: "fanart", poster: "tmdb" },
   englishArtOnly: false,
   ratingsLine: true,
+  ratingSources: ["imdb", "tomatoes", "metacritic", "letterboxd"],
   includeAdult: false,
   maxCertification: null,
   hideUnreleased: false,
@@ -583,6 +616,7 @@ export function resolveBrowse(s: BrowseSettings | undefined): ResolvedBrowse {
     art: { ...d.art, ...s?.art },
     englishArtOnly: s?.englishArtOnly ?? d.englishArtOnly,
     ratingsLine: s?.ratingsLine ?? d.ratingsLine,
+    ratingSources: [...new Set(s?.ratingSources ?? d.ratingSources)],
     includeAdult: s?.includeAdult ?? d.includeAdult,
     maxCertification: s?.maxCertification ?? d.maxCertification,
     hideUnreleased: s?.hideUnreleased ?? d.hideUnreleased,

@@ -8,7 +8,9 @@
  * (a whole torrent whose files the provider doesn't list, e.g. Real-Debrid).
  */
 import type { DebridFile, MediaType, ParsedRelease, StremioStream } from "../core/types.ts";
+import type { DebridProviderId } from "@shared/api.ts";
 import { isVideoName } from "../debrid/common.ts";
+import { serviceTag } from "../engine/format.ts";
 import { playUrl } from "../pipeline.ts";
 import { FSLIB_PREFIX, type LibraryEntry, type LibraryGroup } from "./groups.ts";
 import type { Mapping } from "./mapping.ts";
@@ -182,13 +184,20 @@ export function selectVideos(
 
 export function libraryStream(
   v: LibraryVideo,
-  ctx: { origin: string; token: string; addonName: string; parse: (name: string) => ParsedRelease },
+  ctx: {
+    origin: string;
+    token: string;
+    addonName: string;
+    parse: (name: string) => ParsedRelease;
+    debrid?: DebridProviderId;
+  },
 ): StremioStream {
   const p = ctx.parse(v.name);
   const res = p.resolution === "unknown" ? "" : `\n${p.resolution}`;
   const size = v.size !== null ? `\n💾 ${(v.size / GB).toFixed(2)} GB` : "";
   const stream: StremioStream = {
-    name: `${ctx.addonName} 📚${res}`,
+    // in the person's own account: plays at once, like a cached release
+    name: `${serviceTag(ctx.debrid, "cached")} ${ctx.addonName}${res}`,
     description: `${v.name}${v.file ? `\n📦 ${v.entry.item.name}` : ""}${size}\n📚 In your library`,
     url: playUrl(ctx.origin, ctx.token, v.entry.item.hash, v.name, {
       s: v.season !== null && v.episode !== null ? v.season : null,
@@ -198,6 +207,9 @@ export function libraryStream(
     behaviorHints: { bingeGroup: `flarestream|fslib|${v.entry.item.hash}`, filename: v.name },
   };
   if (v.size !== null && stream.behaviorHints) stream.behaviorHints.videoSize = v.size;
+  if (v.file?.videoHash && stream.behaviorHints) {
+    stream.behaviorHints.videoHash = v.file.videoHash;
+  }
   return stream;
 }
 

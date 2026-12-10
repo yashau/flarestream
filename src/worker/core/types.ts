@@ -265,6 +265,8 @@ export interface DebridFile {
   id: string;
   name: string;
   sizeBytes: number;
+  /** OpenSubtitles hash (16 lower-case hex digits) when the provider lists it (TorBox) */
+  videoHash?: string;
 }
 
 export interface Availability {
@@ -360,9 +362,37 @@ export interface DebridProvider {
   test(): Promise<{ ok: boolean; detail: string }>;
 }
 
+/** A Usenet (NZB) result from TorBox's own search (no indexer of the owner's). */
+export interface UsenetResult {
+  /** TorBox's usenet hash (lowercase hex), the id its usenet cache check takes */
+  hash: string;
+  title: string;
+  sizeBytes: number | null;
+  /** NZB link on TorBox's search API: what a usenet download is created from */
+  nzb: string;
+  /** posting age as TorBox reports it ("15d"), when known */
+  age: string | null;
+}
+
+/** A usenet play request: `infoHash` holds the usenet hash. */
+export interface UsenetPlayTarget extends PlayTarget {
+  nzb: string;
+}
+
+/** TorBox Usenet for one account (src/worker/debrid/torbox-usenet.ts). */
+export interface UsenetProvider {
+  /** whether the account may use Usenet (TorBox Pro); false when unknown or on any error */
+  enabled(): Promise<boolean>;
+  search(meta: MediaMeta, req: MediaRequest, signal?: AbortSignal): Promise<UsenetResult[]>;
+  /** files of every cached usenet hash (uncached hashes are absent) */
+  checkCached(hashes: string[]): Promise<Map<string, DebridFile[]>>;
+  /** cached only: never starts a real (slot-using) usenet download */
+  resolve(target: UsenetPlayTarget): Promise<ResolveResult>;
+}
+
 /** Stremio stream object returned by /stream (subset we use). */
 export interface StremioStream {
-  /** left column in Stremio, e.g. "FlareStream ⚡\n2160p DV" */
+  /** left column in Stremio, e.g. "[TB⚡] FlareStream\n2160p DV" */
   name: string;
   /** multi-line details */
   description: string;
@@ -371,6 +401,8 @@ export interface StremioStream {
     bingeGroup?: string;
     filename?: string;
     videoSize?: number;
+    /** OpenSubtitles hash of the file, for subtitle addons */
+    videoHash?: string;
     notWebReady?: boolean;
   };
 }
@@ -381,6 +413,10 @@ export interface FormatContext {
   playUrl: string;
   meta: MediaMeta;
   req: MediaRequest;
+  /** the addon's debrid service, named in the stream name's tag ("[TB⚡]"); absent: glyph only */
+  debrid?: DebridProviderId;
+  /** the addon's stream style (FilterProfile.format); absent = Default */
+  format?: import("@shared/stream-format.ts").StreamFormat;
 }
 
 /**
@@ -447,4 +483,16 @@ export interface IntegrationFactories {
       cache?: KVNamespace;
     },
   ): DebridProvider;
+  /**
+   * TorBox Usenet for the account; null for other providers. Absent: no usenet streams
+   * (e.g. test fakes).
+   */
+  createUsenetProvider?(
+    provider: DebridProviderId,
+    apiKey: string,
+    deps: {
+      selectFile: EngineApi["selectFile"];
+      cache?: KVNamespace;
+    },
+  ): UsenetProvider | null;
 }

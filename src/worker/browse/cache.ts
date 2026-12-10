@@ -14,7 +14,7 @@ import type { BrowseCtx, CatalogQuery, MetaDetail, MetaQuery, MetaPreview } from
 export const CATALOG_TTL_S = 3600;
 /** default lifetime of a built meta */
 export const META_TTL_S = 3 * 86_400;
-export const META_KV_PREFIX = "browse:meta:v1:";
+export const META_KV_PREFIX = "browse:meta:v2:";
 /** Cache API namespace of catalog pages: bump its version when CachedPage changes (cache-shapes.test.ts) */
 export const BROWSE_CATALOG_EDGE_NS = "browse-catalog-v1";
 

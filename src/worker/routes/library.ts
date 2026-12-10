@@ -7,6 +7,7 @@
  * empties it.
  */
 import { createAnimeIdResolver } from "../anime/ids.ts";
+import { withAttribution } from "../browse/attribution.ts";
 import { rawCatalogExtra } from "../browse/extra.ts";
 import type { DebridFile, EngineApi, MediaType, ParsedRelease } from "../core/types.ts";
 import { accountKeyHash } from "../debrid/common.ts";
@@ -86,13 +87,13 @@ export const stripJson = (s: string | undefined) => (s ?? "").replace(/\.json$/,
 /** whether the addon shows its library catalog (absent = on) */
 export const catalogEnabled = (addon: AddonRecord) => addon.filters.libraryCatalog !== false;
 
-interface Opened {
+export interface Opened {
   account: OpenAccount;
   items: Awaited<ReturnType<typeof loadLibrary>>;
   cache: ReturnType<typeof createKvCache>;
 }
 
-async function openLibrary(
+export async function openLibrary(
   c: C,
   sc: ServerCtx,
   repo: Repo,
@@ -202,6 +203,7 @@ async function loadItem(
     group,
     mapping: known && known !== "miss" ? known : null,
     videos: groupVideos(group, files, parse),
+    provider: lib.account.provider,
   };
 }
 
@@ -217,7 +219,7 @@ export async function metaResponse(
   if (!item) return null;
   c.header("Cache-Control", `private, max-age=${LIBRARY_CACHE_S}`);
   return c.json({
-    meta: libraryMeta(item.group, item.mapping, item.videos, placeholderPoster(c)),
+    meta: withAttribution(libraryMeta(item.group, item.mapping, item.videos, placeholderPoster(c))),
     cacheMaxAge: LIBRARY_CACHE_S,
   });
 }
@@ -244,6 +246,7 @@ export async function fslibStreams(
         token: found.addon.token,
         addonName: found.addon.name,
         parse,
+        debrid: item?.provider,
       }),
     );
   const maxAge = streams.length > 0 ? LIBRARY_CACHE_S : RETRY_CACHE_S;

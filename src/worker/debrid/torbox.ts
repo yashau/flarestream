@@ -63,7 +63,7 @@ export const TORBOX_AVAILABILITY_TTL_SECONDS = 30 * 60;
  */
 export const TORBOX_NEGATIVE_TTL_SECONDS = 60;
 /** availability answers (hash -> Availability) and plan slots; shape pinned by cache-shapes.test.ts */
-export const TORBOX_AVAILABILITY_PREFIX = "tb:avail:v1:";
+export const TORBOX_AVAILABILITY_PREFIX = "tb:avail:v2:";
 /** createtorrent `seed` preference: 1 auto, 2 seed, 3 don't seed */
 export const TORBOX_SEED_PREFERENCE = "3";
 const CHECK_CONCURRENCY = 3;

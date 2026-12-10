@@ -1,3 +1,4 @@
+import { DEBRID_PROVIDERS, type DebridProviderId } from "@shared/api.ts";
 import type { FilterProfile } from "@shared/filters.ts";
 import { EyeOffIcon, PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { useId, useMemo, useState } from "react";
@@ -23,6 +24,7 @@ import {
   type SampleCache,
   type SampleRelease,
 } from "@/lib/format-preview";
+import { PROVIDER_LABELS } from "@/lib/providers";
 import { NumberInput } from "../number-input.tsx";
 import { SwitchRow } from "../switch-row.tsx";
 import { FilterSection } from "./filter-section.tsx";
@@ -54,9 +56,10 @@ export function FormatPreview({
   }));
   const list = samples[type];
   const [unreleased, setUnreleased] = useState(false);
+  const [debrid, setDebrid] = useState<DebridProviderId>("torbox");
   const outcomes = useMemo(
-    () => previewSamples(list, profile, type, addonName, original, unreleased),
-    [list, profile, type, addonName, original, unreleased],
+    () => previewSamples(list, profile, type, addonName, original, unreleased, debrid),
+    [list, profile, type, addonName, original, unreleased, debrid],
   );
   const shownCount = outcomes.filter((o) => o.kind === "shown").length;
 
@@ -82,6 +85,21 @@ export function FormatPreview({
         >
           <ToggleGroupItem value="movie">Movie</ToggleGroupItem>
           <ToggleGroupItem value="series">Episode</ToggleGroupItem>
+        </ToggleGroup>
+        <ToggleGroup
+          variant="outline"
+          value={[debrid]}
+          onValueChange={(next: string[]) => {
+            const provider = DEBRID_PROVIDERS.find((p) => p === next[0]);
+            if (provider) setDebrid(provider);
+          }}
+          aria-label="Debrid service"
+        >
+          {DEBRID_PROVIDERS.map((p) => (
+            <ToggleGroupItem key={p} value={p}>
+              {PROVIDER_LABELS[p]}
+            </ToggleGroupItem>
+          ))}
         </ToggleGroup>
         <p className="text-sm text-muted-foreground" aria-live="polite">
           {shownCount} of {list.length} shown
@@ -249,7 +267,7 @@ function Outcome({ outcome }: { outcome: PreviewOutcome }) {
   }
   return (
     <div className="flex gap-3 rounded-md bg-muted/60 p-3 text-xs">
-      <div className="flex w-20 shrink-0 flex-col gap-1">
+      <div className="flex w-28 shrink-0 flex-col gap-1">
         <Badge variant="secondary" className="w-fit">
           #{outcome.position}
         </Badge>

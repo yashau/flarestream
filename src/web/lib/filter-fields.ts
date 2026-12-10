@@ -46,4 +46,5 @@ export const FILTER_FIELDS = {
   hideUnreleased: "hideUnreleased",
   libraryCatalog: "libraryCatalog",
   browse: "browse",
+  format: "format",
 } as const satisfies Record<keyof FilterProfile, keyof FilterProfile>;
