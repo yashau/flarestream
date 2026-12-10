@@ -3,14 +3,14 @@
  * round in step 6), and which checked ones make the ranked pool (step 7).
  *
  * FlareStream adds no quotas of its own: the person's list is what their addon's sort ranks
- * best, limited only by the addon's own maxResults, maxPerResolution and maxPerLanguage
- * (0: unlimited), applied after ranking. The cache check follows the same priority:
+ * best, limited only by the addon's own maxResults, maxPerResolution, maxPerSource and
+ * maxPerLanguage (0: unlimited), applied after ranking. The cache check follows the same priority:
  *
  * - The addon's hard filters and the same-release collapse run before (pipeline.ts), so
  *   nothing a filter would drop and no duplicate takes a place.
  * - The candidates are walked best first (the addon's sort) and taken in that order. A
  *   candidate is skipped only when the addon's caps could not show it: its resolution (or
- *   capped language) already has enough better candidates checked to fill its cap, allowing
+ *   capped source or language) already has enough better candidates checked to fill its cap, allowing
  *   for cache misses (CACHE_MISS_FACTOR checked per place; a bound, not a quota). The walk
  *   stops once the checked candidates can fill maxResults the same way, or at the budget:
  *   what the provider answers in CHECK_REQUESTS_FIRST request(s) (its descriptor's
@@ -27,7 +27,7 @@
  */
 import type { DebridProviderId } from "@shared/api.ts";
 import { DEBRID_PROVIDER_INFO } from "@shared/debrid-providers.ts";
-import type { FilterProfile } from "@shared/filters.ts";
+import { SOURCE_LABELS, type FilterProfile } from "@shared/filters.ts";
 import type { Candidate } from "./core/types.ts";
 
 /**
@@ -45,7 +45,10 @@ export const CHECK_REQUESTS_MAX = 2;
  */
 export const UNCHECKED_BUDGET = 500;
 
-export type ListLimits = Pick<FilterProfile, "maxResults" | "maxPerResolution" | "maxPerLanguage">;
+export type ListLimits = Pick<
+  FilterProfile,
+  "maxResults" | "maxPerResolution" | "maxPerSource" | "maxPerLanguage"
+>;
 
 /** most hashes per cache-check request (null: the provider has no cache check) */
 export function checkBatch(provider: DebridProviderId): number | null {
@@ -76,20 +79,26 @@ const keyOf = (c: Candidate) => c.infoHash.toLowerCase();
  * place, by expectation.
  */
 class Places {
-  private readonly res = new Map<string, number>();
-  private readonly lang = new Map<string, number>();
+  /** one per cap: the bucket a release counts under, its cap (0: none), filled units per bucket */
+  private readonly caps: {
+    of: (c: Candidate) => string;
+    cap: number;
+    have: Map<string, number>;
+  }[];
   private filled = 0;
-  private readonly resCap: number;
-  private readonly langCap: number;
   private readonly limits: ListLimits;
-  private readonly languageOf: LanguageOf;
 
   constructor(limits: ListLimits, languageOf: LanguageOf) {
     this.limits = limits;
-    this.languageOf = languageOf;
-    const perLanguage = limits.maxPerLanguage ?? 0;
-    this.resCap = limits.maxPerResolution > 0 ? limits.maxPerResolution : 0;
-    this.langCap = perLanguage > 0 ? perLanguage : 0;
+    const cap = (n: number | undefined) => (n !== undefined && n > 0 ? n : 0);
+    const caps: { of: (c: Candidate) => string; cap: number }[] = [
+      { of: (c) => c.parsed.resolution, cap: cap(limits.maxPerResolution) },
+      { of: (c) => SOURCE_LABELS[c.parsed.source], cap: cap(limits.maxPerSource) },
+      { of: languageOf, cap: cap(limits.maxPerLanguage) },
+    ];
+    this.caps = caps
+      .filter((k) => k.cap > 0)
+      .map((k) => ({ ...k, have: new Map<string, number>() }));
   }
 
   /** the list's places are all expected filled */
@@ -99,30 +108,26 @@ class Places {
 
   /** why `c` could not take a place the caps leave open (null: it can) */
   blocked(c: Candidate): string | null {
-    const r = c.parsed.resolution;
-    if (this.resCap > 0 && (this.res.get(r) ?? 0) >= this.resCap * CACHE_MISS_FACTOR) {
-      return `enough better ${r} releases are checked to fill its ${this.resCap} places`;
-    }
-    const l = this.languageOf(c);
-    if (this.langCap > 0 && (this.lang.get(l) ?? 0) >= this.langCap * CACHE_MISS_FACTOR) {
-      return `enough better ${l} releases are checked to fill its ${this.langCap} places`;
+    for (const { of, cap, have } of this.caps) {
+      const bucket = of(c);
+      if ((have.get(bucket) ?? 0) >= cap * CACHE_MISS_FACTOR) {
+        return `enough better ${bucket} releases are checked to fill its ${cap} places`;
+      }
     }
     return null;
   }
 
   /** `c` fills `units` (1/CACHE_MISS_FACTOR places), as far as its caps leave room */
   add(c: Candidate, units: number): void {
-    const r = c.parsed.resolution;
-    const l = this.languageOf(c);
-    const roomOf = (have: number, cap: number) =>
-      cap > 0 ? Math.max(0, cap * CACHE_MISS_FACTOR - have) : units;
-    const n = Math.min(
+    const n = this.caps.reduce(
+      (room, { of, cap, have }) =>
+        Math.min(room, Math.max(0, cap * CACHE_MISS_FACTOR - (have.get(of(c)) ?? 0))),
       units,
-      roomOf(this.res.get(r) ?? 0, this.resCap),
-      roomOf(this.lang.get(l) ?? 0, this.langCap),
     );
-    this.res.set(r, (this.res.get(r) ?? 0) + n);
-    if (this.langCap > 0) this.lang.set(l, (this.lang.get(l) ?? 0) + n);
+    for (const { of, have } of this.caps) {
+      const bucket = of(c);
+      have.set(bucket, (have.get(bucket) ?? 0) + n);
+    }
     this.filled += n;
   }
 }

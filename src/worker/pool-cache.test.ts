@@ -171,7 +171,7 @@ describe("pool cache key", () => {
     for (const s of changed) expect(await poolCacheKey(s)).not.toBe(key);
     const limits = {
       ...base,
-      filters: { ...DEFAULT_FILTERS, maxResults: 3, maxPerResolution: 1 },
+      filters: { ...DEFAULT_FILTERS, maxResults: 3, maxPerResolution: 1, maxPerSource: 2 },
     };
     expect(await poolCacheKey(limits)).toBe(key);
     // the stream style is applied when serving: changing it reuses the pool
@@ -197,6 +197,7 @@ describe("pool cache key", () => {
       "format:serve",
       "libraryCatalog:catalog",
       "maxPerResolution:serve",
+      "maxPerSource:serve",
       "maxResults:serve",
       // acts after a play only (precache-next.ts)
       "precacheNext:serve",

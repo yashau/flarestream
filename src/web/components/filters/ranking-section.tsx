@@ -77,6 +77,30 @@ export const RankingSection = withFieldGroup({
               }}
             </group.Field>
           ))}
+          <group.Field name="maxPerSource">
+            {(field) => {
+              const errors = visibleErrors(field.state.meta);
+              return (
+                <Field data-invalid={errors.length > 0}>
+                  <FieldLabel htmlFor={`${id}-per-source`}>Max per source</FieldLabel>
+                  <NumberInput
+                    id={`${id}-per-source`}
+                    inputMode="numeric"
+                    value={field.state.value ?? 0}
+                    onValueChange={(v) => field.handleChange(v ?? 0)}
+                    onBlur={field.handleBlur}
+                    aria-invalid={errors.length > 0}
+                  />
+                  <FieldDescription>
+                    Keeps one source (REMUX, BluRay, WEB-DL…) from crowding out the rest; the same
+                    number for every source. Their order is the Source list under Preferences. 0 =
+                    unlimited.
+                  </FieldDescription>
+                  <FieldError errors={errors} />
+                </Field>
+              );
+            }}
+          </group.Field>
           <group.Field name="maxPerLanguage">
             {(field) => {
               const errors = visibleErrors(field.state.meta);

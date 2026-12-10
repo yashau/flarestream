@@ -107,6 +107,22 @@ describe("checkSpread", () => {
     expect(free.taken).toEqual(en.slice(0, 60));
   });
 
+  it("skips a capped source once its places can fill, not before", () => {
+    const remux = Array.from({ length: 200 }, (_, i) =>
+      candidate(`Film.2020.2160p.BluRay.REMUX-RMX${i}`, { cached: null }),
+    );
+    const web = releases("2160p", 100);
+    const limits = { ...UNCAPPED, maxPerSource: 2 };
+    const s = checkSpread([...remux, ...web], 500, limits, lang);
+    // two places for REMUX, a miss margin each; the walk goes on to the next source
+    expect(s.taken).toEqual([...remux.slice(0, 6), ...web.slice(0, 6)]);
+    expect(s.cut.get((remux[6] as Candidate).infoHash)).toBe(
+      "#7 at 2160p; enough better REMUX releases are checked to fill its 2 places",
+    );
+    // without the cap the list fills from the better REMUX releases
+    expect(checkSpread([...remux, ...web], 500, UNCAPPED, lang).taken).toEqual(remux.slice(0, 60));
+  });
+
   it("lets releases the account holds or a source says are cached ride and fill their places", () => {
     const held = releases("1080p", 2).map((c) => ({ ...c, inLibrary: true }));
     const said = releases("1080p", 2).map((c) => ({ ...c, result: { ...c.result, cached: true } }));
@@ -144,6 +160,23 @@ describe("secondRound", () => {
     const extra = secondRound([...r2160, ...r720], done, 100, UNCAPPED, true, lang);
     // ten places open, a miss margin each, from the next 2160p
     expect(extra).toEqual(r2160.slice(60, 90));
+  });
+
+  it("asks for no more of a source whose capped places are filled", () => {
+    const remux = Array.from({ length: 40 }, (_, i) =>
+      candidate(`Film.2020.2160p.BluRay.REMUX-RMX${i}`, { cached: null }),
+    );
+    const web = releases("2160p", 40);
+    // the first round: 6 REMUX (2 cached) and 6 WEB-DL (all uncached)
+    const done = byHash([
+      ...checked(remux.slice(0, 2), true),
+      ...checked(remux.slice(2, 6), false),
+      ...checked(web.slice(0, 6), false),
+    ]);
+    const limits = { ...UNCAPPED, maxPerSource: 2 };
+    const extra = secondRound([...remux, ...web], done, 100, limits, true, lang);
+    // REMUX's two places are filled: only WEB-DL's are asked for
+    expect(extra).toEqual(web.slice(6, 12));
   });
 
   it("stays within one batch", () => {

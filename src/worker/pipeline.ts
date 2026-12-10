@@ -363,6 +363,7 @@ function rankPool(
     ...addon.filters,
     maxResults: REFILL_POOL_MAX,
     maxPerResolution: 0,
+    maxPerSource: 0,
   };
   const releases = pinnedFirst(collapseGroups(candidates), pinned);
   const kept = releases.flatMap((g) => g.slice(0, 1));
@@ -482,6 +483,7 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
     ...addon.filters,
     cachedOnly: false,
     maxPerResolution: 0,
+    maxPerSource: 0,
     maxPerLanguage: 0,
   };
   const budget = checkBudget(account.provider);

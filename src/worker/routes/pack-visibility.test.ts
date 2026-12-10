@@ -168,6 +168,17 @@ describe("explained fates", () => {
     expect(rowOf(body, NTB_PACK)).toMatchObject({ fate: "dropped", detail: "hdr" });
     expect(rowOf(body, BLACKTV_HDR)?.fate).toBe("shown");
   });
+
+  it("names the per-source cap, with the release's place in its source", async () => {
+    const { preview } = await setup({ ...PROFILE, maxPerResolution: 0, maxPerSource: 3 });
+    const body = await preview();
+    const rows = body.explain?.rows ?? [];
+    // every fixture release is WEB-DL: three are shown, the next is capped by its source
+    expect(rows.filter((r) => r.fate === "shown")).toHaveLength(3);
+    const capped = rows.filter((r) => r.fate === "capped");
+    expect(capped[0]).toMatchObject({ rank: 4, detail: "#4 WEB-DL; at most 3 per source" });
+    expect(capped.every((r) => r.detail?.endsWith("; at most 3 per source"))).toBe(true);
+  });
 });
 
 describe("GET /api/addons/:id/preview?explain=1", () => {
