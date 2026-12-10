@@ -112,6 +112,23 @@ describe("anime meta", () => {
     });
   });
 
+  it("asks Kitsu again for a mal: entry's Kitsu id after a failed lookup", async () => {
+    let kitsuUp = false;
+    const f = fakeCtx(
+      route((u) =>
+        u.pathname === "/api/edge/mappings" && !kitsuUp
+          ? new Response("{}", { status: 503 })
+          : undefined,
+      ),
+    );
+    const down = await animeMeta.build({ type: "series", id: "mal:1225" }, f.ctx);
+    expect(down?.meta.videos?.[0]?.id).toBe("mal:1225:1");
+    kitsuUp = true;
+    resetAnimeStore();
+    const up = await animeMeta.build({ type: "series", id: "mal:1225" }, f.ctx);
+    expect(up?.meta.videos?.[0]?.id).toBe("kitsu:7442:1");
+  });
+
   it("points a movie at its IMDb id when the index knows it", async () => {
     const movie = media(50, { format: "MOVIE", status: "FINISHED", idMal: 51 });
     const f = fakeCtx(

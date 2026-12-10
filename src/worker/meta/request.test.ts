@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseMediaRequest, UNMAPPED_KITSU_ID } from "./request.ts";
+import { parseMediaRequest } from "./request.ts";
 
 describe("parseMediaRequest", () => {
   it("parses IMDb movie and episode ids", () => {
@@ -61,14 +61,14 @@ describe("parseMediaRequest", () => {
       imdbId: null,
       tmdbId: null,
       tvdbId: null,
-      kitsuId: UNMAPPED_KITSU_ID,
+      kitsuId: null,
       season: null,
       episode: 3,
       anime: { malId: 5114, anilistId: null, anidbId: null, absoluteEpisode: null },
     });
     expect(parseMediaRequest("anime", "anilist:21:1100")).toMatchObject({
       type: "series",
-      kitsuId: UNMAPPED_KITSU_ID,
+      kitsuId: null,
       anime: { malId: null, anilistId: 21 },
     });
     expect(parseMediaRequest("movie", "anilist:199")).toMatchObject({

@@ -126,7 +126,7 @@ function fromJikan(a: JikanAnime): AnimeItem {
 
 /** One page of a list from Jikan (pages of `limit`, numbered from 1). */
 export async function jikanList(
-  ctx: FetchCtx,
+  ctx: FetchCtx & Pick<BrowseCtx, "kv">,
   list: MalList,
   type: BrowseType,
   page: number,
@@ -152,6 +152,8 @@ export async function jikanList(
   url.searchParams.set("page", String(page));
   url.searchParams.set("limit", String(limit));
   if (!includeAdult) url.searchParams.set("sfw", "true");
-  const body = await animeJson<{ data?: JikanAnime[] }>(ctx, url.toString(), "Jikan");
+  const body = await animeJson<{ data?: JikanAnime[] }>(ctx, url.toString(), "Jikan", {
+    shareDown: ctx.kv,
+  });
   return (body?.data ?? []).map(fromJikan);
 }

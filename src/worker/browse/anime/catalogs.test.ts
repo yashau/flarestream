@@ -102,6 +102,50 @@ describe("anime catalogs", () => {
     expect(jikanCalls()).toBe(1);
   });
 
+  it("marks Jikan down for every isolate, so other rows skip it at once", async () => {
+    const route: Route = (u) => {
+      if (u.host === "api.jikan.moe") return new Response("{}", { status: 504 });
+      return anilistRoute([media(1)])(u, null);
+    };
+    const f = fakeCtx(route);
+    await animeCatalogs.list(query("fs.anime.airing"), f.ctx);
+    resetAnimeStore(); // another isolate: no in-memory cooldown, same KV
+    const page = await animeCatalogs.list(query("fs.anime.top"), f.ctx);
+    expect(page.metas.map((m) => m.id)).toEqual(["kitsu:77"]);
+    expect(f.calls.filter((c) => c.url.host === "api.jikan.moe")).toHaveLength(1);
+    // once the marker has passed, Jikan is asked again
+    resetAnimeStore();
+    f.ctx.now = NOW + 61_000;
+    await animeCatalogs.list(query("fs.anime.season"), f.ctx);
+    expect(f.calls.filter((c) => c.url.host === "api.jikan.moe")).toHaveLength(2);
+  });
+
+  it("gives a page built while Kitsu's id lookup failed a one-hour life", async () => {
+    let kitsuUp = false;
+    const f = fakeCtx((u) => {
+      if (isKitsuMap(u) && !kitsuUp) return new Response("{}", { status: 503 });
+      return anilistRoute([media(1)])(u, null);
+    });
+    const q = query("fs.anime.trending");
+    const partial = await animeCatalogs.list(q, f.ctx);
+    expect(partial).toEqual({
+      metas: [expect.objectContaining({ id: "mal:1001" })],
+      ttlSeconds: 3600,
+    });
+    kitsuUp = true;
+    resetAnimeStore();
+    f.ctx.now = NOW + 30 * 60_000;
+    expect((await animeCatalogs.list(q, f.ctx)).metas[0]?.id).toBe("mal:1001"); // still fresh
+    f.ctx.now = NOW + 61 * 60_000;
+    await animeCatalogs.list(q, f.ctx); // stale: refreshed in the background
+    await f.flush();
+    const full = await animeCatalogs.list(q, f.ctx);
+    expect(full).toEqual({
+      metas: [expect.objectContaining({ id: "kitsu:77" })],
+      ttlSeconds: 3 * 3600,
+    });
+  });
+
   it("serves the stored page when every service fails, and refreshes stale pages later", async () => {
     let up = true;
     const route: Route = (u) => (up ? anilistRoute([media(1)])(u, null) : json429());

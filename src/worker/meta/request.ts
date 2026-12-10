@@ -17,12 +17,6 @@ const ID_RE = /^(?:(tt\d{1,10})|tmdb:(\d{1,10})|tvdb:(\d{1,10}))(?::(\d{1,4}):(\
 const ANIME_RE = /^(kitsu|mal|anilist):(\d{1,10})(?::(\d{1,5}))?$/;
 const ANIME_PREFIX_RE = /^(kitsu|mal|anilist):/;
 
-/**
- * kitsuId of a "mal:"/"anilist:" request before it is mapped: not null, so the stream route
- * hands the request to the anime mapper, which reads the MAL / AniList id from req.anime.
- */
-export const UNMAPPED_KITSU_ID = 0;
-
 function parseAnime(type: string, id: string): MediaRequest | null {
   const m = ANIME_RE.exec(id);
   if (!m || !["movie", "series", "anime"].includes(type)) return null;
@@ -38,11 +32,12 @@ function parseAnime(type: string, id: string): MediaRequest | null {
     imdbId: null,
     tmdbId: null,
     tvdbId: null,
-    kitsuId: site === "kitsu" ? animeId : UNMAPPED_KITSU_ID,
+    kitsuId: site === "kitsu" ? animeId : null,
     season: null,
     episode,
   };
   if (site === "kitsu") return req;
+  // the MAL / AniList id rides in req.anime: the stream route maps requests that carry one
   return {
     ...req,
     anime: {

@@ -209,9 +209,12 @@ export function stremioRoutes(sc: ServerCtx) {
   return r;
 }
 
-/** kitsu ids → IMDb/TVDB ids + TVDB numbering; other requests pass through. Null: unmappable. */
+/**
+ * kitsu:/mal:/anilist: ids (a kitsuId, or MAL/AniList ids in req.anime) → IMDb/TVDB ids + TVDB
+ * numbering; other requests pass through. Null: unmappable.
+ */
 async function animeRequest(c: C, sc: ServerCtx, req: MediaRequest): Promise<MediaRequest | null> {
-  if (req.kitsuId == null) return req;
+  if (req.kitsuId == null && req.anime == null) return req;
   const integ = sc.deps.integrations;
   if (!integ.resolveKitsu) return null;
   try {

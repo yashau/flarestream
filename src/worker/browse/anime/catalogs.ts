@@ -45,6 +45,8 @@ export const FRESH_S: Record<AnimeCatalogId, number> = {
 export const KEEP_S = 14 * 24 * HOUR;
 /** edge (per-datacenter) cache of a page */
 export const EDGE_TTL_S = 3 * HOUR;
+/** lifetime (KV freshness and edge) of a page built while Kitsu's id lookup failed */
+export const PARTIAL_TTL_S = HOUR;
 /** time after which a row asks no further service (each call times out after 2.5 s) */
 export const STEPS_BUDGET_MS = 4500;
 
@@ -120,26 +122,34 @@ function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
   }
 }
 
-/** Fills Kitsu ids from MyAnimeList ids, then from AniList ids (a failure leaves them out). */
-export async function withKitsuIds(ctx: BrowseCtx, items: AnimeItem[]): Promise<AnimeItem[]> {
+/**
+ * Fills Kitsu ids from MyAnimeList ids, then from AniList ids. `complete` is false when a
+ * Kitsu request failed (those items keep their mal:/anilist: ids).
+ */
+export async function withKitsuIds(
+  ctx: BrowseCtx,
+  items: AnimeItem[],
+): Promise<{ items: AnimeItem[]; complete: boolean }> {
+  const none = { ids: new Map<number, number>(), complete: true };
   const byMal = items.filter((a) => !a.kitsuId && a.malId).map((a) => a.malId as number);
-  const mal = byMal.length ? await kitsuIdsFor(ctx, "myanimelist/anime", byMal) : new Map();
+  const mal = byMal.length ? await kitsuIdsFor(ctx, "myanimelist/anime", byMal) : none;
   const byAnilist = items
     .filter((a) => !a.kitsuId && !a.malId && a.anilistId)
     .map((a) => a.anilistId as number);
-  const anilist = byAnilist.length
-    ? await kitsuIdsFor(ctx, "anilist/anime", byAnilist)
-    : new Map<number, number>();
-  return items.map((a) => {
+  const anilist = byAnilist.length ? await kitsuIdsFor(ctx, "anilist/anime", byAnilist) : none;
+  const out = items.map((a) => {
     if (a.kitsuId) return a;
-    const k = (a.malId && mal.get(a.malId)) || (a.anilistId && anilist.get(a.anilistId)) || null;
+    const k =
+      (a.malId && mal.ids.get(a.malId)) || (a.anilistId && anilist.ids.get(a.anilistId)) || null;
     return k ? { ...a, kitsuId: k } : a;
   });
+  return { items: out, complete: mal.complete && anilist.complete };
 }
 
 /**
  * The first service answer with items of the catalog's type. No further service is asked
- * once STEPS_BUDGET_MS have passed (the page must arrive within the dispatcher's 8 s).
+ * once STEPS_BUDGET_MS have passed (the page must arrive within the dispatcher's 8 s); a
+ * service marked down (store.ts) fails at once, so the next one is asked straight away.
  */
 async function firstAnswer(steps: Step[], type: BrowseType, search: boolean) {
   const started = Date.now();
@@ -157,9 +167,16 @@ async function firstAnswer(steps: Step[], type: BrowseType, search: boolean) {
   return [];
 }
 
-export async function animePage(q: CatalogQuery, ctx: BrowseCtx): Promise<MetaPreview[]> {
+/** A finished page; `partial`: built while Kitsu's id lookup failed (lives PARTIAL_TTL_S). */
+export interface AnimePage {
+  metas: MetaPreview[];
+  partial: boolean;
+}
+
+export async function animePage(q: CatalogQuery, ctx: BrowseCtx): Promise<AnimePage> {
   const id = q.def.id as AnimeCatalogId;
-  if (!ANIME_CATALOG_IDS.includes(id)) return [];
+  const empty: AnimePage = { metas: [], partial: false };
+  if (!ANIME_CATALOG_IDS.includes(id)) return empty;
   const search = id === "fs.anime.search";
   const key = JSON.stringify([
     "page",
@@ -172,25 +189,27 @@ export async function animePage(q: CatalogQuery, ctx: BrowseCtx): Promise<MetaPr
     search ? ctx.settings.animeSearch : null,
     id === "fs.anime.season" ? seasonOf(ctx.now) : null,
   ]);
-  return staleCached(
-    ctx,
-    key,
-    { freshS: FRESH_S[id], keepS: KEEP_S, keep: (metas) => metas.length > 0 },
-    async () => {
-      const answer = await firstAnswer(steps(id, q, ctx), q.def.type, search);
-      const items = answer.filter((a) => fitsType(a.kind, q.def.type, search));
-      if (items.length === 0) return [];
-      return toPreviews(await withKitsuIds(ctx, items), q.def.type, search);
-    },
-  );
+  const opts = {
+    freshS: FRESH_S[id],
+    keepS: KEEP_S,
+    keep: (p: AnimePage) => p.metas.length > 0,
+    freshFor: (p: AnimePage) => (p.partial ? PARTIAL_TTL_S : FRESH_S[id]),
+  };
+  return staleCached(ctx, key, opts, async () => {
+    const answer = await firstAnswer(steps(id, q, ctx), q.def.type, search);
+    const items = answer.filter((a) => fitsType(a.kind, q.def.type, search));
+    if (items.length === 0) return empty;
+    const mapped = await withKitsuIds(ctx, items);
+    return { metas: toPreviews(mapped.items, q.def.type, search), partial: !mapped.complete };
+  });
 }
 
 export const animeCatalogs: CatalogProvider = {
   ids: ANIME_CATALOG_IDS,
   async list(q, ctx) {
     try {
-      const metas = await animePage(q, ctx);
-      return { metas, ttlSeconds: EDGE_TTL_S };
+      const page = await animePage(q, ctx);
+      return { metas: page.metas, ttlSeconds: page.partial ? PARTIAL_TTL_S : EDGE_TTL_S };
     } catch {
       return { metas: [] };
     }

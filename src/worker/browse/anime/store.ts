@@ -1,30 +1,38 @@
 /**
  * Caching and politeness for the anime services (AniList ~90 req/min, Jikan 3/s and 60/min,
  * Kitsu), all reached from Cloudflare's shared egress addresses:
- * - staleCached: a KV entry is fresh for `freshS`, then served stale while one background
- *   refresh runs; it is kept for `keepS`, so a failing or rate-limited service still has an
- *   answer. Concurrent misses in one isolate share one remote call.
+ * - staleCached: a KV entry is fresh for `freshS` (or what `freshFor` says of the value), then
+ *   served stale while one background refresh runs; it is kept for `keepS`, so a failing or
+ *   rate-limited service still has an answer. Concurrent misses in one isolate share one call.
  * - animeJson: no retries, and a host that answered 429 / 5xx or timed out is left alone for
- *   its Retry-After (at least COOLDOWN_MS) by this isolate.
+ *   its Retry-After (at least COOLDOWN_MS) by this isolate; with `shareDown`, by every isolate
+ *   (a KV marker), so a down Jikan costs one timeout, not one per isolate.
  */
 import { fetchJson, HttpError, type HttpOptions } from "../../lib/http.ts";
 import type { BrowseCtx } from "../types.ts";
 
-export const ANIME_KV_PREFIX = "browse:anime:v1:";
+export const ANIME_KV_PREFIX = "browse:anime:v2:";
 /** how long a host that failed (429, 5xx, timeout, unreachable) is skipped */
 export const COOLDOWN_MS = 60_000;
 /** timeout of one anime service call (a row may ask three services within the 8 s budget) */
 export const ANIME_TIMEOUT_MS = 2500;
+const DOWN_KEY = "down:";
 
 export type StoreCtx = Pick<BrowseCtx, "kv" | "now" | "background">;
 type FetchCtx = Pick<BrowseCtx, "fetch" | "signal" | "now">;
 
-/** What KV holds under ANIME_KV_PREFIX: a remote answer and when it was fetched. */
+/** What KV holds under ANIME_KV_PREFIX: a remote answer, when it was fetched, how long it is fresh. */
 export interface StoredEntry<T> {
   at: number;
+  /** seconds the answer is fresh */
+  fresh: number;
   v: T;
 }
-type Entry<T> = StoredEntry<T>;
+
+/** A host marked down for every isolate (KV, under ANIME_KV_PREFIX + "down:<host>"). */
+export interface DownMarker {
+  until: number;
+}
 
 const inflight = new Map<string, Promise<unknown>>();
 const cooldown = new Map<string, number>();
@@ -43,19 +51,18 @@ function coalesce<T>(key: string, load: () => Promise<T>): Promise<T> {
   return p;
 }
 
-async function readEntry<T>(kv: KVNamespace, key: string): Promise<Entry<T> | null> {
+async function readJson<T>(kv: KVNamespace, key: string): Promise<T | null> {
   try {
-    const e = await kv.get<Entry<T>>(ANIME_KV_PREFIX + key, "json");
-    return e && typeof e.at === "number" ? e : null;
+    return await kv.get<T>(ANIME_KV_PREFIX + key, "json");
   } catch {
     return null;
   }
 }
 
-async function writeEntry<T>(kv: KVNamespace, key: string, e: Entry<T>, keepS: number) {
+async function writeJson(kv: KVNamespace, key: string, value: unknown, ttlS: number) {
   try {
-    await kv.put(ANIME_KV_PREFIX + key, JSON.stringify(e), {
-      expirationTtl: Math.max(60, Math.round(keepS)),
+    await kv.put(ANIME_KV_PREFIX + key, JSON.stringify(value), {
+      expirationTtl: Math.max(60, Math.ceil(ttlS)),
     });
   } catch {
     // best-effort
@@ -67,6 +74,8 @@ export interface StaleOptions<T> {
   keepS: number;
   /** a result worth storing (default: anything); others never replace a stored answer */
   keep?: (v: T) => boolean;
+  /** seconds this result is fresh, when it differs from freshS (e.g. an incomplete page) */
+  freshFor?: (v: T) => number;
 }
 
 /**
@@ -81,15 +90,19 @@ export async function staleCached<T>(
   load: () => Promise<T>,
 ): Promise<T> {
   const keep = opts.keep ?? (() => true);
-  const entry = await readEntry<T>(ctx.kv, key);
+  const entry = await readJson<StoredEntry<T>>(ctx.kv, key);
   const refresh = () =>
     coalesce(key, async () => {
       const v = await load();
-      if (keep(v)) await writeEntry(ctx.kv, key, { at: ctx.now, v }, opts.keepS);
+      if (keep(v)) {
+        const fresh = opts.freshFor?.(v) ?? opts.freshS;
+        const stored: StoredEntry<T> = { at: ctx.now, fresh, v };
+        await writeJson(ctx.kv, key, stored, opts.keepS);
+      }
       return v;
     });
-  if (entry) {
-    if (ctx.now - entry.at < opts.freshS * 1000) return entry.v;
+  if (entry && typeof entry.at === "number") {
+    if (ctx.now - entry.at < (entry.fresh ?? opts.freshS) * 1000) return entry.v;
     ctx.background(() => refresh().catch(() => undefined));
     return entry.v;
   }
@@ -102,20 +115,38 @@ function restsHost(err: HttpError): boolean {
   return err.status === 429 || (err.status !== null && err.status >= 500);
 }
 
-/** GET/POST JSON from an anime service (no retries; an overloaded host rests a while). */
+export interface AnimeJsonInit extends Pick<
+  HttpOptions,
+  "method" | "headers" | "body" | "secrets"
+> {
+  /** share "this host is down" with every isolate through this KV (Jikan) */
+  shareDown?: KVNamespace;
+}
+
+/**
+ * GET/POST JSON from an anime service. No retries: the next service in a row's list (and the
+ * stored page) answers instead, at once while the host is marked down.
+ */
 export async function animeJson<T>(
   ctx: FetchCtx,
   url: string,
   label: string,
-  init: Pick<HttpOptions, "method" | "headers" | "body" | "secrets"> = {},
+  init: AnimeJsonInit = {},
 ): Promise<T> {
+  const { shareDown, ...http } = init;
   const host = new URL(url).host;
-  const until = cooldown.get(host) ?? 0;
-  if (until > ctx.now) throw new Error(`${label}: resting after a failure`);
+  const resting = () => new Error(`${label}: resting after a failure`);
+  if ((cooldown.get(host) ?? 0) > ctx.now) throw resting();
+  if (shareDown) {
+    const marker = await readJson<DownMarker>(shareDown, DOWN_KEY + host);
+    if (marker && marker.until > ctx.now) {
+      cooldown.set(host, marker.until);
+      throw resting();
+    }
+  }
   try {
-    // no retries: the next service in a row's list (and the stored page) answers instead
     return await fetchJson<T>(url, {
-      ...init,
+      ...http,
       fetch: ctx.fetch,
       signal: ctx.signal,
       timeoutMs: ANIME_TIMEOUT_MS,
@@ -124,7 +155,12 @@ export async function animeJson<T>(
     });
   } catch (err) {
     if (err instanceof HttpError && restsHost(err)) {
-      cooldown.set(host, ctx.now + Math.max(err.retryAfterMs ?? 0, COOLDOWN_MS));
+      const until = ctx.now + Math.max(err.retryAfterMs ?? 0, COOLDOWN_MS);
+      cooldown.set(host, until);
+      if (shareDown) {
+        const marker: DownMarker = { until };
+        await writeJson(shareDown, DOWN_KEY + host, marker, (until - ctx.now) / 1000);
+      }
     }
     throw err;
   }

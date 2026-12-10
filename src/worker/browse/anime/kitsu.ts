@@ -207,12 +207,19 @@ interface MappingRow {
   relationships?: { item?: { data?: { type?: string; id?: string } } };
 }
 
-/** Kitsu ids of MyAnimeList / AniList ids (absent: Kitsu has no such mapping). */
+export interface KitsuIdLookup {
+  /** external id → Kitsu id (absent: Kitsu has no such mapping, or its request failed) */
+  ids: Map<number, number>;
+  /** false: a request failed, so a missing id may still exist */
+  complete: boolean;
+}
+
+/** Kitsu ids of MyAnimeList / AniList ids. */
 export async function kitsuIdsFor(
   ctx: FetchCtx,
   site: MappingSite,
   ids: readonly number[],
-): Promise<Map<number, number>> {
+): Promise<KitsuIdLookup> {
   const out = new Map<number, number>();
   const unique = [...new Set(ids)];
   const chunks: number[][] = [];
@@ -236,5 +243,5 @@ export async function kitsuIdsFor(
       if (ext && kitsu && !out.has(ext)) out.set(ext, kitsu);
     }
   }
-  return out;
+  return { ids: out, complete: results.every((r) => r.status === "fulfilled") };
 }

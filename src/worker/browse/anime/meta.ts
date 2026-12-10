@@ -61,10 +61,11 @@ async function kitsuIdOf(ctx: BrowseCtx, site: "mal" | "anilist", id: number) {
     JSON.stringify(["kid", site, id]),
     { freshS: KEEP_S, keepS: KEEP_S },
     async () => {
-      const m = await kitsuIdsFor(ctx, site === "mal" ? "myanimelist/anime" : "anilist/anime", [
-        id,
-      ]);
-      return m.get(id) ?? 0;
+      const mappingSite = site === "mal" ? "myanimelist/anime" : "anilist/anime";
+      const m = await kitsuIdsFor(ctx, mappingSite, [id]);
+      // a failed lookup is not "Kitsu has no such entry": store nothing, ask again next time
+      if (!m.complete) throw new Error("Kitsu id lookup failed");
+      return m.ids.get(id) ?? 0;
     },
   ).catch(() => 0);
   return k || null;

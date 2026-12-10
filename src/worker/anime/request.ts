@@ -5,17 +5,16 @@
  * as sent (cache keys, events).
  */
 import type { MediaRequest, MetaProvider } from "../core/types.ts";
-import { UNMAPPED_KITSU_ID } from "../meta/request.ts";
 import { mapKitsuEpisode } from "./episodes.ts";
 import type { AnimeIdIndex, AnimeIds, LookupOptions } from "./ids.ts";
 
-/** The ids of a kitsu request, or of a mal:/anilist: one (whose kitsuId is UNMAPPED_KITSU_ID). */
+/** The ids of a kitsu request, or of a mal:/anilist: one (its MAL / AniList id in req.anime). */
 async function idsOf(
   req: MediaRequest,
   ids: AnimeIdIndex,
   opts: LookupOptions,
 ): Promise<AnimeIds | null> {
-  if (req.kitsuId !== UNMAPPED_KITSU_ID) return ids.byKitsu(req.kitsuId as number, opts);
+  if (req.kitsuId != null) return ids.byKitsu(req.kitsuId, opts);
   const mal = req.anime?.malId;
   const anilist = req.anime?.anilistId;
   if (mal) return ids.byMal(mal, opts);
@@ -27,7 +26,7 @@ export async function resolveKitsuRequest(
   req: MediaRequest,
   deps: { ids: AnimeIdIndex; meta: MetaProvider } & LookupOptions,
 ): Promise<MediaRequest | null> {
-  if (req.kitsuId == null) return req;
+  if (req.kitsuId == null && req.anime == null) return req;
   const a = await idsOf(req, deps.ids, { background: deps.background });
   if (!a) return null;
   const anime = { anilistId: a.anilistId, malId: a.malId, anidbId: a.anidbId };
