@@ -11,7 +11,15 @@ import type {
   MediaRequest,
   SourceResult,
 } from "../core/types.ts";
-import type { LearnedEntry, LearnedMatch, LearnedStore } from "../db/learned-store.ts";
+import type { DebridProviderId } from "@shared/api.ts";
+import {
+  CACHED_FIELD,
+  cachedColumn,
+  type LearnedEntry,
+  type LearnedHash,
+  type LearnedMatch,
+  type LearnedStore,
+} from "../db/learned-store.ts";
 import type { SourceFactory } from "./registry.ts";
 
 /** most hashes written per search */
@@ -43,7 +51,30 @@ export function mediaKeys(req: MediaRequest, meta: MediaMeta | null): string[] {
   return [...keys];
 }
 
-export function createLearnedLookup(store: LearnedStore): LearnedLookup {
+/**
+ * The search's debrid service, to report which rows it was seen caching within
+ * LEARNED_CACHED_FRESH_HOURS (SourceResult.cached; the availability check stays
+ * authoritative, this only spares such rows the check's budget, check-select.ts).
+ */
+export interface LearnedCacheView {
+  provider: DebridProviderId;
+  now: () => number;
+}
+
+/** a row seen cached on the service this recently counts as likely cached */
+export const LEARNED_CACHED_FRESH_HOURS = 24;
+
+function seenCached(r: LearnedHash, view: LearnedCacheView | null): boolean {
+  const col = view ? cachedColumn(view.provider) : null;
+  const at = col ? r[CACHED_FIELD[col]] : null;
+  if (!at || !view) return false;
+  return Date.parse(at) >= view.now() - LEARNED_CACHED_FRESH_HOURS * 3600_000;
+}
+
+export function createLearnedLookup(
+  store: LearnedStore,
+  view: LearnedCacheView | null = null,
+): LearnedLookup {
   return {
     async search(meta, req, limit) {
       const series = req.type === "series";
@@ -62,6 +93,7 @@ export function createLearnedLookup(store: LearnedStore): LearnedLookup {
         origin: LEARNED_ORIGIN,
         magnet: null,
         downloadUrl: null,
+        ...(seenCached(r, view) ? { cached: true } : {}),
       }));
     },
   };

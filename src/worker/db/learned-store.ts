@@ -80,13 +80,13 @@ const LEARNED_RETENTION_MAX_CHUNKS = 40;
 export type LearnedCachedColumn = "torbox_cached_at" | "realdebrid_cached_at";
 
 /** LearnedHash field of each column */
-const CACHED_FIELD: Record<LearnedCachedColumn, "torboxCachedAt" | "realdebridCachedAt"> = {
+export const CACHED_FIELD: Record<LearnedCachedColumn, "torboxCachedAt" | "realdebridCachedAt"> = {
   torbox_cached_at: "torboxCachedAt",
   realdebrid_cached_at: "realdebridCachedAt",
 };
 
 /** the service's column (its module's learnedCachedColumn); null: not recorded */
-const cachedColumn = (provider: DebridProviderId): LearnedCachedColumn | null =>
+export const cachedColumn = (provider: DebridProviderId): LearnedCachedColumn | null =>
   debridModule(provider).learnedCachedColumn;
 
 interface HashRow {

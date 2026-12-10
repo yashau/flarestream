@@ -4,7 +4,7 @@
  * autoplay-next picks it). That only works when the pack is in the next episode's stream list,
  * so the play route remembers the pack per addon + show (db/pack-pin-store.ts) and the stream
  * search keeps it through every result cap:
- *   - the cheap pre-filter cap and the ranked pool cap (pipeline.ts, here),
+ *   - the cache check's budget and the ranked pool cap (pipeline.ts, here),
  *   - the addon's maxResults / maxPerResolution when serving (stream-pool.ts withLimits).
  * The addon's filters always win: a pinned pack the filters hide is never brought back.
  */
@@ -40,7 +40,7 @@ interface Hashed {
 }
 
 /**
- * The pre-filter's output plus the pinned candidate when the cap cut it (it is still subject
+ * The cache check's share plus the pinned candidate when the budget cut it (it is still subject
  * to the final filters, which may drop it).
  */
 export function withPinned<T extends Hashed>(kept: T[], all: T[], pinned: string | null): T[] {

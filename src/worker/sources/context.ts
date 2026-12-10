@@ -25,7 +25,12 @@ export function buildSourceContext(opts: {
       resultsMaxAgeS: opts.resultsMaxAgeS,
     }),
     debrid: opts.debrid,
-    learned: opts.repo ? createLearnedLookup(opts.repo) : null,
+    learned: opts.repo
+      ? createLearnedLookup(
+          opts.repo,
+          opts.debrid ? { provider: opts.debrid.provider, now: opts.now } : null,
+        )
+      : null,
     now: opts.now,
     hashlists: createHashlistLookup(opts.env.DB),
     libraryHashes: new Set(),

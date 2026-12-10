@@ -1,6 +1,7 @@
 /**
  * Stream search pipeline for one addon + request:
- *   meta -> sources -> parse/match -> pre-filter -> resolve hashes -> debrid availability
+ *   meta -> sources -> parse/match -> filters + the cache check's share (check-select.ts)
+ *   -> resolve hashes -> debrid availability (one request, plus one for buckets left short)
  *   -> pick file -> final filter/rank into a pool (KV-cached, pool-cache.ts)
  *   -> per request: drop failed hashes, apply the addon's limits, format the served entries.
  *
@@ -30,10 +31,19 @@ import type {
   SourceResult,
   StremioStream,
 } from "./core/types.ts";
+import {
+  checkBatch,
+  checkBudget,
+  checkSpread,
+  poolSpread,
+  secondRound,
+  type LanguageOf,
+} from "./check-select.ts";
 import type { AddonRecord, Repo } from "./db/repo.ts";
 import { DebridError } from "./debrid/common.ts";
 import type { AppDeps } from "./deps.ts";
-import { debridTier } from "./engine/rank.ts";
+import { limitLanguage } from "./engine/preferences.ts";
+import { debridTier, rankingLanguages } from "./engine/rank.ts";
 import type { SearchExplain } from "./explain.ts";
 import { FRESHNESS, freshnessOf, type Freshness } from "./freshness.ts";
 import { keepPinned, pinnedFirst, withPinned } from "./pack-pin.ts";
@@ -53,8 +63,6 @@ export const SEARCH_BUDGET_MS = 9_000;
 export const HASH_BUDGET_MS = 5_000;
 /** max results whose hash we resolve (each may cost a request) */
 export const HASH_RESOLVE_LIMIT = 40;
-/** generous cap for the first (cheap) filter pass */
-export const PREFILTER_MAX_RESULTS = 100;
 
 export interface SearchInput {
   addon: AddonRecord;
@@ -358,15 +366,20 @@ function rankPool(
   };
   const releases = pinnedFirst(collapseGroups(candidates), pinned);
   const kept = releases.flatMap((g) => g.slice(0, 1));
+  // every resolution keeps its share of the pool, whatever the global rank (check-select.ts)
+  const pool = poolSpread(
+    engine.applyFilters(kept, { ...poolProfile, maxResults: kept.length }, req, meta, hints),
+    REFILL_POOL_MAX,
+  );
   const final = keepPinned(
-    engine.applyFilters(kept, poolProfile, req, meta, hints),
+    pool.kept,
     kept,
     pinned,
     // the filters win: only a pack that passes them on its own is kept past the cap
     (c) => engine.applyFilters([c], { ...poolProfile, maxResults: 1 }, req, meta).length > 0,
     REFILL_POOL_MAX,
   );
-  input.explain?.ranked(releases, final, poolProfile, req, meta);
+  input.explain?.ranked(releases, final, poolProfile, req, meta, pool.cut);
   const twins = releases.flatMap((g) => g.slice(1));
   const twinsOk = new Set(
     engine
@@ -462,22 +475,35 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
     matching.push(c);
   });
 
-  // 4. cheap pre-filter before spending requests on hash resolution; duplicates of one release
-  // count once (sources/twins.ts)
+  // 4. the addon's filters (all but cachedOnly) and the same-release collapse, then the cache
+  // check's share, spread over the buckets the person's list is capped by (check-select.ts);
+  // duplicates of one release count once (sources/twins.ts)
   const preProfile: FilterProfile = {
     ...addon.filters,
     cachedOnly: false,
-    maxResults: PREFILTER_MAX_RESULTS,
     maxPerResolution: 0,
+    maxPerLanguage: 0,
+  };
+  const budget = checkBudget(account.provider);
+  const languageOf: LanguageOf = (c) =>
+    limitLanguage(rankingLanguages(c, meta), addon.filters.preferredLanguages);
+  let ranked: Candidate[] = [];
+  let spread = checkSpread([], budget, addon.filters, languageOf);
+  const share = (kept: Candidate[]) => {
+    ranked = engine.applyFilters(
+      kept,
+      { ...preProfile, maxResults: kept.length },
+      req,
+      meta,
+      stage.hints,
+    );
+    spread = checkSpread(ranked, budget, addon.filters, languageOf);
+    return [...spread.taken, ...spread.riding];
   };
   // the pack this person last played for the show rides past the caps (pack-pin.ts)
   const pinned = await pinnedHash(input, meta);
-  const pre = withPinned(
-    preCollapse(matching, (kept) => engine.applyFilters(kept, preProfile, req, meta, stage.hints)),
-    matching,
-    pinned,
-  );
-  input.explain?.prefiltered(matching, pre, preProfile, req, meta);
+  const pre = withPinned(preCollapse(matching, share, budget), matching, pinned);
+  input.explain?.prefiltered(matching, pre, preProfile, req, meta, spread.cut);
 
   // 5. info hashes
   let resolved: SourceResult[];
@@ -509,28 +535,60 @@ async function runPipeline(input: SearchInput): Promise<StreamPool> {
     selectFile: (files, target) => engine.selectFile(files, target),
     cache: env.CACHE,
   });
-  try {
-    const avail = await debrid.checkAvailability(candidates.map((c) => c.infoHash));
-    for (const c of candidates) {
-      const a = avail.get(c.infoHash);
-      if (!a) continue;
-      c.cached = a.cached;
-      if (a.files && a.files.length > 0) {
-        const file = engine.selectFile(a.files, {
-          infoHash: c.infoHash,
-          type: req.type,
-          season: req.season,
-          episode: req.episode,
-          title: c.result.title,
-          absoluteEpisode: meta.absoluteEpisode ?? null,
-          airDate: meta.airDate ?? null,
-        });
-        if (file) c.file = file;
+  const check = async (list: Candidate[]): Promise<boolean> => {
+    try {
+      const avail = await debrid.checkAvailability(list.map((c) => c.infoHash));
+      for (const c of list) {
+        const a = avail.get(c.infoHash);
+        if (!a) continue;
+        c.cached = a.cached;
+        if (a.files && a.files.length > 0) {
+          const file = engine.selectFile(a.files, {
+            infoHash: c.infoHash,
+            type: req.type,
+            season: req.season,
+            episode: req.episode,
+            title: c.result.title,
+            absoluteEpisode: meta.absoluteEpisode ?? null,
+            airDate: meta.airDate ?? null,
+          });
+          if (file) c.file = file;
+        }
       }
+      return true;
+    } catch (err) {
+      warn("debrid availability check failed", err);
+      debridIssue = err instanceof DebridError ? err.code : "provider";
+      return false;
     }
-  } catch (err) {
-    warn("debrid availability check failed", err);
-    debridIssue = err instanceof DebridError ? err.code : "provider";
+  };
+  // within the budget: the pinned pack, the spread's picks, then the likely-cached ones
+  const riding = new Set(spread.riding.map((c) => c.infoHash.toLowerCase()));
+  const place = (c: Candidate) => (c.infoHash === pinned ? 0 : riding.has(c.infoHash) ? 2 : 1);
+  const first = [...candidates].sort((a, b) => place(a) - place(b)).slice(0, budget);
+  const batch = checkBatch(account.provider);
+  if ((await check(first)) && batch !== null) {
+    // buckets the uncached left short of their cap: one more request, for them only
+    const extra = secondRound(
+      ranked,
+      byHash,
+      batch,
+      addon.filters,
+      addon.filters.cachedOnly,
+      languageOf,
+    ).map((c): Candidate => {
+      const hash = c.infoHash.toLowerCase();
+      return {
+        ...c,
+        infoHash: hash,
+        cached: null,
+        ...(inLibrary(hash) ? { inLibrary: true } : {}),
+      };
+    });
+    // the first round already answered: a failed extra round only costs its releases
+    const answered = debridIssue;
+    if (extra.length > 0 && (await check(extra))) candidates.push(...extra);
+    else debridIssue = answered;
   }
   input.explain?.checked(candidates);
   learnFrom(input, candidates, meta, now);
