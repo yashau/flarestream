@@ -1,6 +1,6 @@
 /**
  * Keyless extra sources: "Airing Tonight" (TVmaze schedule, series) and "IMDb Top"
- * (Cinemeta's top catalog, movie and series).
+ * (IMDb Top 250 via MDBList, else Cinemeta's top catalog; movie and series).
  */
 import type {
   BrowseCtx,
@@ -9,7 +9,7 @@ import type {
   CatalogQuery,
   CatalogResult,
 } from "../types.ts";
-import { CINEMETA_TTL_S, imdbTop } from "./cinemeta.ts";
+import { imdbTopPage } from "./imdb-top.ts";
 import { SCHEDULE_TTL_S, schedule, scheduleCountry } from "./tvmaze.ts";
 
 export const scheduleProvider: CatalogProvider = {
@@ -25,8 +25,7 @@ export const scheduleProvider: CatalogProvider = {
 export const imdbTopProvider: CatalogProvider = {
   ids: ["fs.imdb.top"],
   async list(q: CatalogQuery, ctx: BrowseCtx): Promise<CatalogResult> {
-    const metas = await imdbTop(q.def.type, q.extra.genre, q.extra.skip, ctx);
-    return { metas, ttlSeconds: CINEMETA_TTL_S };
+    return imdbTopPage(q.def.type, q.extra.genre, q.extra.skip, ctx);
   },
 };
 

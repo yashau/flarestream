@@ -27,7 +27,7 @@ describe("MDBList list pages", () => {
       offset: "100",
       mediatype: "show",
       unified: "true",
-      append_to_response: "poster",
+      append_to_response: "genres,poster",
       sort: "imdbrating",
       order: "desc",
       apikey: KEY,

@@ -106,6 +106,7 @@ describe("Real-Debrid", () => {
       status: "ok",
       url: "https://dl.example/E02",
       filename: "Show.S01E02.mkv",
+      added: "T1",
     });
     const select = calls.find((c) => c.url.pathname.includes("selectFiles"));
     expect(new URLSearchParams(select?.body ?? "").get("files")).toBe("2");
@@ -158,7 +159,7 @@ describe("Real-Debrid", () => {
     );
     // never becomes "downloaded" within the poll window; uncached playback allowed → downloading
     const res = await createRealDebridProvider(KEY, fast).resolve(target({ allowUncached: true }));
-    expect(res).toEqual({ status: "downloading", progress: null });
+    expect(res).toEqual({ status: "downloading", progress: null, added: "T3" });
     expect(calls.filter((c) => c.url.pathname.endsWith("addMagnet"))).toHaveLength(1);
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
   });

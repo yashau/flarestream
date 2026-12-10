@@ -8,6 +8,7 @@ const ctx: FormatContext = {
   playUrl: "https://example.test/u/tok/play/abc/x",
   meta: movieMeta,
   req: movieReq,
+  debrid: "torbox",
 };
 
 describe("formatStream", () => {
@@ -17,7 +18,7 @@ describe("formatStream", () => {
       { cached: true, sizeGb: 60, seeders: 42, origin: "TorrentLeech" },
     );
     const s = formatStream(c, ctx);
-    expect(s.name).toBe("FlareStream ⚡\n2160p DV");
+    expect(s.name).toBe("[TB⚡] FlareStream\n2160p DV");
     expect(s.url).toBe(ctx.playUrl);
     expect(s.description.split("\n")).toEqual([
       "Inception.2010.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos.MULTi-FGT",
@@ -50,13 +51,23 @@ describe("formatStream", () => {
     );
   });
 
-  it("marks uncached and unknown availability", () => {
-    expect(formatStream(candidate("Inception.2010.1080p.WEB", { cached: false }), ctx).name).toBe(
-      "FlareStream ⏳\n1080p",
-    );
-    expect(formatStream(candidate("Inception.2010.720p.WEB", { cached: null }), ctx).name).toBe(
-      "FlareStream ⏳\n720p",
-    );
+  it("tags the name with the debrid service and its cache state", () => {
+    const name = (cached: boolean | null, debrid: FormatContext["debrid"]) =>
+      formatStream(candidate("Inception.2010.1080p.WEB", { cached }), { ...ctx, debrid }).name;
+    expect(name(true, "torbox")).toBe("[TB⚡] FlareStream\n1080p");
+    expect(name(false, "torbox")).toBe("[TB⬇️] FlareStream\n1080p");
+    expect(name(null, "torbox")).toBe("[TB❓] FlareStream\n1080p");
+    expect(name(true, "realdebrid")).toBe("[RD⚡] FlareStream\n1080p");
+    expect(name(false, "realdebrid")).toBe("[RD⬇️] FlareStream\n1080p");
+    expect(name(null, "realdebrid")).toBe("[RD❓] FlareStream\n1080p");
+    // no service known (e.g. a caller without an account): the glyph alone
+    expect(name(true, undefined)).toBe("[⚡] FlareStream\n1080p");
+  });
+
+  it("shows the bolt only inside the tag", () => {
+    const s = formatStream(candidate("Inception.2010.2160p.WEB-DL.DV", { cached: true }), ctx);
+    expect(s.name.split("⚡")).toHaveLength(2);
+    expect(s.name.startsWith("[TB⚡] ")).toBe(true);
   });
 
   it("uses the selected file for the title, size, filename and videoSize", () => {
@@ -87,7 +98,7 @@ describe("formatStream", () => {
   it("omits unknown parts instead of printing blanks", () => {
     const c = candidate("Inception", { sizeGb: null, seeders: null, origin: "" });
     const s = formatStream(c, ctx);
-    expect(s.name).toBe("FlareStream ⚡\nSD?");
+    expect(s.name).toBe("[TB⚡] FlareStream\nSD?");
     expect(s.description).toBe("Inception");
     expect(s.behaviorHints?.videoSize).toBeUndefined();
   });
@@ -97,12 +108,12 @@ describe("formatStream: short name", () => {
   const name = (title: string, cached: boolean | null = true) =>
     formatStream(candidate(title, { cached }), ctx).name;
   it.each([
-    ["Inception.2010.2160p.WEB-DL.DV.H.265", true, "FlareStream ⚡\n2160p DV"],
-    ["Inception.2010.2160p.WEB-DL.DV.HDR10.H.265", null, "FlareStream ⏳\n2160p DV"],
-    ["Inception.2010.2160p.WEB-DL.HDR10+.H.265", false, "FlareStream ⏳\n2160p HDR10+"],
-    ["Inception.2010.2160p.WEB-DL.HDR.H.265", true, "FlareStream ⚡\n2160p HDR"],
-    ["Inception.2010.2160p.HLG.HDTV.H.265", true, "FlareStream ⚡\n2160p HDR"],
-    ["Inception.2010.1080p.BluRay.x264", true, "FlareStream ⚡\n1080p"],
+    ["Inception.2010.2160p.WEB-DL.DV.H.265", true, "[TB⚡] FlareStream\n2160p DV"],
+    ["Inception.2010.2160p.WEB-DL.DV.HDR10.H.265", null, "[TB❓] FlareStream\n2160p DV"],
+    ["Inception.2010.2160p.WEB-DL.HDR10+.H.265", false, "[TB⬇️] FlareStream\n2160p HDR10+"],
+    ["Inception.2010.2160p.WEB-DL.HDR.H.265", true, "[TB⚡] FlareStream\n2160p HDR"],
+    ["Inception.2010.2160p.HLG.HDTV.H.265", true, "[TB⚡] FlareStream\n2160p HDR"],
+    ["Inception.2010.1080p.BluRay.x264", true, "[TB⚡] FlareStream\n1080p"],
   ] as const)("%s (cached %s) -> %j", (title, cached, expected) => {
     expect(name(title, cached)).toBe(expected);
   });
@@ -190,6 +201,22 @@ describe("formatStream: DV, binge group, filename, notWebReady", () => {
     expect(
       formatStream(candidate("Show.S01.1080p.WEB", { file: win }), ctx).behaviorHints,
     ).toMatchObject({ filename: "Show.S01E03.mkv", videoSize: 99 });
+  });
+
+  it("sends the selected file's OpenSubtitles hash as videoHash, when known", () => {
+    const file = { id: "1", name: "Inception.2010.1080p.mkv", sizeBytes: 7 };
+    const withHash = { ...file, videoHash: "8e245d9679d31e12" };
+    const hinted = formatStream(candidate("Inception.2010.1080p", { file: withHash }), ctx);
+    expect(hinted.behaviorHints).toMatchObject({
+      videoHash: "8e245d9679d31e12",
+      videoSize: 7,
+      filename: "Inception.2010.1080p.mkv",
+    });
+    const plain = formatStream(candidate("Inception.2010.1080p", { file }), ctx);
+    expect(plain.behaviorHints?.videoHash).toBeUndefined();
+    expect(formatStream(candidate("Inception.2010.1080p"), ctx).behaviorHints).not.toHaveProperty(
+      "videoHash",
+    );
   });
 
   it("leaves notWebReady unset for direct debrid links (default policy)", () => {

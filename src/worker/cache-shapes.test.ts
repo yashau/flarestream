@@ -23,11 +23,23 @@ import {
   type CachedMeta as BrowseCachedMeta,
   type CachedPage as BrowseCachedPage,
 } from "./browse/cache.ts";
+import { RATING_SOURCES } from "@shared/browse.ts";
 import { MDBLIST_EDGE_NS, type MdblistItem } from "./browse/lists/mdblist.ts";
 import { IMDB_ID_EDGE_NS, type TmdbItem } from "./browse/lists/tmdb-items.ts";
 import { TMDB_LISTS_EDGE_NS } from "./browse/lists/tmdb-lists.ts";
 import { TVMAZE_EDGE_NS } from "./browse/misc/tvmaze.ts";
 import type { MetaDetail, MetaPreview } from "./browse/types.ts";
+import { FANART_CACHE_PREFIX, type FanartArt } from "./browse/art/fanart.ts";
+import type { ArtImage } from "./browse/art/pick.ts";
+import { TMDB_ART_CACHE_PREFIX, type TmdbArt } from "./browse/art/tmdb.ts";
+import type { StoredLookup } from "./browse/enrich.ts";
+import { CINEMETA_CACHE_PREFIX, type CinemetaFacts } from "./browse/ratings/cinemeta.ts";
+import {
+  MDBLIST_CACHE_PREFIX,
+  PAUSE_KEY,
+  type MdblistRatings,
+  type Scores,
+} from "./browse/ratings/mdblist.ts";
 import type {
   Availability,
   Candidate,
@@ -176,7 +188,7 @@ const CANDIDATE: Full<Candidate> = {
   parsed: PARSED,
   cached: true,
   inLibrary: true,
-  file: { id: "1", name: "a.mkv", sizeBytes: 1 },
+  file: { id: "1", name: "a.mkv", sizeBytes: 1, videoHash: "8e245d9679d31e12" },
 };
 
 describe("cache shapes", () => {
@@ -199,6 +211,7 @@ describe("cache shapes", () => {
     };
     const history: Record<string, string> = {
       "6": "f70c812587d2705d",
+      "7": "286ec9f89aa104d1",
     };
     await expectRecorded(history, String(POOL_CACHE_VERSION), await fingerprint(entry));
   });
@@ -229,10 +242,14 @@ describe("cache shapes", () => {
 
   it("TorBox availability (tb:avail:v<n>:)", async () => {
     const answer: Record<string, Full<Availability>> = {
-      ["a".repeat(40)]: { cached: true, files: [{ id: "1", name: "a.mkv", sizeBytes: 1 }] },
+      ["a".repeat(40)]: {
+        cached: true,
+        files: [{ id: "1", name: "a.mkv", sizeBytes: 1, videoHash: "8e245d9679d31e12" }],
+      },
     };
     const history: Record<string, string> = {
       "tb:avail:v1:": "2662a5363549f9c1",
+      "tb:avail:v2:": "6095657094c2f746",
     };
     await expectRecorded(history, TORBOX_AVAILABILITY_PREFIX, await fingerprint(answer, 4));
   });
@@ -248,8 +265,14 @@ describe("cache shapes", () => {
 });
 
 const SIZE: Full<DisplaySize> = { bytes: 1, tolerance: 1 };
+const SCORES = Object.fromEntries(RATING_SOURCES.map((s) => [s, 1])) as Full<Scores>;
+const ART: Full<ArtImage> = { url: "https://img.example.com/a.png", lang: "en", rank: 1 };
 const CAP: Full<SearchCap> = { available: true, params: ["q"] };
-const FILE: Full<DebridFile> = { id: "1", name: "a.mkv", sizeBytes: 1 };
+/**
+ * Real-Debrid file lists (rdfiles:): Real-Debrid lists no OpenSubtitles hash, so these
+ * entries never carry DebridFile.videoHash (TorBox's, in tb:avail:, does).
+ */
+const FILE: Full<Omit<DebridFile, "videoHash">> = { id: "1", name: "a.mkv", sizeBytes: 1 };
 
 /**
  * Each source (and the library catalog, and the anime id tables) versions its own data in its
@@ -442,8 +465,9 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
         },
       } satisfies Record<string, Full<Mapping>>,
     ],
-    // v2: failed lookups are marked (not misses); v1 tables held misses that were not answers
-    { "libmap:v2:": "99dd98f567070fcc" },
+    // v2 marked failed lookups; v3 (same shape) drops v2 misses of names parsed with the year
+    // left in the title (Workers clock at module load), so this line moved rather than grew
+    { "libmap:v3:": "99dd98f567070fcc" },
   ],
   [RD_FILES_CACHE_PREFIX, [[FILE]], { "rdfiles:v1:": "d509b69e25dff56b" }],
   // browse: built metas in KV, catalog pages in the Cache API (an hour, but past a deploy)
@@ -456,6 +480,41 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
     BROWSE_CATALOG_EDGE_NS,
     [{ metas: [PREVIEW], ttlSeconds: 1 } satisfies Full<BrowseCachedPage>],
     { "browse-catalog-v1": "7fed3841c02633a9" },
+  ],
+  // browse enrichers: id-keyed lookups ({ v: null } = the service had none)
+  [
+    CINEMETA_CACHE_PREFIX,
+    [
+      { v: { imdbRating: "9.5", tvdb: 1, tmdb: 1 } } satisfies StoredLookup<Full<CinemetaFacts>>,
+      { v: null },
+    ],
+    { "browse:cinemeta:v1:": "5904efbd1a1eb9c8" },
+  ],
+  [
+    MDBLIST_CACHE_PREFIX,
+    [
+      {
+        v: { scores: SCORES, tvdb: 1, tmdb: 1 },
+      } satisfies StoredLookup<Full<MdblistRatings>>,
+      { v: null },
+    ],
+    { "browse:mdblist:v1:": "cbdfd9360459761b" },
+  ],
+  [PAUSE_KEY, [{ until: 1 }], { "browse:mdblist:pause": "2f737c338d7b513f" }],
+  [
+    FANART_CACHE_PREFIX,
+    [
+      {
+        v: { logo: [ART], background: [ART], poster: [ART], clearArt: [ART] },
+      } satisfies StoredLookup<Full<FanartArt>>,
+      { v: null },
+    ],
+    { "browse:fanart:v1:": "3d6ede95d2d9568e" },
+  ],
+  [
+    TMDB_ART_CACHE_PREFIX,
+    [{ v: { logo: [ART], background: [ART] } } satisfies StoredLookup<Full<TmdbArt>>, { v: null }],
+    { "browse:tmdbart:v1:": "10cf5b90758010d8" },
   ],
   // browse list slots and Airing Tonight, in the Cache API (hours to a month)
   [
@@ -471,10 +530,12 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
           release_year: 2008,
           poster: "p",
           adult: 0,
+          genres: ["drama"],
         },
       ] satisfies Full<MdblistItem>[],
     ],
-    { "browse-mdblist-v1": "02a1d358a8181480" },
+    // v2: items carry genres (append_to_response=genres) for the IMDb Top genre filter
+    { "browse-mdblist-v1": "02a1d358a8181480", "browse-mdblist-v2": "2908ef3192ca2549" },
   ],
   [
     TMDB_LISTS_EDGE_NS,

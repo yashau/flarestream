@@ -47,4 +47,5 @@ export const FILTER_FIELDS = {
   precacheNext: "precacheNext",
   libraryCatalog: "libraryCatalog",
   browse: "browse",
+  format: "format",
 } as const satisfies Record<keyof FilterProfile, keyof FilterProfile>;
