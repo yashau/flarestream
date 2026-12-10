@@ -150,7 +150,8 @@ only see a hint.
   Cloudflare IP addresses**, so expect some to fail from a Worker.
 - **Debrid library** (built in, always on): what is already in the playing addon's own
   TorBox or Real-Debrid account, matched by title (one listing request per account, cached
-  for two minutes). Any result whose hash is in the account is listed first, marked 📚.
+  for two minutes). Any result whose hash is in the account is listed first, counts as
+  cached (⚡) and says "📚 In your library" in its description.
 - **Zilean**: your own Zilean instance (its URL, plus an API key if it has one).
 - **TorBox search**: TorBox's search API. It uses the addon's TorBox key, so it needs a paid
   TorBox plan. Give the source its own TorBox key if some addons use Real-Debrid.
@@ -201,9 +202,14 @@ can limit which sources it uses (`filters.sources`); learned hashes and the debr
 are always included.
 
 Whatever an addon's sort order, what its debrid account can play now comes first: torrents
-already in the TorBox / Real-Debrid account (📚, known from the built-in Debrid library's
-listing), then cached ones (⚡), then the rest (⏳). The addon's sort orders each of those
-groups.
+already in the TorBox / Real-Debrid account (known from the built-in Debrid library's
+listing), then cached ones, then the rest. The addon's sort orders each of those groups.
+
+Each stream's name starts with the debrid service and what it can do with the release:
+`[TB⚡]` / `[RD⚡]` cached (or already in the account), `[TB⬇️]` / `[RD⬇️]` not cached
+(playing it starts a download), `[TB❓]` / `[RD❓]` cache status unknown (Real-Debrid can't
+tell before playing). Then the addon's name and the quality, e.g. `[TB⚡] FlareStream` over
+`2160p DV`. Status and error rows keep their own labels.
 
 ### Debrid Media Manager hash lists
 
