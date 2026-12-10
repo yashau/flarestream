@@ -22,10 +22,12 @@ import type {
   MediaMeta,
   MediaRequest,
   ParsedRelease,
+  ResolveErrorCode,
   SourceResult,
   StremioStream,
 } from "./core/types.ts";
 import type { AddonRecord, Repo } from "./db/repo.ts";
+import { DebridError } from "./debrid/common.ts";
 import type { AppDeps } from "./deps.ts";
 import { debridTier } from "./engine/rank.ts";
 import { sha256Hex } from "./lib/crypto.ts";
@@ -106,6 +108,10 @@ export interface SearchOutput {
   refreshing: boolean;
   /** per-source counts and errors of the search that produced this result */
   sourceRuns?: SourceRun[];
+  /** results that matched the requested title / episode (StreamPool.matched) */
+  matched?: number;
+  /** the debrid account's problem seen by this search (StreamPool.debridIssue) */
+  debridIssue?: ResolveErrorCode;
 }
 
 function withBudget(signal: AbortSignal | undefined, ms: number): AbortSignal {
@@ -214,6 +220,8 @@ export async function searchStreams(input: SearchInput): Promise<SearchOutput> {
     fromCache: p.fromCache,
     refreshing: p.refreshing,
     sourceRuns: p.sourceRuns,
+    ...(p.matched !== undefined ? { matched: p.matched } : {}),
+    ...(p.debridIssue ? { debridIssue: p.debridIssue } : {}),
   };
 }
 
@@ -288,6 +296,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   const warnings: string[] = [];
   const warn = (what: string, err: unknown) =>
     warnings.push(redact(`${what}: ${errorMessage(err)}`, env, [account.apiKey]));
+  let debridIssue: ResolveErrorCode | undefined;
   const empty = (meta: MediaMeta | null): CachedOutput => ({
     meta,
     streams: [],
@@ -296,6 +305,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     hashes: [],
     resolutions: [],
     warnings,
+    ...(debridIssue ? { debridIssue } : {}),
   });
 
   // 1. metadata
@@ -324,6 +334,8 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   });
   warnings.push(...stage.warnings);
   const sourceRuns = stage.runs;
+  // reading the library can show the account is unusable even when nothing else ran
+  debridIssue = sourceRuns.find((r) => r.code === "auth" || r.code === "subscription")?.code;
   const results = stage.results;
   // any result whose hash the account already holds, whichever source returned it
   const inLibrary = (hash: string | null) =>
@@ -393,7 +405,8 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     byHash.set(hash, c);
   }
   const candidates = [...byHash.values()];
-  if (candidates.length === 0) return { ...empty(meta), totalFound, sourceRuns };
+  const matched = matching.length;
+  if (candidates.length === 0) return { ...empty(meta), totalFound, matched, sourceRuns };
 
   // 6. debrid availability + file selection
   const debrid = integrations.createDebridProvider(account.provider, account.apiKey, {
@@ -421,6 +434,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     }
   } catch (err) {
     warn("debrid availability check failed", err);
+    debridIssue = err instanceof DebridError ? err.code : "provider";
   }
   learnFrom(input, candidates, meta, now);
 
@@ -492,6 +506,8 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     tiers,
     warnings,
     sourceRuns,
+    matched,
+    ...(debridIssue ? { debridIssue } : {}),
   };
 }
 

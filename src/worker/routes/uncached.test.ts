@@ -82,7 +82,7 @@ describe("playing an uncached TorBox result", () => {
     h.integ.resolve.mockResolvedValueOnce({ status: "downloading", progress: 40 });
     const addon = await seedAddon(h.repo, { filters: UNCACHED });
     const res = await h.call(playPath(addon.token), {}, O);
-    expect(res.headers.get("Location")).toBe(`${O}${STATUS_VIDEOS.downloading}`);
+    expect(res.headers.get("Location")).toBe(`${O}${STATUS_VIDEOS.downloading40}`);
     expect(h.repo.events.filter((e) => e.kind === "queued")).toHaveLength(0);
   });
 
@@ -122,7 +122,7 @@ describe("playing an uncached TorBox result", () => {
     );
 
     await h.repo.insertEvent({ addonId: addon.id, kind: "queued", at: at(1000) });
-    // at the cap: cached-only resolve; a not-cached answer becomes the busy video
+    // at the cap: cached-only resolve; a not-cached answer becomes the hourly-limit video
     h.integ.resolve.mockResolvedValueOnce({
       status: "error",
       message: "Not cached on TorBox",
@@ -136,7 +136,7 @@ describe("playing an uncached TorBox result", () => {
     expect(h.integ.resolve.mock.calls[1]).toEqual([
       expect.not.objectContaining({ allowUncached: true }),
     ]);
-    expect(res.headers.get("Location")).toBe(`${O}${STATUS_VIDEOS.busy}`);
+    expect(res.headers.get("Location")).toBe(`${O}${STATUS_VIDEOS.hourlyLimit}`);
     expect(h.repo.events.find((e) => e.kind === "error")?.detail).toBe(
       `play failed: this addon reached its limit of ${UNCACHED_ADDS_PER_PERSON_PER_HOUR} new downloads per hour`,
     );
@@ -150,13 +150,18 @@ describe("playing an uncached TorBox result", () => {
     expect(ok.headers.get("Location")).toBe("https://cdn.debrid.example/file.mkv");
   });
 
-  it("busy TorBox slots or the account's hourly budget play the busy video", async () => {
-    for (const code of ["account_limit", "uncached_limit"] as const) {
+  it("busy TorBox slots play the no-slot video; account limits the busy one", async () => {
+    const cases = [
+      ["no_slot", STATUS_VIDEOS.noSlot],
+      ["account_limit", STATUS_VIDEOS.busy],
+      ["uncached_limit", STATUS_VIDEOS.busy],
+    ] as const;
+    for (const [code, video] of cases) {
       const h = harness();
       h.integ.resolve.mockResolvedValueOnce({ status: "error", message: "busy", code });
       const addon = await seedAddon(h.repo, { filters: UNCACHED });
       const res = await h.call(playPath(addon.token), {}, O);
-      expect(res.headers.get("Location")).toBe(`${O}${STATUS_VIDEOS.busy}`);
+      expect(res.headers.get("Location")).toBe(`${O}${video}`);
     }
   });
 });

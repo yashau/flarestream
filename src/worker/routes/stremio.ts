@@ -12,6 +12,7 @@ import { apiError, defer, originOf, type C, type ServerCtx } from "./context.ts"
 import { openAccount } from "./debrid-account.ts";
 import { MANIFEST_DEDUPE_S, recordEvent, recordEventOnce, touchLastSeen } from "./events.ts";
 import { playHandler } from "./play.ts";
+import { noticeStream, searchNotice, type StreamNotice } from "./status.ts";
 import { addonUrls } from "./urls.ts";
 
 export const ADDON_VERSION = "0.1.0";
@@ -73,6 +74,14 @@ export function stremioRoutes(sc: ServerCtx) {
     return { addon, repo };
   }
 
+  /** The switched-off addon for the :token param, or null. */
+  async function disabledAddon(c: C): Promise<AddonRecord | null> {
+    const token = c.req.param("token") ?? "";
+    if (!TOKEN_RE.test(token)) return null;
+    const addon = await sc.repo(c.env).getAddonByToken(token);
+    return addon && !addon.enabled ? addon : null;
+  }
+
   const page = async (c: C) => {
     const found = await load(c);
     if (!found) return notFound(c);
@@ -110,9 +119,22 @@ export function stremioRoutes(sc: ServerCtx) {
     return c.json(manifestFor(addon, originOf(c)));
   });
 
+  /** a status-row-only answer: short-lived, so the list recovers once the cause is fixed */
+  const noticeOnly = (c: C, notice: StreamNotice, addonName: string) => {
+    c.header("Cache-Control", `private, max-age=${EMPTY_STREAM_CACHE_MAX_AGE_S}`);
+    return c.json({
+      streams: [noticeStream(notice, originOf(c), addonName)],
+      cacheMaxAge: EMPTY_STREAM_CACHE_MAX_AGE_S,
+    });
+  };
+
   r.get("/:token/stream/:type/:id", async (c) => {
     const found = await load(c);
-    if (!found) return notFound(c);
+    if (!found) {
+      // a switched-off addon says so (the token proves it was shared with this person)
+      const off = await disabledAddon(c);
+      return off ? noticeOnly(c, { kind: "disabled" }, off.name) : notFound(c);
+    }
     const { addon, repo } = found;
     const type = c.req.param("type");
     const rawId = (c.req.param("id") ?? "").replace(/\.json$/, "");
@@ -128,7 +150,7 @@ export function stremioRoutes(sc: ServerCtx) {
         kind: "error",
         detail: opened.message,
       });
-      return c.json({ streams: [] });
+      return noticeOnly(c, { kind: "no-account" }, addon.name);
     }
     const out = await searchStreams({
       addon,
@@ -156,9 +178,18 @@ export function stremioRoutes(sc: ServerCtx) {
       for (const w of out.warnings)
         recordEvent(c, sc, repo, addon, { ...fields, kind: "error", detail: w });
     }
-    if (out.streams.length === 0) {
+    const notice = searchNotice({
+      streams: out.streams.length,
+      found: out.matched ?? out.totalFound,
+      debridIssue: out.debridIssue,
+      provider: opened.account.provider,
+    });
+    if (notice) {
       c.header("Cache-Control", `private, max-age=${EMPTY_STREAM_CACHE_MAX_AGE_S}`);
-      return c.json({ streams: [], cacheMaxAge: EMPTY_STREAM_CACHE_MAX_AGE_S });
+      return c.json({
+        streams: [noticeStream(notice, originOf(c), addon.name), ...out.streams],
+        cacheMaxAge: EMPTY_STREAM_CACHE_MAX_AGE_S,
+      });
     }
     c.header(
       "Cache-Control",

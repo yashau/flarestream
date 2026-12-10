@@ -11,7 +11,7 @@
  */
 import type { PreviewStream } from "@shared/api.ts";
 import type { FilterProfile } from "@shared/filters.ts";
-import type { MediaMeta, StremioStream } from "./core/types.ts";
+import type { MediaMeta, ResolveErrorCode, StremioStream } from "./core/types.ts";
 
 /**
  * Ranked streams kept before the addon's limits. Never above the D1 failed-hash chunk (99) so
@@ -41,6 +41,13 @@ export interface StreamPool {
   tiers?: number[];
   /** non-fatal problems, already redacted */
   warnings: string[];
+  /** source results that matched the requested title / episode (before the addon's filters) */
+  matched?: number;
+  /**
+   * The debrid account failed during the search: rejected key or expired plan (also seen
+   * when reading the library), or the availability check failed (provider down, rate limit).
+   */
+  debridIssue?: ResolveErrorCode;
   /** per-source counts and errors (redacted), when the search ran sources */
   sourceRuns?: { id: string; label: string; count: number; ms: number; error: string | null }[];
 }
