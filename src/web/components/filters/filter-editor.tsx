@@ -1,0 +1,30 @@
+import { DEFAULT_FILTERS } from "@shared/filters.ts";
+import { FILTER_FIELDS } from "@/lib/filter-fields";
+import { withFieldGroup } from "@/lib/form";
+import { AudioSection } from "./audio-section.tsx";
+import { HdrSection } from "./hdr-section.tsx";
+import { QualitySection } from "./quality-section.tsx";
+import { RankingSection } from "./ranking-section.tsx";
+import { SizeSection } from "./size-section.tsx";
+import { TextSection } from "./text-section.tsx";
+
+/**
+ * The full filter editor, as a field group over a FilterProfile.
+ * Use inside any form whose values contain a FilterProfile: `<FilterEditor form={form} fields="filters" />`.
+ * Validation comes from the host form's schema (filterProfileSchema nested under `filters`).
+ */
+export const FilterEditor = withFieldGroup({
+  defaultValues: DEFAULT_FILTERS,
+  render: function FilterEditor({ group }) {
+    return (
+      <div className="flex flex-col gap-4">
+        <QualitySection form={group} fields={FILTER_FIELDS} />
+        <HdrSection form={group} fields={FILTER_FIELDS} />
+        <AudioSection form={group} fields={FILTER_FIELDS} />
+        <SizeSection form={group} fields={FILTER_FIELDS} />
+        <TextSection form={group} fields={FILTER_FIELDS} />
+        <RankingSection form={group} fields={FILTER_FIELDS} />
+      </div>
+    );
+  },
+});
