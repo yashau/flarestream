@@ -12,6 +12,7 @@
   <a href="https://github.com/yashau/flarestream/actions/workflows/ci.yml"><img src="https://github.com/yashau/flarestream/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://workers.cloudflare.com"><img src="https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-f97316.svg?logo=cloudflare&logoColor=white" alt="Runs on Cloudflare Workers"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/TypeScript-7-3178c6.svg?logo=typescript&logoColor=white" alt="TypeScript 7"></a>
+  <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-f97316.svg" alt="License: PolyForm Noncommercial 1.0.0"></a>
 </p>
 
 <p align="center">
@@ -27,7 +28,8 @@
   <a href="#-cloudflare-access">Access</a> ·
   <a href="#-users-and-sign-in">Users</a> ·
   <a href="#-development">Development</a> ·
-  <a href="#-attribution-and-data-sources">Attribution</a>
+  <a href="#-attribution-and-data-sources">Attribution</a> ·
+  <a href="#-license">License</a>
 </p>
 
 <picture>
@@ -470,3 +472,14 @@ fanart.tv" when it shows fanart.tv artwork), so people see them in Stremio and N
 FlareStream is not affiliated with or endorsed by any service it uses.
 [ATTRIBUTION.md](ATTRIBUTION.md) lists every service, what it is used for, its terms, and which
 ones need a key.
+
+## 📜 License
+
+FlareStream is free to use, change and share for any **noncommercial** purpose: personal use,
+use with family and friends, study, research and hobby projects. Commercial use, including
+selling it, selling access to it or running it as a paid service, is not allowed.
+
+It is released under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Anyone who passes on
+a copy must include those terms and this notice:
+
+> Required Notice: Copyright Yashau (https://github.com/yashau)
