@@ -167,7 +167,10 @@ export interface InstanceInfo {
   user: string;
   integrations: {
     tmdb: IntegrationStatus;
+    /** keyless (IMDb suggestions + Cinemeta): always configured */
     imdb: IntegrationStatus;
+    /** configured when the TVDB_API_KEY secret is set */
+    tvdb: IntegrationStatus;
     prowlarr: IntegrationStatus;
   };
 }
@@ -190,6 +193,8 @@ export interface PreviewResult {
   /** candidates before filtering */
   totalFound: number;
   streams: PreviewStream[];
+  /** non-fatal problems while searching, e.g. "Prowlarr search failed: timeout" */
+  warnings?: string[];
 }
 
 /**
