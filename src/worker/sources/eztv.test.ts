@@ -118,10 +118,15 @@ describe("eztv source", () => {
     await createSource(spec("eztv"), short.ctx).search(seriesMeta, seriesReq, signal());
     expect(short.calls).toHaveLength(1);
 
-    // a huge show: never past EZTV_MAX_PAGES
+    // a huge show: at most EZTV_MAX_PAGES per search; the next search reads on from there
     const big = testContext((req) => page(filler(pageNo(req) * 1000, EZTV_PAGE_SIZE), 5000));
-    await createSource(spec("eztv"), big.ctx).search(seriesMeta, seriesReq, signal());
+    const bigSource = createSource(spec("eztv"), big.ctx);
+    await bigSource.search(seriesMeta, seriesReq, signal());
     expect(big.calls).toHaveLength(EZTV_MAX_PAGES);
+    await bigSource.search(seriesMeta, seriesReq, signal());
+    expect(big.calls.slice(EZTV_MAX_PAGES).map(pageNo)).toEqual(
+      Array.from({ length: EZTV_MAX_PAGES }, (_, i) => EZTV_MAX_PAGES + i + 1),
+    );
   });
 
   it("reads deep enough for an old season (found on page 5) and stops below it", async () => {
