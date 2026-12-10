@@ -76,6 +76,28 @@ export interface MediaMeta {
    * estimates); absent = unknown
    */
   runtimeMinutes?: number | null;
+  /** movies: earliest release dates (YYYY-MM-DD) from TMDB; absent = unknown */
+  releaseDates?: ReleaseDates;
+  /** series: the next episode to air (TMDB), when one is scheduled */
+  nextEpisode?: NextEpisode | null;
+  /** series: air date (YYYY-MM-DD) of the requested season/episode (TVDB), when known */
+  episodeAirDate?: string | null;
+}
+
+export interface ReleaseDates {
+  /** earliest premiere / theatrical release in any country */
+  theatrical: string | null;
+  /** earliest digital, physical or TV release in any country */
+  digital: string | null;
+  /** TMDB's primary release date */
+  primary: string | null;
+}
+
+export interface NextEpisode {
+  season: number;
+  episode: number;
+  /** YYYY-MM-DD */
+  airDate: string;
 }
 
 export interface MetaProvider {

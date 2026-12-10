@@ -42,6 +42,8 @@ export function summarizeFilters(f: FilterProfile): string[] {
   const episode = sizeSummary("Episodes", f.episodeSizeGb);
   if (episode) parts.push(episode);
 
+  if (f.hideUnreleased) parts.push("Hides unreleased");
+
   const required = f.requiredLanguages ?? [];
   if (required.length > 0) parts.push(`Audio: ${required.map(languageChipLabel).join(", ")}`);
   const excluded = f.excludedLanguages ?? [];

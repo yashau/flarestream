@@ -13,8 +13,11 @@ export const META_CACHE_TTL_SECONDS = 7 * 24 * 3600;
 /** when a source errored, keep the partial result for less time so it is retried soon */
 export const META_PARTIAL_TTL_SECONDS = 6 * 3600;
 export const META_MISS_TTL_SECONDS = 3600;
-/** v2: meta carries localTitles (TMDB translations); v3: originalLanguage and animation; v4: runtimeMinutes */
-const CACHE_VERSION = "v4";
+/**
+ * v2: meta carries localTitles (TMDB translations); v3: originalLanguage and animation;
+ * v4: runtimeMinutes; v5: release dates, next episode and episode air dates
+ */
+const CACHE_VERSION = "v5";
 
 type CacheEntry = { hit: ResolvedMeta } | { miss: true };
 
@@ -98,6 +101,8 @@ export function createMetaProviderFrom(sources: MetaSources, ns?: KVNamespace): 
     if (req.season !== null && req.episode !== null) {
       const abs = resolved.absoluteByEpisode?.[`${req.season}:${req.episode}`];
       if (abs !== undefined) meta.absoluteEpisode = abs;
+      const aired = resolved.episodeAirDates?.[`${req.season}:${req.episode}`];
+      if (aired !== undefined) meta.episodeAirDate = aired;
     }
     // ids and numbering from a mapped kitsu request (src/worker/anime/request.ts)
     if (req.anime) {

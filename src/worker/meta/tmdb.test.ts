@@ -82,7 +82,7 @@ describe("TMDB client", () => {
     expect(calls[0]?.url.searchParams.get("external_source")).toBe("imdb_id");
     expect(calls[0]?.headers.get("authorization")).toBeNull();
     expect(calls[1]?.url.searchParams.get("append_to_response")).toBe(
-      "alternative_titles,external_ids,translations",
+      "alternative_titles,external_ids,translations,release_dates",
     );
     expect(f).toEqual({
       source: "tmdb",
@@ -95,6 +95,7 @@ describe("TMDB client", () => {
       year: 1994,
       localTitles: { "ru-RU": "Побег из Шоушенка", "pt-BR": "Um Sonho de Liberdade" },
       originalLanguage: "en",
+      releaseDates: { theatrical: null, digital: null, primary: "1994-09-23" },
     });
   });
 

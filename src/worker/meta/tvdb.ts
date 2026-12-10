@@ -9,7 +9,7 @@
  *   year, aliases[{language,name}], translations.nameTranslations[{language,name,isAlias}],
  *   remoteIds[{id,sourceName}], originalLanguage (ISO 639-2, "jpn").
  * - GET /series/{id}/episodes/official?page=N → data.episodes[{seasonNumber, number,
- *   absoluteNumber}], links.next (null on the last page).
+ *   absoluteNumber, aired}], links.next (null on the last page).
  */
 import type { MediaRequest } from "../core/types.ts";
 import { fetchJson, HttpError } from "../lib/http.ts";
@@ -54,6 +54,19 @@ interface TvdbEpisode {
   seasonNumber?: number;
   number?: number;
   absoluteNumber?: number | null;
+  /** first air date, "2008-01-20" (null or absent when not scheduled) */
+  aired?: string | null;
+}
+
+/** "season:episode" → air date (YYYY-MM-DD), for episodes TVDB has a date for. */
+export function airDateMap(eps: readonly TvdbEpisode[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const ep of eps) {
+    const day = /^(\d{4}-\d{2}-\d{2})/.exec(ep.aired?.trim() ?? "")?.[1];
+    if (typeof ep.seasonNumber !== "number" || typeof ep.number !== "number" || !day) continue;
+    out[`${ep.seasonNumber}:${ep.number}`] ??= day;
+  }
+  return out;
 }
 
 /** Process-local token cache (per isolate), backed by KV across isolates. */
@@ -207,6 +220,8 @@ export function extendedToFragment(d: TvdbExtended, eps: TvdbEpisode[]): MetaFra
   if (original) fragment.originalLanguage = original;
   const runtime = parseRuntime(d.averageRuntime);
   if (runtime !== null) fragment.runtimeMinutes = runtime;
+  const aired = airDateMap(eps);
+  if (Object.keys(aired).length > 0) fragment.episodeAirDates = aired;
   const { counts, absolute } = episodeMaps(eps);
   if (Object.keys(counts).length > 0) fragment.seasonEpisodeCounts = counts;
   if (Object.keys(absolute).length > 0) fragment.absoluteByEpisode = absolute;

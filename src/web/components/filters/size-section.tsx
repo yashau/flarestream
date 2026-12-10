@@ -161,6 +161,18 @@ export const SizeSection = withFieldGroup({
           )}
         </group.Field>
 
+        <group.Field name="hideUnreleased">
+          {(field) => (
+            <SwitchRow
+              id={`${id}-unreleased`}
+              title="Hide titles not out yet"
+              description="Before a movie's digital or disc release, and before an episode airs, what turns up is almost always fake or recorded in a cinema. Uses TMDB and TVDB dates; a movie with no digital date counts as out 120 days after it reached cinemas. Torrents already in the person's library still show."
+              checked={field.state.value === true}
+              onCheckedChange={field.handleChange}
+            />
+          )}
+        </group.Field>
+
         <group.Field name="minSeeders">
           {(field) => {
             const errors = visibleErrors(field.state.meta);
