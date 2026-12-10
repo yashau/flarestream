@@ -10,6 +10,7 @@ import type {
   PlayEvent,
 } from "@shared/api.ts";
 import type { LearnedStore } from "./learned-store.ts";
+import type { PackPinStore } from "./pack-pin-store.ts";
 import type { SourceStore } from "./source-store.ts";
 import { DEFAULT_FILTERS, filterProfileSchema, type FilterProfile } from "@shared/filters.ts";
 
@@ -61,7 +62,7 @@ export interface EventInput {
   detail?: string | null;
 }
 
-export interface Repo extends SourceStore, LearnedStore {
+export interface Repo extends SourceStore, LearnedStore, PackPinStore {
   listAccounts(): Promise<(AccountRecord & { addonCount: number })[]>;
   getAccount(id: string): Promise<AccountRecord | null>;
   insertAccount(rec: AccountRecord): Promise<void>;
@@ -99,7 +100,7 @@ export interface Repo extends SourceStore, LearnedStore {
    * addon does not exist or the target account is full / missing.
    */
   updateAddon(rec: AddonRecord): Promise<boolean>;
-  /** also removes its events */
+  /** also removes its events and pack pins */
   deleteAddon(id: string): Promise<boolean>;
   touchAddon(id: string, at: string): Promise<void>;
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { MemoryRepo } from "./db/memory-repo.ts";
 import { EVENT_RETENTION_DAYS, runRetention } from "./scheduled.ts";
+import { PACK_PIN_TTL_DAYS } from "./pack-pin.ts";
 import { LEARNED_RETENTION_DAYS } from "./sources/learned.ts";
 
 describe("runRetention", () => {
@@ -44,6 +45,16 @@ describe("runRetention", () => {
     }
     await runRetention(repo, now);
     expect([...repo.learned.hashes.keys()]).toEqual(["b".repeat(40)]);
+  });
+
+  it(`forgets pack pins last played over ${PACK_PIN_TTL_DAYS} days ago`, async () => {
+    const repo = new MemoryRepo();
+    const now = Date.parse("2026-12-10T03:17:00.000Z");
+    const day = 86_400_000;
+    await repo.setPackPin("a", "tt1", "a".repeat(40), new Date(now - 31 * day).toISOString());
+    await repo.setPackPin("a", "tt2", "b".repeat(40), new Date(now - 29 * day).toISOString());
+    await runRetention(repo, now);
+    expect([...repo.pins.pins.keys()]).toEqual(["a|tt2"]);
   });
 
   it("deletes expired failed-hash marks", async () => {
