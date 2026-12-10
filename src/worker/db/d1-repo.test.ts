@@ -5,7 +5,13 @@
  */
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { D1Repo, RETENTION_CHUNK, type SqlDatabase, type SqlStatement } from "./d1-repo.ts";
+import {
+  D1Repo,
+  FAILED_HASH_CHUNK,
+  RETENTION_CHUNK,
+  type SqlDatabase,
+  type SqlStatement,
+} from "./d1-repo.ts";
 import type { AddonRecord } from "./repo.ts";
 
 interface NodeStmt {
@@ -301,5 +307,43 @@ describe("D1Repo event retention", () => {
     const left = await repo.summaryStats("2000-01-01T00:00:00.000Z", "ad1");
     expect(left.get("ad1")).toEqual({ installs: 0, searches: 1, plays: 1, errors: 0 });
     expect(await repo.deleteEventsBefore("2026-06-01T00:00:00.000Z")).toBe(0);
+  });
+});
+
+describe("D1Repo failed hashes", () => {
+  const h = (n: number) => n.toString(16).padStart(40, "0");
+  const mark = (hash: string, reason: string, until: string) => ({ hash, reason, until, at: T0 });
+  const LATER = "2027-01-01T00:00:00.000Z";
+
+  it("returns only hashes still marked at `now`", async () => {
+    await repo.recordFailedHash(mark(h(1), "failed", "2026-12-08T10:00:00.000Z"));
+    await repo.recordFailedHash(mark(h(2), "blocked", "2027-03-01T10:00:00.000Z"));
+    await repo.recordFailedHash(mark(h(3), "failed", "2026-11-30T10:00:00.000Z"));
+    const found = await repo.failedHashes([h(1), h(2), h(3), h(4)], T0);
+    expect([...found].sort()).toEqual([h(1), h(2)]);
+    expect(await repo.failedHashes([], T0)).toEqual(new Set());
+  });
+
+  it("keeps the later expiry on repeats, in either order", async () => {
+    await repo.recordFailedHash(mark(h(1), "blocked", "2027-03-01T10:00:00.000Z"));
+    await repo.recordFailedHash(mark(h(1), "failed", "2026-12-08T10:00:00.000Z"));
+    await repo.recordFailedHash(mark(h(2), "failed", "2026-12-08T10:00:00.000Z"));
+    await repo.recordFailedHash(mark(h(2), "blocked", "2027-03-01T10:00:00.000Z"));
+    expect(await repo.failedHashes([h(1), h(2)], LATER)).toEqual(new Set([h(1), h(2)]));
+  });
+
+  it(`looks up more than ${FAILED_HASH_CHUNK} hashes in chunks`, async () => {
+    const many = Array.from({ length: 250 }, (_, i) => h(i + 1));
+    for (const n of [1, 151, 250]) await repo.recordFailedHash(mark(h(n), "failed", LATER));
+    const found = await repo.failedHashes(many, T0);
+    expect([...found].sort()).toEqual([h(1), h(151), h(250)]);
+  });
+
+  it("retention deletes only expired marks", async () => {
+    await repo.recordFailedHash(mark(h(1), "failed", "2026-11-30T10:00:00.000Z"));
+    await repo.recordFailedHash(mark(h(2), "failed", "2026-12-08T10:00:00.000Z"));
+    expect(await repo.deleteExpiredFailedHashes(T0)).toBe(1);
+    const all = await repo.failedHashes([h(1), h(2)], "2000-01-01T00:00:00.000Z");
+    expect(all).toEqual(new Set([h(2)]));
   });
 });

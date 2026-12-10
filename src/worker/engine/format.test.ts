@@ -17,7 +17,7 @@ describe("formatStream", () => {
       { cached: true, sizeGb: 60, seeders: 42, origin: "TorrentLeech" },
     );
     const s = formatStream(c, ctx);
-    expect(s.name).toBe("FlareStream\n4K ⚡");
+    expect(s.name).toBe("FlareStream ⚡\n2160p DV");
     expect(s.url).toBe(ctx.playUrl);
     expect(s.description.split("\n")).toEqual([
       "Inception.2010.2160p.UHD.BluRay.REMUX.DV.HDR10.HEVC.TrueHD.7.1.Atmos.MULTi-FGT",
@@ -33,10 +33,10 @@ describe("formatStream", () => {
 
   it("marks uncached and unknown availability", () => {
     expect(formatStream(candidate("Inception.2010.1080p.WEB", { cached: false }), ctx).name).toBe(
-      "FlareStream\n1080p ⏳",
+      "FlareStream ⏳\n1080p",
     );
     expect(formatStream(candidate("Inception.2010.720p.WEB", { cached: null }), ctx).name).toBe(
-      "FlareStream\n720p ⏳",
+      "FlareStream ⏳\n720p",
     );
   });
 
@@ -68,9 +68,24 @@ describe("formatStream", () => {
   it("omits unknown parts instead of printing blanks", () => {
     const c = candidate("Inception", { sizeGb: null, seeders: null, origin: "" });
     const s = formatStream(c, ctx);
-    expect(s.name).toBe("FlareStream\nSD? ⚡");
+    expect(s.name).toBe("FlareStream ⚡\nSD?");
     expect(s.description).toBe("Inception");
     expect(s.behaviorHints?.videoSize).toBeUndefined();
+  });
+});
+
+describe("formatStream: short name", () => {
+  const name = (title: string, cached: boolean | null = true) =>
+    formatStream(candidate(title, { cached }), ctx).name;
+  it.each([
+    ["Inception.2010.2160p.WEB-DL.DV.H.265", true, "FlareStream ⚡\n2160p DV"],
+    ["Inception.2010.2160p.WEB-DL.DV.HDR10.H.265", null, "FlareStream ⏳\n2160p DV"],
+    ["Inception.2010.2160p.WEB-DL.HDR10+.H.265", false, "FlareStream ⏳\n2160p HDR10+"],
+    ["Inception.2010.2160p.WEB-DL.HDR.H.265", true, "FlareStream ⚡\n2160p HDR"],
+    ["Inception.2010.2160p.HLG.HDTV.H.265", true, "FlareStream ⚡\n2160p HDR"],
+    ["Inception.2010.1080p.BluRay.x264", true, "FlareStream ⚡\n1080p"],
+  ] as const)("%s (cached %s) -> %j", (title, cached, expected) => {
+    expect(name(title, cached)).toBe(expected);
   });
 });
 

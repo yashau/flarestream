@@ -14,7 +14,7 @@
  *   for up to a minute), its minimum TTL is 60 s, and every write spends the daily quota.
  */
 import type { PlayTarget, ResolveErrorCode, ResolveResult } from "../core/types.ts";
-import type { AddonRecord, Repo } from "../db/repo.ts";
+import type { AddonRecord, FailedHashRecord, Repo } from "../db/repo.ts";
 import { edgeJson } from "../lib/edge-cache.ts";
 import { errorMessage, redact } from "../lib/env.ts";
 import { defer, originOf, type C, type ServerCtx } from "./context.ts";
@@ -55,6 +55,32 @@ export function statusVideoFor(result: Exclude<ResolveResult, { status: "ok" }>)
     rate_limited: "busy",
   };
   return (result.code && byCode[result.code]) || "error";
+}
+
+/**
+ * How long a hash stays hidden from stream lists (all addons) after playback failed:
+ * "failed" = dead / virus / bad magnet / provider error state (may recover, e.g. new seeders);
+ * "blocked" = the provider refuses the content (infringing), which rarely changes.
+ */
+export const FAILED_HASH_TTL_DAYS: Partial<Record<ResolveErrorCode, number>> = {
+  failed: 7,
+  blocked: 90,
+};
+
+/** The mark to record for a failed resolve, or null when the failure isn't about the torrent. */
+export function failedHashMark(
+  infoHash: string,
+  code: ResolveErrorCode | undefined,
+  nowMs: number,
+): FailedHashRecord | null {
+  const days = code ? FAILED_HASH_TTL_DAYS[code] : undefined;
+  if (!code || days === undefined) return null;
+  return {
+    hash: infoHash.toLowerCase(),
+    reason: code,
+    until: new Date(nowMs + days * 86_400_000).toISOString(),
+    at: new Date(nowMs).toISOString(),
+  };
 }
 
 function intParam(v: string | undefined): number | null {
@@ -139,6 +165,8 @@ export function playHandler(sc: ServerCtx, load: LoadAddon) {
         );
       } else if (result.status === "error") {
         recordEvent(c, sc, repo, addon, { ...fields, kind: "error", detail: result.message });
+        const mark = failedHashMark(target.infoHash, result.code, sc.now());
+        if (mark) defer(c, () => repo.recordFailedHash(mark));
       }
     };
 
