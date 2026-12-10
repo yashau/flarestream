@@ -26,6 +26,8 @@ export interface StreamPool {
   resolutions: string[];
   /** non-fatal problems, already redacted */
   warnings: string[];
+  /** per-source counts and errors (redacted), when the search ran sources */
+  sourceRuns?: { id: string; label: string; count: number; ms: number; error: string | null }[];
 }
 
 /** Keeps the entries whose index passes `keep` in every aligned array. */

@@ -25,11 +25,15 @@ import type {
   SourceResult,
   StremioStream,
 } from "./core/types.ts";
-import type { AddonRecord } from "./db/repo.ts";
+import type { AddonRecord, Repo } from "./db/repo.ts";
 import { cachedFirst, queuesUncached } from "./debrid/uncached.ts";
 import type { AppDeps } from "./deps.ts";
 import { sha256Hex } from "./lib/crypto.ts";
 import { errorMessage, metaConfig, prowlarrConfig, redact, type AppEnv } from "./lib/env.ts";
+import { learnedEntries, freshAfter } from "./sources/learned.ts";
+import { collapseSameRelease } from "./sources/merge.ts";
+import type { SourceRun } from "./sources/run.ts";
+import { searchAllSources } from "./sources/search.ts";
 import { REFILL_POOL_MAX, withLimits, withoutFailed, type StreamPool } from "./stream-pool.ts";
 
 /** time budget for the Prowlarr search */
@@ -49,7 +53,7 @@ export const STREAM_KV_TTL_S = 24 * 3600;
 /** how long an empty / partial result may be served from KV (KV minimum TTL is 60 s) */
 export const EMPTY_KV_TTL_S = 5 * 60;
 /** 4: entries hold the ranked pool (REFILL_POOL_MAX) with resolutions, limits applied on serve */
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 5;
 
 export interface SearchInput {
   addon: AddonRecord;
@@ -72,6 +76,11 @@ export interface SearchInput {
    * Called once per request, also for cached results.
    */
   failedHashes?: (hashes: string[]) => Promise<Set<string>>;
+  /**
+   * Configured sources and the learned hash database. Absent: only the Prowlarr from Worker
+   * secrets is searched and nothing is learned.
+   */
+  repo?: Repo;
 }
 
 export interface SearchOutput {
@@ -87,6 +96,8 @@ export interface SearchOutput {
   fromCache: boolean;
   /** true when a cached result was served and a background refresh was scheduled */
   refreshing: boolean;
+  /** per-source counts and errors of the search that produced this result */
+  sourceRuns?: SourceRun[];
 }
 
 function withBudget(signal: AbortSignal | undefined, ms: number): AbortSignal {
@@ -168,6 +179,7 @@ export async function searchStreams(input: SearchInput): Promise<SearchOutput> {
     warnings: p.warnings,
     fromCache: p.fromCache,
     refreshing: p.refreshing,
+    sourceRuns: p.sourceRuns,
   };
 }
 
@@ -224,6 +236,7 @@ async function searchPool(input: SearchInput): Promise<ServedPool> {
 
 async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   const { addon, account, req, env, deps, origin, signal } = input;
+  const now = input.now ?? Date.now;
   const { engine, integrations } = deps;
   const warnings: string[] = [];
   const warn = (what: string, err: unknown) =>
@@ -248,21 +261,26 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   }
   if (!meta) return empty(null);
 
-  // 2. sources
-  const prowlarr = prowlarrConfig(env);
-  if (!prowlarr) {
-    warnings.push("Prowlarr is not configured");
-    return empty(meta);
-  }
-  let results: SourceResult[];
-  try {
-    const source = integrations.createProwlarrSource(prowlarr);
-    results = await source.search(meta, req, withBudget(signal, SEARCH_BUDGET_MS));
-  } catch (err) {
-    warn("Prowlarr search failed", err);
-    return empty(meta);
-  }
+  // 2. sources: all of them in parallel over one connection pool, merged + deduped by hash
+  const stage = await searchAllSources({
+    env,
+    integrations,
+    parse: (t) => engine.parseRelease(t),
+    repo: input.repo ?? null,
+    account,
+    selection: addon.filters.sources,
+    meta,
+    req,
+    signal,
+    budgetMs: SEARCH_BUDGET_MS,
+    now,
+  });
+  warnings.push(...stage.warnings);
+  const sourceRuns = stage.runs;
+  const results = stage.results;
   const totalFound = results.length;
+  if (totalFound === 0) return { ...empty(meta), sourceRuns };
+  const prowlarr = prowlarrConfig(env);
 
   // 3. parse + match (parsed releases are reused after hash resolution, keyed by title)
   const parsedByTitle = new Map<string, ParsedRelease>();
@@ -296,7 +314,11 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   try {
     resolved = await integrations.resolveInfoHashes(
       pre.map((c) => c.result),
-      { limit: HASH_RESOLVE_LIMIT, signal: withBudget(signal, HASH_BUDGET_MS), prowlarr },
+      {
+        limit: HASH_RESOLVE_LIMIT,
+        signal: withBudget(signal, HASH_BUDGET_MS),
+        prowlarr: prowlarr ?? undefined,
+      },
     );
   } catch (err) {
     warn("hash resolution failed", err);
@@ -309,7 +331,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     byHash.set(hash, { infoHash: hash, result, parsed: parse(result.title), cached: null });
   }
   const candidates = [...byHash.values()];
-  if (candidates.length === 0) return { ...empty(meta), totalFound };
+  if (candidates.length === 0) return { ...empty(meta), totalFound, sourceRuns };
 
   // 6. debrid availability + file selection
   const debrid = integrations.createDebridProvider(account.provider, account.apiKey, {
@@ -338,6 +360,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   } catch (err) {
     warn("debrid availability check failed", err);
   }
+  learnFrom(input, candidates, meta, now);
 
   // 7. final filter + rank into the pool (the addon's limits are applied when serving);
   // uncached TorBox results, when allowed, rank after cached ones
@@ -349,7 +372,8 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     maxResults: REFILL_POOL_MAX,
     maxPerResolution: 0,
   };
-  const final = engine.applyFilters(candidates, poolProfile, req, meta);
+  // second dedupe pass: the same release under different hashes (title + exact size)
+  const final = engine.applyFilters(collapseSameRelease(candidates), poolProfile, req, meta);
   const streams: StremioStream[] = [];
   const previewRows: PreviewStream[] = [];
   const hashes: string[] = [];
@@ -376,5 +400,29 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
       sizeBytes: c.file?.sizeBytes ?? c.result.sizeBytes,
     });
   }
-  return { meta, streams, totalFound, previewRows, hashes, resolutions, warnings };
+  return { meta, streams, totalFound, previewRows, hashes, resolutions, warnings, sourceRuns };
+}
+
+/** writes what this search saw to the learned database after the response (best-effort) */
+function learnFrom(
+  input: SearchInput,
+  candidates: Candidate[],
+  meta: MediaMeta,
+  now: () => number,
+) {
+  const { repo, background, account, req } = input;
+  if (!repo || !background) return;
+  const entries = learnedEntries(candidates, req, meta);
+  const cached = candidates.filter((c) => c.cached === true).map((c) => c.infoHash);
+  if (entries.length === 0 && cached.length === 0) return;
+  const at = new Date(now()).toISOString();
+  const fresh = freshAfter(now());
+  background(async () => {
+    try {
+      await repo.learnHashes(entries, at, fresh);
+      await repo.markLearnedCached(account.provider, cached, at, fresh);
+    } catch {
+      // the learned database is an optimisation; a failed write costs nothing else
+    }
+  });
 }

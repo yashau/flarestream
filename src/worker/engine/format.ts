@@ -175,6 +175,8 @@ export function formatStream(candidate: Candidate, ctx: FormatContext): StremioS
     size !== null ? `💾 ${formatBytes(size)}` : "",
     candidate.result.seeders !== null ? `👤 ${candidate.result.seeders}` : "",
     candidate.result.origin ? `🔎 ${candidate.result.origin}` : "",
+    // which configured sources returned it (shows what each source contributes)
+    candidate.result.origins?.length ? `📡 ${candidate.result.origins.join(", ")}` : "",
   ].filter(Boolean);
 
   const lines = [

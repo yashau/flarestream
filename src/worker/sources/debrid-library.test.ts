@@ -1,0 +1,103 @@
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { titleMatches } from "./debrid-library.ts";
+import { json, mockFetch } from "./fetch-mock.ts";
+import { SOURCE_FACTORIES } from "./registry.ts";
+import { SERIES_META, SERIES_REQ, spec, testSourceCtx } from "./test-ctx.ts";
+
+const H1 = "0123456789abcdef0123456789abcdef01234567";
+const H2 = "89abcdef0123456789abcdef0123456789abcdef";
+const H3 = "fedcba9876543210fedcba9876543210fedcba98";
+const KEY = "lib-key-0123456789";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const make = (
+  debrid: { provider: "torbox" | "realdebrid"; apiKey: string } | null,
+  ctx?: ReturnType<typeof testSourceCtx>["ctx"],
+) =>
+  SOURCE_FACTORIES["debrid-library"](
+    spec({ kind: "debrid-library", name: "Library" }),
+    ctx ?? testSourceCtx({ debrid }).ctx,
+  );
+
+describe("debrid library source", () => {
+  it("offers finished TorBox items whose name matches the title (cached briefly)", async () => {
+    const calls = mockFetch(() =>
+      json({
+        success: true,
+        data: [
+          {
+            hash: H1,
+            name: "Breaking.Bad.S01.1080p.BluRay",
+            size: 9,
+            download_finished: true,
+            download_present: true,
+          },
+          {
+            hash: H2,
+            name: "Breaking.Bad.S02E01.720p",
+            size: 1,
+            download_finished: false,
+            download_present: false,
+          },
+          {
+            hash: H3,
+            name: "Better.Call.Saul.S01E01",
+            size: 1,
+            download_finished: true,
+            download_present: true,
+          },
+        ],
+      }),
+    );
+    const { ctx, kv } = testSourceCtx({ debrid: { provider: "torbox", apiKey: KEY } });
+    const out = await make(null, ctx).search(SERIES_META, SERIES_REQ, AbortSignal.timeout(5000));
+    expect(out).toEqual([
+      {
+        infoHash: H1,
+        title: "Breaking.Bad.S01.1080p.BluRay",
+        sizeBytes: 9,
+        seeders: null,
+        origin: "library",
+        magnet: null,
+        downloadUrl: null,
+      },
+    ]);
+    expect(calls[0]?.url.href).toBe("https://api.torbox.app/v1/api/torrents/mylist");
+    expect(calls[0]?.headers.get("authorization")).toBe(`Bearer ${KEY}`);
+    expect([...kv.store.keys()].some((k) => k.startsWith("src:library:torbox:"))).toBe(true);
+    expect([...kv.store.keys()].join()).not.toContain(KEY);
+    await make(null, ctx).search(SERIES_META, SERIES_REQ, AbortSignal.timeout(5000));
+    expect(calls).toHaveLength(1);
+  });
+
+  it("offers downloaded Real-Debrid torrents", async () => {
+    const calls = mockFetch(() =>
+      json([
+        { hash: H1, filename: "Breaking Bad S01E02 1080p", bytes: 5, status: "downloaded" },
+        { hash: H2, filename: "Breaking Bad S01E03", bytes: 5, status: "downloading" },
+      ]),
+    );
+    const out = await make({ provider: "realdebrid", apiKey: KEY }).search(
+      SERIES_META,
+      SERIES_REQ,
+      AbortSignal.timeout(5000),
+    );
+    expect(out.map((r) => r.infoHash)).toEqual([H1]);
+    expect(calls[0]?.url.pathname).toBe("/rest/1.0/torrents");
+  });
+
+  it("returns nothing without a debrid account", async () => {
+    const calls = mockFetch(() => json([]));
+    expect(await make(null).search(SERIES_META, SERIES_REQ, AbortSignal.timeout(5000))).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("pre-matches by whole words of the title or an alias", () => {
+    expect(titleMatches("Breaking.Bad.S01E02", SERIES_META)).toBe(true);
+    expect(titleMatches("Breaking Bad Remastered S01", SERIES_META)).toBe(true);
+    expect(titleMatches("Breaking.Badly.S01", SERIES_META)).toBe(false);
+  });
+});

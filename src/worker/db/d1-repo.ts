@@ -17,6 +17,7 @@ import {
   type Repo,
   type TemplateRecord,
 } from "./repo.ts";
+import { D1LearnedStore, type LearnedEntry, type LearnedQuery } from "./learned-store.ts";
 import { D1SourceStore, type SourceRecord } from "./source-store.ts";
 
 /** The subset of D1Database we use (lets tests run the same SQL on another SQLite). */
@@ -147,9 +148,27 @@ FROM events WHERE at >= ?1`;
 export class D1Repo implements Repo {
   readonly #db: SqlDatabase;
   readonly #sources: D1SourceStore;
+  readonly #learned: D1LearnedStore;
   constructor(db: SqlDatabase) {
     this.#db = db;
     this.#sources = new D1SourceStore(db);
+    this.#learned = new D1LearnedStore(db);
+  }
+
+  learnHashes(entries: LearnedEntry[], now: string, freshAfter: string) {
+    return this.#learned.learnHashes(entries, now, freshAfter);
+  }
+  markLearnedCached(p: DebridProviderId, hashes: string[], now: string, freshAfter: string) {
+    return this.#learned.markLearnedCached(p, hashes, now, freshAfter);
+  }
+  recordLearnedPlay(infoHash: string, now: string) {
+    return this.#learned.recordLearnedPlay(infoHash, now);
+  }
+  searchLearned(q: LearnedQuery) {
+    return this.#learned.searchLearned(q);
+  }
+  deleteLearnedBefore(before: string) {
+    return this.#learned.deleteLearnedBefore(before);
   }
 
   listSources() {
