@@ -1,25 +1,27 @@
 /**
  * The "Anime: …" rows and anime search. Each row asks its services in order and keeps the
- * first non-empty answer:
- *   trending  AniList trending → MyAnimeList this season → Kitsu this season (never an
+ * first non-empty answer ("MyAnimeList" is its official API, asked only with MAL_CLIENT_ID):
+ *   trending  Kitsu's airing shows, most users first → MyAnimeList this season (never an
  *             all-time list)
- *   airing    MyAnimeList airing ranking (official API with MAL_CLIENT_ID, else Jikan)
- *             → AniList releasing → Kitsu current
- *   season    MyAnimeList this season → AniList this season → Kitsu this season
- *   top       MyAnimeList ranking (TV / movies) → AniList by score → Kitsu by rating
- *   upcoming  AniList not yet released → Kitsu upcoming
- *   search    the addon's engine (AniList, MyAnimeList, Kitsu), then the others
- * A genre filter (AniList's genre names) always asks AniList.
+ *   airing    MyAnimeList airing ranking (by score) → Kitsu's airing shows, best rated first
+ *   season    MyAnimeList this season → Kitsu this season
+ *   top       MyAnimeList ranking (TV / movies) → Kitsu by rating
+ *   upcoming  MyAnimeList upcoming (English titles) → Kitsu upcoming
+ *   search    the addon's engine (MyAnimeList or Kitsu), then the other; only titles that
+ *             hold every word of the query are kept
+ * A genre filter asks Kitsu (its categories), then for the first page MyAnimeList's list
+ * (MAL_GENRE_SCAN items) kept to that genre: MyAnimeList's API cannot filter by genre.
+ * AniList and Jikan are not asked: neither answers Cloudflare's addresses (the AniList API
+ * refuses them; Jikan times out).
  *
  * Items get Kitsu ids (one Kitsu /mappings call per page) so other stream addons understand
  * them. The finished page is kept in KV (stale-on-error, see store.ts).
  */
-import type { BrowseType } from "@shared/browse.ts";
+import { ANIME_GENRES, type BrowseType } from "@shared/browse.ts";
 import type { BrowseCtx, CatalogProvider, CatalogQuery, MetaPreview } from "../types.ts";
-import { anilistList, seasonOf, type AnilistListQuery } from "./anilist.ts";
-import { fitsType, PAGE_SIZE, toPreviews, type AnimeItem } from "./item.ts";
-import { kitsuIdsFor, kitsuList, type KitsuList } from "./kitsu.ts";
-import { jikanList, malList, type MalList } from "./mal.ts";
+import { fitsType, matchesQuery, PAGE_SIZE, seasonOf, toPreviews, type AnimeItem } from "./item.ts";
+import { KITSU_CATEGORY, kitsuIdsFor, kitsuList, type KitsuList } from "./kitsu.ts";
+import { MAL_GENRE_NAMES, malList, type MalList } from "./mal.ts";
 import { staleCached } from "./store.ts";
 
 export const ANIME_CATALOG_IDS = [
@@ -50,8 +52,13 @@ export const EDGE_TTL_S = 3 * HOUR;
 export const PARTIAL_TTL_S = HOUR;
 /** time after which a row asks no further service (each call times out after 2.5 s) */
 export const STEPS_BUDGET_MS = 4500;
+/** MyAnimeList items scanned for a genre (one request) */
+export const MAL_GENRE_SCAN = 100;
 
 type Step = { name: string; run: () => Promise<AnimeItem[]> };
+
+const isGenre = (g: string): g is (typeof ANIME_GENRES)[number] =>
+  (ANIME_GENRES as readonly string[]).includes(g);
 
 function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
   const type = q.def.type;
@@ -60,118 +67,133 @@ function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
   const skip = (page - 1) * PAGE_SIZE;
   const adult = ctx.settings.includeAdult;
   const season = seasonOf(ctx.now);
-  const base = { type, page, perPage: PAGE_SIZE, includeAdult: adult };
-  const anilist = (over: Partial<AnilistListQuery>): Step => ({
-    name: "anilist",
-    run: () => anilistList(ctx, { ...base, sort: "POPULARITY_DESC", ...over }),
-  });
-  const mal = (list: MalList): Step => {
-    const key = ctx.keys.mal;
-    return key
-      ? { name: "mal", run: () => malList(ctx, key, list, type, skip, PAGE_SIZE, adult) }
-      : { name: "jikan", run: () => jikanList(ctx, list, type, page, PAGE_SIZE, adult) };
-  };
+  const key = ctx.keys.mal;
+  const mal = (list: MalList): Step[] =>
+    key ? [{ name: "mal", run: () => malList(ctx, key, list, type, skip, PAGE_SIZE, adult) }] : [];
   const kitsu = (list: KitsuList): Step => ({
     name: "kitsu",
     run: () => kitsuList(ctx, list, type, skip),
   });
 
   const genre = q.extra.genre ?? undefined;
-  if (genre) {
-    const sort = id === "fs.anime.trending" ? "TRENDING_DESC" : "POPULARITY_DESC";
-    if (id === "fs.anime.top") return [anilist({ sort: "SCORE_DESC", genre })];
-    if (id === "fs.anime.airing") return [anilist({ status: "RELEASING", genre })];
-    if (id === "fs.anime.season") return [anilist({ season, genre })];
-    if (id === "fs.anime.upcoming") return [anilist({ status: "NOT_YET_RELEASED", genre })];
-    return [anilist({ sort, genre })];
+  if (genre && id !== "fs.anime.search") {
+    if (!isGenre(genre)) return [];
+    const category = KITSU_CATEGORY[genre];
+    const name = MAL_GENRE_NAMES[genre];
+    // MyAnimeList cannot filter by genre: one long first page, kept to the genre
+    const malGenre = (list: MalList): Step[] =>
+      key && skip === 0
+        ? [
+            {
+              name: "mal",
+              run: async () =>
+                (await malList(ctx, key, list, type, 0, MAL_GENRE_SCAN, adult)).filter((a) =>
+                  a.genres?.includes(name),
+                ),
+            },
+          ]
+        : [];
+    switch (id) {
+      case "fs.anime.trending":
+        return [
+          kitsu({ kind: "status", status: "current", sort: "-userCount", category }),
+          ...malGenre({ kind: "season", ...season }),
+        ];
+      case "fs.anime.airing":
+        return [
+          kitsu({ kind: "status", status: "current", sort: "-averageRating", category }),
+          ...malGenre({ kind: "airing" }),
+        ];
+      case "fs.anime.season":
+        return [
+          kitsu({ kind: "season", ...season, category }),
+          ...malGenre({ kind: "season", ...season }),
+        ];
+      case "fs.anime.top":
+        return [kitsu({ kind: "top", category }), ...malGenre({ kind: "top" })];
+      case "fs.anime.upcoming":
+        return [
+          kitsu({ kind: "status", status: "upcoming", sort: "-userCount", category }),
+          ...malGenre({ kind: "upcoming" }),
+        ];
+    }
   }
   switch (id) {
     case "fs.anime.trending":
-      // only AniList measures trending; without it, this season's most followed titles (Kitsu's
-      // own /trending/anime is a near-static all-time list, so it is never used)
+      // what is popular right now: airing shows by audience, whenever they started (This
+      // Season lists only this season's premieres)
       return [
-        anilist({ sort: "TRENDING_DESC" }),
-        mal({ kind: "season", ...season }),
-        kitsu({ kind: "season", ...season }),
+        kitsu({ kind: "status", status: "current", sort: "-userCount" }),
+        ...mal({ kind: "season", ...season }),
       ];
     case "fs.anime.airing":
       return [
-        mal({ kind: "airing" }),
-        anilist({ status: "RELEASING" }),
-        kitsu({ kind: "status", status: "current", sort: "-userCount" }),
+        ...mal({ kind: "airing" }),
+        kitsu({ kind: "status", status: "current", sort: "-averageRating" }),
       ];
     case "fs.anime.season":
-      return [
-        mal({ kind: "season", ...season }),
-        anilist({ season }),
-        kitsu({ kind: "season", ...season }),
-      ];
+      return [...mal({ kind: "season", ...season }), kitsu({ kind: "season", ...season })];
     case "fs.anime.top":
-      return [mal({ kind: "top" }), anilist({ sort: "SCORE_DESC" }), kitsu({ kind: "top" })];
+      return [...mal({ kind: "top" }), kitsu({ kind: "top" })];
     case "fs.anime.upcoming":
       return [
-        anilist({ status: "NOT_YET_RELEASED" }),
+        ...mal({ kind: "upcoming" }),
         kitsu({ kind: "status", status: "upcoming", sort: "-userCount" }),
       ];
     case "fs.anime.search": {
       const text = q.extra.search ?? "";
-      const all: Record<string, Step> = {
-        anilist: anilist({ sort: "SEARCH_MATCH", search: text }),
-        mal: mal({ kind: "search", text }),
-        kitsu: kitsu({ kind: "search", text }),
-      };
-      const first = ctx.settings.animeSearch;
-      return [
-        all[first] as Step,
-        ...Object.entries(all).flatMap(([k, s]) => (k === first ? [] : [s])),
-      ];
+      const byMal = mal({ kind: "search", text });
+      const byKitsu = kitsu({ kind: "search", text });
+      return ctx.settings.animeSearch === "kitsu" ? [byKitsu, ...byMal] : [...byMal, byKitsu];
     }
   }
 }
 
 /**
- * Fills Kitsu ids from MyAnimeList ids, then from AniList ids. `complete` is false when a
- * Kitsu request failed (those items keep their mal:/anilist: ids).
+ * Fills Kitsu ids from MyAnimeList ids. `complete` is false when a Kitsu request failed
+ * (those items keep their mal: ids).
  */
 export async function withKitsuIds(
   ctx: BrowseCtx,
   items: AnimeItem[],
 ): Promise<{ items: AnimeItem[]; complete: boolean }> {
-  const none = { ids: new Map<number, number>(), complete: true };
   const byMal = items.filter((a) => !a.kitsuId && a.malId).map((a) => a.malId as number);
-  const mal = byMal.length ? await kitsuIdsFor(ctx, "myanimelist/anime", byMal) : none;
-  const byAnilist = items
-    .filter((a) => !a.kitsuId && !a.malId && a.anilistId)
-    .map((a) => a.anilistId as number);
-  const anilist = byAnilist.length ? await kitsuIdsFor(ctx, "anilist/anime", byAnilist) : none;
+  if (byMal.length === 0) return { items, complete: true };
+  const mal = await kitsuIdsFor(ctx, "myanimelist/anime", byMal);
   const out = items.map((a) => {
-    if (a.kitsuId) return a;
-    const k =
-      (a.malId && mal.ids.get(a.malId)) || (a.anilistId && anilist.ids.get(a.anilistId)) || null;
+    const k = !a.kitsuId && a.malId ? mal.ids.get(a.malId) : undefined;
     return k ? { ...a, kitsuId: k } : a;
   });
-  return { items: out, complete: mal.complete && anilist.complete };
+  return { items: out, complete: mal.complete };
 }
 
 /**
- * The first service answer with items of the catalog's type. No further service is asked
- * once STEPS_BUDGET_MS have passed (the page must arrive within the dispatcher's 8 s); a
- * service marked down (store.ts) fails at once, so the next one is asked straight away.
+ * The first service answer with items of the catalog's type (for a search: items whose
+ * titles match the query; when no service has one, the first answer as it came). No further
+ * service is asked once STEPS_BUDGET_MS have passed (the page must arrive within the
+ * dispatcher's 8 s); a service marked down (store.ts) fails at once, so the next one is
+ * asked straight away.
  */
-async function firstAnswer(steps: Step[], type: BrowseType, search: boolean) {
+async function firstAnswer(steps: Step[], type: BrowseType, query: string | null) {
   const started = Date.now();
+  const search = query !== null;
+  let unmatched: AnimeItem[] = [];
   for (const step of steps) {
     if (Date.now() - started > STEPS_BUDGET_MS) break;
     try {
       const items = await step.run();
-      if (toPreviews(items, type, search).length > 0) return items;
+      if (toPreviews(items, type, search).length === 0) continue;
+      if (!search) return items;
+      const matched = items.filter((a) => matchesQuery(a, query));
+      if (toPreviews(matched, type, search).length > 0) return matched;
+      if (unmatched.length === 0) unmatched = items;
     } catch (err) {
       console.warn(
         `anime catalog: ${step.name}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
-  return [];
+  return unmatched;
 }
 
 /** A finished page; `partial`: built while Kitsu's id lookup failed (lives PARTIAL_TTL_S). */
@@ -203,7 +225,8 @@ export async function animePage(q: CatalogQuery, ctx: BrowseCtx): Promise<AnimeP
     freshFor: (p: AnimePage) => (p.partial ? PARTIAL_TTL_S : FRESH_S[id]),
   };
   return staleCached(ctx, key, opts, async () => {
-    const answer = await firstAnswer(steps(id, q, ctx), q.def.type, search);
+    const query = search ? (q.extra.search ?? "") : null;
+    const answer = await firstAnswer(steps(id, q, ctx), q.def.type, query);
     const items = answer.filter((a) => fitsType(a.kind, q.def.type, search));
     if (items.length === 0) return empty;
     const mapped = await withKitsuIds(ctx, items);

@@ -18,7 +18,7 @@ import { BadData, expectMany, expectTitle, type Probe } from "./probe.ts";
 
 const SHAWSHANK = { imdb: "tt0111161", tmdb: 278, title: "The Shawshank Redemption" };
 const BREAKING_BAD = { tvdb: 81189, title: "Breaking Bad" };
-const COWBOY_BEBOP = { mal: 1, kitsu: 1, anilist: 1, title: "Cowboy Bebop" };
+const COWBOY_BEBOP = { mal: 1, kitsu: 1, title: "Cowboy Bebop" };
 
 export function apiProbes(env: AppEnv, nowMs: number): Probe[] {
   const tmdb = tmdbKey(env);
@@ -165,24 +165,10 @@ export function apiProbes(env: AppEnv, nowMs: number): Probe[] {
       },
     },
     {
-      name: "jikan",
-      label: "Jikan",
-      group: "catalogs",
-      usedFor: "anime catalogs without a MAL client id",
-      hosts: ["api.jikan.moe"],
-      key: null,
-      async run(ctx) {
-        const body = await ctx.json<{ data?: { title?: unknown } }>(
-          `https://api.jikan.moe/v4/anime/${COWBOY_BEBOP.mal}`,
-        );
-        return expectTitle(body?.data?.title, COWBOY_BEBOP.title);
-      },
-    },
-    {
       name: "kitsu",
       label: "Kitsu",
       group: "catalogs",
-      usedFor: "anime catalogs, episodes and anime id mapping",
+      usedFor: "anime catalogs, details, characters, episodes and anime id mapping",
       hosts: ["kitsu.io"],
       key: null,
       async run(ctx) {
@@ -191,27 +177,6 @@ export function apiProbes(env: AppEnv, nowMs: number): Probe[] {
           { headers: { accept: "application/vnd.api+json" } },
         );
         return expectTitle(body?.data?.attributes?.canonicalTitle, COWBOY_BEBOP.title);
-      },
-    },
-    {
-      name: "anilist",
-      label: "AniList",
-      group: "catalogs",
-      usedFor: "anime catalogs and anime metadata",
-      hosts: ["graphql.anilist.co"],
-      key: null,
-      async run(ctx) {
-        const body = await ctx.json<{ data?: { Media?: { title?: { romaji?: unknown } } } }>(
-          "https://graphql.anilist.co",
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              query: `query{Media(id:${COWBOY_BEBOP.anilist},type:ANIME){title{romaji}}}`,
-            }),
-          },
-        );
-        return expectTitle(body?.data?.Media?.title?.romaji, COWBOY_BEBOP.title);
       },
     },
     {

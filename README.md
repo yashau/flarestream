@@ -394,7 +394,7 @@ TV schedule data from [TVmaze](https://www.tvmaze.com)
 ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). Artwork from
 [fanart.tv](https://fanart.tv) when `FANART_API_KEY` is set.
 
-FlareStream also uses MDBList, Cinemeta, IMDb, AniList, MyAnimeList, Jikan, Kitsu and the
+FlareStream also uses MDBList, Cinemeta, IMDb, MyAnimeList, Kitsu and the
 Anime-IDs dataset for metadata; YTS, EZTV, Knaben, Torrents-CSV, Rutor, AnimeTosho,
 nekoBT, TokyoTosho, SeaDex, the Debrid Media Manager hash lists and TorBox search as torrent
 sources; and TorBox and Real-Debrid for playback. It is not affiliated with or endorsed by any of

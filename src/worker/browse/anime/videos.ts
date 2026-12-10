@@ -1,11 +1,12 @@
 /**
  * The episode list of an anime meta. Episodes are numbered within the entry (one season /
- * cour), as Kitsu, MyAnimeList and AniList count them, and their ids are the entry's id plus
+ * cour), as Kitsu and MyAnimeList count them, and their ids are the entry's id plus
  * the episode ("kitsu:<id>:<n>"): what our stream route and other anime stream addons resolve.
  *
- * - How many: AniList (aired so far for an airing show, else the total), else Kitsu.
- * - Details: Kitsu episodes (title, synopsis, air date, thumbnail), then AniList's streaming
- *   episodes (title, thumbnail).
+ * - How many: what the meta counts (aired so far for an airing show, else the total; Kitsu
+ *   lists placeholder episodes far ahead, so its list alone never sets an airing show's count).
+ * - Details: Kitsu episodes (title, synopsis, air date, thumbnail), then another service's
+ *   titled episodes when given.
  * - Dates: Kitsu's air date, else the start date plus a week per episode (never later than now
  *   or the end date), so aired episodes show as available.
  * - The next episode of an airing show is listed with its air time (unavailable until then).
@@ -24,10 +25,13 @@ export const MAX_VIDEOS = 2000;
 export interface VideoSource {
   /** id prefix of the episode ids, e.g. "kitsu:7442" */
   baseId: string;
-  /** episodes aired (airing show) or in total; 0 = unknown */
-  count: number;
+  /**
+   * episodes aired (airing show) or in total: never more are listed, except `next`
+   * (null = unknown: as many as Kitsu lists)
+   */
+  count: number | null;
   kitsu: KitsuEpisode[];
-  /** AniList streaming episodes ("Episode 3 - Title") */
+  /** another service's titled episodes ("Episode 3 - Title") */
   streaming: { title?: string | null; thumbnail?: string | null }[];
   /** YYYY-MM-DD */
   startDate: string | null;
@@ -60,7 +64,7 @@ export function buildVideos(src: VideoSource): MetaVideo[] {
   const kitsu = new Map(src.kitsu.map((e) => [e.number, e]));
   const streaming = streamingByNumber(src);
   const kitsuMax = src.kitsu.reduce((m, e) => Math.max(m, e.number), 0);
-  const count = src.count > 0 ? src.count : kitsuMax;
+  const count = src.count ?? kitsuMax;
   const total = src.next && src.next.episode > count ? src.next.episode : count;
   const start = dayMs(src.startDate);
   const end = dayMs(src.endDate);

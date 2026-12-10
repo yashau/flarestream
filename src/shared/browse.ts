@@ -111,7 +111,7 @@ export const TMDB_SERIES_GENRES = [
   "Western",
 ] as const;
 
-/** Anime genres (AniList's fixed genre list, adult genre left out). */
+/** Anime genres (as MyAnimeList and Kitsu both carry them, adult genre left out). */
 export const ANIME_GENRES = [
   "Action",
   "Adventure",
@@ -518,7 +518,8 @@ export const RATING_SOURCES = [
   "mal",
 ] as const;
 export type RatingSource = (typeof RATING_SOURCES)[number];
-export const ANIME_SEARCH_ENGINES = ["anilist", "mal", "kitsu"] as const;
+/** anime search engines (a stored "anilist", from before AniList was dropped, reads as "mal") */
+export const ANIME_SEARCH_ENGINES = ["mal", "kitsu"] as const;
 export const EPISODE_ORDERS = ["tmdb", "tvdb"] as const;
 /** US-style certification cap for catalogs (the TMDB provider maps it per type). */
 export const CERTIFICATIONS = ["G", "PG", "PG-13", "R", "NC-17"] as const;
@@ -600,10 +601,20 @@ export const BROWSE_DEFAULTS: ResolvedBrowse = {
   includeAdult: false,
   maxCertification: null,
   hideUnreleased: false,
-  animeSearch: "anilist",
+  animeSearch: "mal",
   episodeOrder: "tmdb",
   castCount: 15,
 };
+
+/**
+ * A stored browse block with values from before a change read as today's, ahead of parsing
+ * (a stored anime search engine "anilist" becomes "mal").
+ */
+export function upgradeStoredBrowse(browse: unknown): unknown {
+  if (typeof browse !== "object" || browse === null) return browse;
+  const b = browse as Record<string, unknown>;
+  return b.animeSearch === "anilist" ? { ...b, animeSearch: "mal" } : browse;
+}
 
 export function resolveBrowse(s: BrowseSettings | undefined): ResolvedBrowse {
   const d = BROWSE_DEFAULTS;
@@ -620,7 +631,7 @@ export function resolveBrowse(s: BrowseSettings | undefined): ResolvedBrowse {
     includeAdult: s?.includeAdult ?? d.includeAdult,
     maxCertification: s?.maxCertification ?? d.maxCertification,
     hideUnreleased: s?.hideUnreleased ?? d.hideUnreleased,
-    animeSearch: s?.animeSearch ?? d.animeSearch,
+    animeSearch: s?.animeSearch === "kitsu" ? "kitsu" : d.animeSearch,
     episodeOrder: s?.episodeOrder ?? d.episodeOrder,
     castCount: s?.castCount ?? d.castCount,
   };

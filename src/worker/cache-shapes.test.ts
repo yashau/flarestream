@@ -23,9 +23,9 @@ import {
   type CachedMeta as BrowseCachedMeta,
   type CachedPage as BrowseCachedPage,
 } from "./browse/cache.ts";
-import type { AnilistMedia } from "./browse/anime/anilist.ts";
 import type { KitsuAnime, KitsuEpisode } from "./browse/anime/kitsu.ts";
-import type { AnimeCredit } from "./browse/anime/mal.ts";
+import type { AnimeCredit } from "./browse/anime/kitsu.ts";
+import type { MalDetails } from "./browse/anime/mal.ts";
 import type { AnimePage } from "./browse/anime/catalogs.ts";
 import { ANIME_KV_PREFIX, type DownMarker, type StoredEntry } from "./browse/anime/store.ts";
 import { RATING_SOURCES } from "@shared/browse.ts";
@@ -345,45 +345,18 @@ const BROWSE_META: Full<MetaDetail> = {
   },
 };
 
-const DATE = { year: 2009, month: 4, day: 5 };
-const ANILIST_MEDIA: Full<AnilistMedia> = {
-  id: 1,
-  idMal: 1,
-  title: { romaji: "r", english: "e", native: "n" },
-  format: "TV",
-  status: "FINISHED",
-  description: "d",
-  episodes: 1,
-  duration: 1,
-  seasonYear: 2009,
-  startDate: DATE,
-  endDate: DATE,
-  genres: ["Action"],
-  averageScore: 1,
-  countryOfOrigin: "JP",
-  coverImage: { extraLarge: "x", large: "l" },
-  bannerImage: "b",
-  trailer: { id: "y", site: "youtube" },
-  nextAiringEpisode: { episode: 1, airingAt: 1 },
-  studios: { nodes: [{ name: "s" }] },
-  streamingEpisodes: [{ title: "t", thumbnail: "t" }],
-  characters: {
-    edges: [
-      {
-        role: "MAIN",
-        node: { name: { full: "c" }, image: { large: "i" } },
-        voiceActors: [{ name: { full: "a" } }],
-      },
-    ],
-  },
-};
 const KITSU_IMAGE = { tiny: "t", small: "s", medium: "m", large: "l", original: "o" };
 const KITSU_ANIME: Full<KitsuAnime> = {
   id: "1",
   genres: ["g"],
+  malId: 1,
   attributes: {
     canonicalTitle: "c",
     titles: { en: "e" },
+    abbreviatedTitles: ["a"],
+    ageRating: "PG",
+    ageRatingGuide: "g",
+    nextRelease: "2010-07-04T00:00:00.000Z",
     synopsis: "s",
     subtype: "TV",
     status: "finished",
@@ -632,7 +605,6 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
       { at: 1, fresh: 1, v: { metas: [PREVIEW], partial: false } } satisfies Full<
         StoredEntry<AnimePage>
       >,
-      { at: 1, fresh: 1, v: ANILIST_MEDIA } satisfies Full<StoredEntry<AnilistMedia>>,
       { at: 1, fresh: 1, v: null },
       { at: 1, fresh: 1, v: 1 } satisfies Full<StoredEntry<number>>,
       { at: 1, fresh: 1, v: KITSU_ANIME } satisfies Full<StoredEntry<KitsuAnime>>,
@@ -640,14 +612,24 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
       { at: 1, fresh: 1, v: [{ name: "n", character: "c", photo: "p" }] } satisfies Full<
         StoredEntry<AnimeCredit[]>
       >,
+      {
+        at: 1,
+        fresh: 1,
+        v: { title: "t", genres: ["g"], status: "s", episodes: 1, rating: "r" },
+      } satisfies Full<StoredEntry<MalDetails>>,
       { until: 1 } satisfies Full<DownMarker>,
     ],
     // v2: entries carry their own freshness, pages a "partial" flag; hosts marked down
     // v3: Kitsu entries carry genres; MyAnimeList characters (Jikan)
+    // v4: no AniList answers; Kitsu entries carry age rating, next release, MyAnimeList id;
+    // MyAnimeList aired counts
+    // v5: no Jikan answers; Kitsu characters, MyAnimeList details, TMDB aired counts
     {
       "browse:anime:v1:": "32bb0d3d0e6778b2",
       "browse:anime:v2:": "56835f188076ab71",
       "browse:anime:v3:": "2f244332dd204220",
+      "browse:anime:v4:": "c4a3af1a731e8bbe",
+      "browse:anime:v5:": "69e36c057d6bc7f9",
     },
   ],
   [

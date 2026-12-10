@@ -24,8 +24,8 @@ export interface Fake {
 }
 
 /**
- * `route` answers each request: a value → JSON 200, a Response → as is, undefined → 404,
- * a thrown error → network failure.
+ * `route` answers each request (or a promise of the answer): a value → JSON 200, a Response
+ * → as is, undefined → 404, a thrown error → network failure.
  */
 export function fakeCtx(
   route: Route,
@@ -39,7 +39,7 @@ export function fakeCtx(
     const body =
       typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
     calls.push({ url, body, headers: new Headers(init?.headers) });
-    const out = route(url, body);
+    const out: unknown = await Promise.resolve(route(url, body));
     if (out instanceof Response) return out;
     if (out === undefined) return new Response("{}", { status: 404 });
     return Response.json(out);
@@ -93,18 +93,19 @@ export const entry = (over: Partial<AnimeEntry>): AnimeEntry => ({
 
 export const json429 = () => new Response("{}", { status: 429, headers: { "retry-after": "120" } });
 
-/** AniList media for list and detail answers. */
-export const media = (id: number, over: Record<string, unknown> = {}) => ({
-  id,
-  idMal: id + 1000,
-  title: { romaji: `Romaji ${id}`, english: `Anime ${id}` },
-  format: "TV",
-  seasonYear: 2026,
-  genres: ["Action"],
-  coverImage: { extraLarge: `https://img.example/${id}.jpg` },
-  bannerImage: null,
-  description: "A <i>story</i>.<br>More &amp; more.",
-  ...over,
+/** A MyAnimeList API list row (`{ node }`) with MyAnimeList id `malId`. */
+export const malNode = (malId: number, over: Record<string, unknown> = {}) => ({
+  node: {
+    id: malId,
+    title: `Romaji ${malId}`,
+    alternative_titles: { en: `Anime ${malId}`, ja: "", synonyms: [] },
+    media_type: "tv",
+    start_date: "2026-10-01",
+    genres: [{ id: 1, name: "Action" }],
+    main_picture: { large: `https://img.example/${malId}.jpg` },
+    synopsis: "A story.",
+    ...over,
+  },
 });
 
 /** A Kitsu /mappings answer: external id → Kitsu id. */
