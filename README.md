@@ -325,9 +325,11 @@ Every addon also has a **Debrid library** catalog (movies and series, with searc
 its debrid account has finished downloading, newest first. Torrents of the same title are one
 item. Titles found on TMDB (anime: also through Kitsu and the anime id mapping) open the
 normal title page and the addon's normal streams; the rest open a FlareStream page whose
-videos are the torrent's files. Lookups are remembered per torrent for 30 days (misses are
-retried after 7) and each catalog page spends at most 40 lookup requests, so a large library
-is mapped over a few views. The filters' **Show debrid library catalog** switch (on by
+videos are the torrent's files. Torrents that aren't mainly video (games, disc images) are
+left out. Lookups are remembered per torrent for 30 days (titles TMDB had no IMDb id for are
+asked again after 7; failed lookups on the next view, after the titles not tried yet) and each
+catalog page spends at most 40 lookup requests, so a large library is mapped over a few views;
+while titles wait, the catalog asks apps to come back after 10 seconds instead of 2 minutes. The filters' **Show debrid library catalog** switch (on by
 default) empties the catalog; the manifest stays the same, so nobody has to reinstall.
 
 ## Development

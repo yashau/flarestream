@@ -79,24 +79,50 @@ function item(hash: unknown, name: unknown, size: unknown, added: unknown): Libr
 
 const EPISODE_NAME = /\bS\d{1,2}\s?E\d{1,4}\b|\b\d{1,2}x\d{2,3}\b|\bE(?:p(?:isode)?)?\s?\d{2,4}\b/i;
 
-/** what a TorBox file list says about a torrent; {} when it has none */
+/** a video file this small doesn't make a torrent a video by itself (intros, trailers) */
+export const SMALL_VIDEO_BYTES = 100 * 1024 * 1024;
+
+/**
+ * A playable video file: by extension when the name has one (a game's ".bin" is not video
+ * whatever its mime type says), else by mime type. Disc images (.iso) are not playable in
+ * Stremio/Nuvio and are often not video at all.
+ */
+function isLibraryVideo(name: string, mimetype: unknown): boolean {
+  if (/\.iso$/i.test(name)) return false;
+  if (/\.[a-z0-9]{2,4}$/i.test(name)) return isVideoName(name);
+  return typeof mimetype === "string" && mimetype.startsWith("video/");
+}
+
+/**
+ * What a TorBox file list says about a torrent; {} when it has none. A torrent counts as
+ * video only when its largest file is a video or video files make up most of its size; a
+ * game or an installer with a few intro clips has videos: 0.
+ */
 export function videoFacts(
   files: unknown,
 ): Pick<LibraryItem, "videos" | "largestVideo" | "episodic"> {
   if (!Array.isArray(files)) return {};
-  const videos = (files as TorboxFile[])
-    .map((f) => ({
-      name:
-        typeof f.short_name === "string" ? f.short_name : typeof f.name === "string" ? f.name : "",
-      size: typeof f.size === "number" ? f.size : 0,
-      video: typeof f.mimetype === "string" && f.mimetype.startsWith("video/"),
-    }))
-    // disc images (.iso) are not playable in Stremio/Nuvio, and are often not video at all
-    .filter((f) => f.name && (f.video || (isVideoName(f.name) && !/\.iso$/i.test(f.name))));
-  const largest = videos.reduce<(typeof videos)[number] | null>(
-    (best, f) => (!best || f.size > best.size ? f : best),
-    null,
-  );
+  const all = (files as TorboxFile[]).map((f) => {
+    const name =
+      typeof f.short_name === "string" ? f.short_name : typeof f.name === "string" ? f.name : "";
+    return {
+      name,
+      size: typeof f.size === "number" && f.size > 0 ? f.size : 0,
+      video: name !== "" && isLibraryVideo(name, f.mimetype),
+    };
+  });
+  const videos = all.filter((f) => f.video);
+  const largestOf = <T extends { size: number }>(list: T[]) =>
+    list.reduce<T | null>((best, f) => (!best || f.size > best.size ? f : best), null);
+  const total = all.reduce((n, f) => n + f.size, 0);
+  const videoBytes = videos.reduce((n, f) => n + f.size, 0);
+  const isVideo =
+    videos.length > 0 &&
+    (total === 0 ||
+      largestOf(all)?.video === true ||
+      (videoBytes * 2 > total && videos.some((f) => f.size >= SMALL_VIDEO_BYTES)));
+  if (!isVideo) return { videos: 0, largestVideo: null, episodic: false };
+  const largest = largestOf(videos);
   return {
     videos: videos.length,
     largestVideo: largest ? (largest.name.split("/").pop() ?? largest.name) : null,

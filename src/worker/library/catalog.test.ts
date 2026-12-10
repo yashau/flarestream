@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { parseRelease } from "../engine/title.ts";
-import type { TitleMatch } from "../meta/tmdb-search.ts";
+import { pickHit, type TitleMatch } from "../meta/tmdb-search.ts";
 import type { LibraryItem } from "../sources/debrid-library.ts";
 import { catalogPage, CATALOG_PAGE_SIZE, parseExtra, type CatalogDeps } from "./catalog.ts";
 import type { LibraryGroup } from "./groups.ts";
@@ -248,6 +248,62 @@ describe("catalogPage: one item per title", () => {
       "https://img/m.jpg",
       "https://stream.example.com/library-poster.png",
     ]);
+  });
+});
+
+describe("catalogPage: the owner's duplicates", () => {
+  // TMDB as it answers for these shows (best hit first)
+  const TMDB: Record<string, { id: number; name: string; first_air_date: string }[]> = {
+    Neagley: [{ id: 1, name: "Neagley", first_air_date: "2026-03-01" }],
+    "X-Men": [{ id: 2, name: "X-Men", first_air_date: "1992-10-31" }],
+    "X-Men The Animated Series": [{ id: 2, name: "X-Men", first_air_date: "1992-10-31" }],
+  };
+  const IMDB: Record<number, string> = { 1: "tt33539520", 2: "tt0103584" };
+  const match = async (g: LibraryGroup): Promise<TitleMatch | null> => {
+    const hit = pickHit(TMDB[g.title] ?? [], g.title, g.year);
+    if (!hit || typeof hit.id !== "number") return null;
+    return {
+      tmdbId: hit.id,
+      imdbId: IMDB[hit.id] ?? null,
+      name: hit.name ?? "",
+      year: null,
+      poster: null,
+    };
+  };
+  const lib: LibraryItem[] = [
+    { hash: h(1), name: "Neagley 2026", size: 1, added: day(5), videos: 8, episodic: true },
+    { hash: h(2), name: "Neagley.S01E01.1080p.WEB-DL", size: 1, added: day(4) },
+    { hash: h(3), name: "X-Men The Animated Series S01-S05", size: 1, added: day(3) },
+    { hash: h(4), name: "X-Men.1992.S01.1080p", size: 1, added: day(2) },
+  ];
+
+  it("shows each show once, under its IMDb id", async () => {
+    const page = await catalogPage(
+      lib,
+      "series",
+      { search: null, skip: 0 },
+      {
+        ...deps(memoryStore().store),
+        match,
+      },
+    );
+    expect(page.metas.map((m) => [m.id, m.description])).toEqual([
+      ["tt33539520", "In your debrid library (2 torrents)"],
+      ["tt0103584", "In your debrid library (2 torrents)"],
+    ]);
+  });
+
+  it("says when titles on the page still wait for a lookup", async () => {
+    const page = await catalogPage(
+      lib,
+      "series",
+      { search: null, skip: 0 },
+      {
+        ...deps(memoryStore().store),
+        budget: { used: () => 0, max: 0 },
+      },
+    );
+    expect([page.lookups, page.pending]).toEqual([0, 3]);
   });
 });
 

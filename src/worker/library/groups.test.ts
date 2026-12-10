@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { parseRelease } from "../engine/title.ts";
 import type { LibraryItem } from "../sources/debrid-library.ts";
-import { groupKey, groupLibrary, matchesQuery, typeOf } from "./groups.ts";
+import { groupKey, groupLibrary, matchesQuery, typeOf, withoutTrailingYear } from "./groups.ts";
 
 const h = (n: number) => n.toString(16).padStart(40, "0");
 const item = (n: number, name: string, added: string | null = null): LibraryItem => ({
@@ -108,6 +108,21 @@ describe("groupLibrary on real library names", () => {
         item(2, "Neagley S01 1080p"),
       ]),
     ).toEqual([["series", "neagley", 2]]);
+  });
+
+  it("a series title never keeps a year: 'Neagley 2026' is 'Neagley'", () => {
+    const groups = groupLibrary(
+      [
+        { ...item(1, "Neagley 2026"), videos: 8, episodic: true },
+        item(2, "Neagley (2026) S01"),
+        item(3, "Neagley.S01E03.1080p.WEB-DL"),
+      ],
+      parseRelease,
+    );
+    expect(groups.map((g) => [g.type, g.key, g.title, g.year, g.entries.length])).toEqual([
+      ["series", "neagley", "Neagley", 2026, 3],
+    ]);
+    expect(withoutTrailingYear(parseRelease("1923 S01")).title).toBe("1923");
   });
 
   it("joins 'The Odyssey 2160pHD' with 'The Odyssey 2026'", () => {

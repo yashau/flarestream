@@ -22,7 +22,13 @@ export const MAP_SUBREQUESTS_PER_PAGE = 40;
 export const MAX_FETCHES_PER_LOOKUP = 5;
 /** lookups in flight at once (Workers allow 6 open connections) */
 export const MAP_CONCURRENCY = 4;
-const STORE_VERSION = "v1";
+/**
+ * v2: v1 tables could hold misses that weren't real answers (no TMDB key, titles the
+ * matcher read too strictly); they are left behind and every title is looked up again.
+ */
+const STORE_VERSION = "v2";
+/** tables kept in this isolate (KV reads can lag a write by up to a minute) */
+const MEMO_MAX = 64;
 
 export interface Mapping {
   /** null: no IMDb id (unmapped, or TMDB knows the title without one) */
@@ -33,6 +39,8 @@ export interface Mapping {
   year: number | null;
   /** ms since epoch of the lookup */
   at: number;
+  /** the lookup failed (network, budget, no TMDB key): not an answer, tried again first-in-line last */
+  failed?: true;
 }
 
 export type MappingTable = Record<string, Mapping>;
@@ -50,26 +58,69 @@ export function mappingStore(
 ): MappingStore {
   const key = `libmap:${STORE_VERSION}:${type}:${accountHash}`;
   return {
-    load: async () => (await cache.get<MappingTable>(key)) ?? {},
-    save: (table) => cache.put(key, table, MAPPING_STORE_TTL_S),
+    async load() {
+      const stored = (await cache.get<MappingTable>(key)) ?? {};
+      const memo = tableMemo.get(key);
+      if (!memo) return stored;
+      // whichever answer is newer per torrent: a KV read may still return the older table
+      const table = { ...stored };
+      for (const [hash, m] of Object.entries(memo)) {
+        const seen = table[hash];
+        if (!seen || seen.at < m.at) table[hash] = m;
+      }
+      return table;
+    },
+    async save(table) {
+      tableMemo.delete(key);
+      tableMemo.set(key, { ...table });
+      if (tableMemo.size > MEMO_MAX) tableMemo.delete(tableMemo.keys().next().value as string);
+      await cache.put(key, table, MAPPING_STORE_TTL_S);
+    },
   };
 }
 
+const tableMemo = new Map<string, MappingTable>();
+
+/** forgets the isolate's tables (tests) */
+export function clearMappingMemo(): void {
+  tableMemo.clear();
+}
+
+const answered = (m: Mapping) => m.failed !== true;
+const isFresh = (m: Mapping, now: number) => now - m.at < MAPPING_RETRY_S * 1000;
+
 /**
  * What the table knows about a group: a mapping (any torrent of the group), "miss" when
- * every torrent was looked up without success recently, null when a lookup is due.
+ * the group was looked up recently and nothing matched, null when nothing is known.
  */
 export function knownMapping(
   group: LibraryGroup,
   table: MappingTable,
   now: number,
 ): Mapping | "miss" | null {
-  const known = group.entries.map((e) => table[e.item.hash]).filter((m) => m !== undefined);
+  const known = group.entries
+    .map((e) => table[e.item.hash])
+    .filter((m): m is Mapping => m !== undefined && answered(m));
   const hit = known.find((m) => m.imdbId) ?? known.find((m) => m.name);
   if (hit) return hit;
-  const fresh = known.some((m) => now - m.at < MAPPING_RETRY_S * 1000);
-  return fresh && known.length > 0 ? "miss" : null;
+  return known.some((m) => isFresh(m, now)) ? "miss" : null;
 }
+
+/**
+ * The group needs a lookup: no IMDb id known, and no recent answer (a TMDB-only or Kitsu
+ * name without an IMDb id is asked again after MAPPING_RETRY_S, like a miss).
+ */
+export function lookupDue(group: LibraryGroup, table: MappingTable, now: number): boolean {
+  const known = group.entries
+    .map((e) => table[e.item.hash])
+    .filter((m): m is Mapping => m !== undefined && answered(m));
+  if (known.some((m) => m.imdbId)) return false;
+  return !known.some((m) => isFresh(m, now));
+}
+
+/** the group's last lookup failed (it waits behind groups never tried) */
+const lastFailed = (group: LibraryGroup, table: MappingTable) =>
+  group.entries.some((e) => table[e.item.hash]?.failed === true);
 
 /** fetch that counts its calls and refuses once `max` is spent */
 export function budgetFetch(base: typeof fetch, max: number) {
@@ -95,25 +146,28 @@ export async function matchGroup(
 ): Promise<TitleMatch | null> {
   let found = deps.tmdb ? await deps.tmdb.find(group.type, group.title, group.year) : null;
   const newest = group.entries[0];
-  if (
-    !found?.imdbId &&
-    deps.ids &&
-    newest &&
-    looksLikeAnime(newest.item.name, newest.parsed.seasons, newest.parsed.episodes)
-  ) {
-    const anime = await findAnime(group.type, group.title, group.year, {
+  const anime =
+    deps.ids !== null &&
+    newest !== undefined &&
+    looksLikeAnime(newest.item.name, newest.parsed.seasons, newest.parsed.episodes);
+  // nobody to ask is not an answer: a miss is only recorded when a search came back empty
+  if (!deps.tmdb && !anime) throw new Error("library catalog: no title search configured");
+  if (!found?.imdbId && anime && deps.ids) {
+    const kitsu = await findAnime(group.type, group.title, group.year, {
       ids: deps.ids,
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
     });
-    if (anime && (anime.imdbId || !found)) found = anime;
+    if (kitsu && (kitsu.imdbId || !found)) found = kitsu;
   }
   return found;
 }
 
 /**
- * Looks up the groups still unknown, in order, while the budget can pay for one more
- * worst-case lookup; records each outcome for every torrent of the group. Failed lookups
- * (network, rate limit) are not recorded. Returns how many lookups ran.
+ * Looks up the groups due (lookupDue), in order but those whose last lookup failed last,
+ * while the budget can pay for one more worst-case lookup; records each answer for every
+ * torrent of the group. A failed lookup (network, rate limit, budget, no TMDB key) is
+ * marked `failed`, which is not an answer: the group stays due, behind the others, so one
+ * failing title can't hold up the rest. Returns how many lookups ran.
  */
 export async function mapGroups(
   groups: readonly LibraryGroup[],
@@ -125,7 +179,11 @@ export async function mapGroups(
     concurrency?: number;
   },
 ): Promise<number> {
-  const todo = groups.filter((g) => knownMapping(g, table, deps.now) === null);
+  const due = groups.filter((g) => lookupDue(g, table, deps.now));
+  const todo = [
+    ...due.filter((g) => !lastFailed(g, table)),
+    ...due.filter((g) => lastFailed(g, table)),
+  ];
   let next = 0;
   let reserved = 0;
   let ran = 0;
@@ -146,7 +204,20 @@ export async function mapGroups(
         };
         for (const e of group.entries) table[e.item.hash] = m;
       } catch {
-        // not recorded: tried again on a later page view
+        // not an answer: the group stays due, behind groups not tried yet; an earlier
+        // answer for a torrent (a name without an IMDb id) is kept
+        const failed: Mapping = {
+          imdbId: null,
+          name: null,
+          poster: null,
+          year: null,
+          at: deps.now,
+          failed: true,
+        };
+        for (const e of group.entries) {
+          const seen = table[e.item.hash];
+          if (!seen || seen.failed) table[e.item.hash] = failed;
+        }
       } finally {
         // what this lookup spent is counted by used() now
         reserved -= MAX_FETCHES_PER_LOOKUP;

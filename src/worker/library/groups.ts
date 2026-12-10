@@ -81,6 +81,13 @@ export function parseItem(
   return { ...parsed, title: englishTitle(parsed.title) };
 }
 
+/** "Neagley 2026" / "Neagley (2026)" → "Neagley", year 2026 (when the parser kept it) */
+export function withoutTrailingYear(p: ParsedRelease): ParsedRelease {
+  const m = /^(.*?\S)[\s.]*\(?((?:19|20)\d{2})\)?$/.exec(p.title.trim());
+  if (!m?.[1] || !m[2]) return p;
+  return { ...p, title: m[1], year: p.year ?? Number(m[2]) };
+}
+
 function absorb(into: LibraryGroup, g: LibraryGroup): void {
   into.entries.push(...g.entries);
   into.year ??= g.year;
@@ -110,9 +117,11 @@ export function groupLibrary(
 ): LibraryGroup[] {
   const byKey = new Map<string, LibraryGroup>();
   items.forEach((item, order) => {
-    const parsed = parseItem(item, parse);
-    if (!parsed) return;
-    const type = itemType(item, parsed);
+    const read = parseItem(item, parse);
+    if (!read) return;
+    const type = itemType(item, read);
+    // a series is one title across its years: "Neagley 2026" is "Neagley"
+    const parsed = type === "series" ? withoutTrailingYear(read) : read;
     const key = groupKey(type, parsed, item.hash);
     const id = `${type}:${key}`;
     const entry = { item, parsed };
