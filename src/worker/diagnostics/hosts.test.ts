@@ -34,9 +34,12 @@ const NOT_PROVIDERS: Record<string, string> = {
   "api.cloudflare.com":
     "Access policy sync (auth/access-sync.ts), opt-in with an API token; its own status route",
   x: "placeholder base for parsing relative URLs",
-  // every debrid service's "where to get the API key" page, linked in the admin UI
+  // every debrid service's "where to get the API key" page, linked in the admin UI (unless
+  // the page is on the service's checked API host)
   ...Object.fromEntries(
-    debridDescriptors().map((d) => [new URL(d.key.url).host, `${d.name} API key page link`]),
+    debridDescriptors()
+      .map((d) => [new URL(d.key.url).host, `${d.name} API key page link`])
+      .filter(([host]) => !diagnosedHosts().has(host ?? "")),
   ),
 };
 
