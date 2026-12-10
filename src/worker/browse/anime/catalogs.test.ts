@@ -256,7 +256,7 @@ describe("anime catalogs", () => {
       jikanAnime(1003, { type: "Movie", title: "Digimon Adventure: Our War Game!" }),
       jikanAnime(1004, { type: "Movie", title: "Name of the Wind", title_english: null }),
     ];
-    const f = fakeCtx(jikanRoute(movies), { settings: { animeSearch: "anilist" } });
+    const f = fakeCtx(jikanRoute(movies));
     const page = await animeCatalogs.list(
       query("fs.anime.search", "movie", { search: "your name" }),
       f.ctx,
@@ -268,7 +268,7 @@ describe("anime catalogs", () => {
       f.ctx,
     );
     expect(romaji.metas.map((m) => m.id)).toEqual(["kitsu:77"]);
-    // "anilist" (a stored setting) searches MyAnimeList: AniList is never asked
+    // the default engine is MyAnimeList: AniList is never asked
     expect(f.calls[0]?.url.host).toBe("api.jikan.moe");
     expect(f.calls.some((c) => c.url.host === "graphql.anilist.co")).toBe(false);
   });

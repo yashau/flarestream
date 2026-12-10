@@ -149,8 +149,10 @@ const dayMs = (d: string | null | undefined) =>
   d ? Date.parse(`${d.slice(0, 10)}T00:00:00Z`) : NaN;
 
 /**
- * Episodes of an airing show aired by now without MyAnimeList's count: a week per episode
- * after the newest dated Kitsu episode (else after the start), never more than Kitsu lists.
+ * Episodes of an airing show aired by now without MyAnimeList's count: the newest Kitsu
+ * episode dated by now (Kitsu's undated episodes are placeholders). Only a show with a planned
+ * total (a season, not a long runner) is estimated beyond it, a week per episode after the
+ * newest dated one (else after the start), never past that total.
  */
 export function estimateAired(k: KitsuAnime, episodes: KitsuEpisode[], now: number): number {
   let n = 0;
@@ -162,10 +164,9 @@ export function estimateAired(k: KitsuAnime, episodes: KitsuEpisode[], now: numb
       at = t;
     }
   }
-  if (!Number.isFinite(at) || at > now) return n;
-  const est = (n || 1) + Math.floor((now - at) / WEEK_MS);
-  const cap = Math.max(k.attributes?.episodeCount ?? 0, ...episodes.map((e) => e.number));
-  return cap > 0 ? Math.min(est, cap) : est;
+  const planned = k.attributes?.episodeCount ?? 0;
+  if (planned <= 0 || !Number.isFinite(at) || at > now) return n;
+  return Math.min((n || 1) + Math.floor((now - at) / WEEK_MS), planned);
 }
 
 /** Episode count and the announced next episode, by the show's status. */

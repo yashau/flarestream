@@ -162,7 +162,6 @@ function steps(id: AnimeCatalogId, q: CatalogQuery, ctx: BrowseCtx): Step[] {
       const text = q.extra.search ?? "";
       const byMal = mal({ kind: "search", text });
       const byKitsu = kitsu({ kind: "search", text });
-      // "anilist" (a stored setting from before AniList was dropped) searches MyAnimeList
       return ctx.settings.animeSearch === "kitsu" ? [byKitsu, byMal] : [byMal, byKitsu];
     }
   }

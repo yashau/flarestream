@@ -199,6 +199,27 @@ describe("anime meta", () => {
     expect(res?.ttlSeconds).toBe(PARTIAL_META_S);
   });
 
+  it("lists only a long runner's dated Kitsu episodes when MyAnimeList fails", async () => {
+    const f = fakeCtx(
+      route((u) => {
+        if (u.host === "api.jikan.moe") return json429();
+        if (path(u) === "kitsu.io/api/edge/anime/7442")
+          return detail({ startDate: "1999-10-20", episodeCount: null, nextRelease: null });
+        if (path(u) !== "kitsu.io/api/edge/anime/7442/episodes") return undefined;
+        // pages of 20: the first dated, the newest ones undated placeholders up to 1410
+        const offset = Number(u.searchParams.get("page[offset]"));
+        const data = Array.from({ length: 20 }, (_, i) => ({
+          attributes: { number: offset + i + 1, airdate: offset === 0 ? "1999-10-20" : null },
+        }));
+        return { data, meta: { count: 1410 } };
+      }),
+    );
+    const res = await animeMeta.build({ type: "series", id: "kitsu:7442" }, f.ctx);
+    expect(res?.meta.videos?.map((v) => v.episode).at(-1)).toBe(20);
+    expect(res?.meta.videos).toHaveLength(20);
+    expect(res?.ttlSeconds).toBe(PARTIAL_META_S);
+  });
+
   it("serves a cold meta without its slow parts by META_SOFT_MS, then fills them in", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const slow = (v: unknown) => new Promise((r) => setTimeout(() => r(v), META_SOFT_MS + 200));
