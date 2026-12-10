@@ -81,6 +81,38 @@ describe("stream cache: formatting is applied when serving", () => {
     expect(h.integ.search).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the selected file's videoHash through the cached pool", async () => {
+    const engine = {
+      ...fakeEngine,
+      formatStream: ((c, ctx) => ({
+        ...fakeEngine.formatStream(c, ctx),
+        behaviorHints: c.file?.videoHash ? { videoHash: c.file.videoHash } : {},
+      })) satisfies typeof fakeEngine.formatStream,
+    };
+    const h = harness({ deps: { engine } });
+    h.integ.availability.mockImplementation(
+      async (hashes: string[]) =>
+        new Map(
+          hashes.map((hash) => [
+            hash,
+            {
+              cached: true,
+              files: [{ id: "7", name: "ep2.mkv", sizeBytes: 5, videoHash: "8e245d9679d31e12" }],
+            },
+          ]),
+        ),
+    );
+    const addon = await seedAddon(h.repo);
+    const hashes = (b: Body) => b.streams.map((s) => s.behaviorHints?.videoHash);
+    const first = await get(h, addon.token);
+    expect(hashes(first.body)).toEqual(first.body.streams.map(() => "8e245d9679d31e12"));
+    h.newIsolate();
+    h.setNow(T0 + 60_000);
+    const cached = await get(h, addon.token);
+    expect(h.integ.search).toHaveBeenCalledTimes(1);
+    expect(hashes(cached.body)).toEqual(hashes(first.body));
+  });
+
   it("the addon's name and token only shape formatting: renaming re-searches nothing", async () => {
     const h = harness();
     const addon = await seedAddon(h.repo);
