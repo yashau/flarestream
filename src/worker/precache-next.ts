@@ -14,7 +14,7 @@ import type { AppDeps } from "./deps.ts";
 import type { AppEnv } from "./lib/env.ts";
 import { pinSince } from "./pack-pin.ts";
 import { searchStreams } from "./pipeline.ts";
-import { openAccount } from "./routes/debrid-account.ts";
+import { openAddonAccount } from "./routes/debrid-account.ts";
 
 export type PrecacheOutcome =
   /** the addon has it switched off */
@@ -73,7 +73,7 @@ export async function precacheNext(p: PrecacheInput): Promise<PrecacheOutcome> {
     `${p.titleId}:${p.season}:${next}`,
   );
   if (!req) return "no-next";
-  const opened = await openAccount(env, repo, addon.debridAccountId);
+  const opened = await openAddonAccount(env, repo, addon);
   if (!opened.ok) return "failed";
   const { account } = opened;
   const out = await searchStreams({

@@ -23,6 +23,7 @@ async function seeded(repo: Repo): Promise<Repo> {
     keyHint: "abcd",
     createdAt: T0,
     maxAddons: 3,
+    ownerUserId: "bootstrap",
   });
   for (const id of ["ad1", "ad2"]) {
     await repo.insertAddon({
@@ -38,6 +39,7 @@ async function seeded(repo: Repo): Promise<Repo> {
       createdAt: T0,
       updatedAt: T0,
       lastSeenAt: null,
+      ownerUserId: "bootstrap",
     });
   }
   return repo;

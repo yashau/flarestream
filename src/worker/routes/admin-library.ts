@@ -1,40 +1,74 @@
 /**
- * Admin API: debrid accounts and filter templates.
+ * Admin API: debrid accounts. Users see and change only their own; admins every user's
+ * (`?owner=` filters). Accounts granted to a user are listed by GET /usable only, without
+ * anything secret. Templates are in admin-templates.ts.
  */
 import { Hono } from "hono";
 import {
   createAccountSchema,
   REALDEBRID_MAX_ADDONS,
   REALDEBRID_MAX_ADDONS_MESSAGE,
-  templateInputSchema,
   updateAccountSchema,
   type AccountTestResult,
-  type Template,
 } from "@shared/api.ts";
+import { isAdmin, ownerFilter, ownerForCreate } from "../auth/users.ts";
 import type { AccountRecord } from "../db/repo.ts";
-import { EncryptionKeyError, encryptSecret, newId } from "../lib/crypto.ts";
+import { EncryptionKeyError, encryptSecret } from "../lib/crypto.ts";
 import { errorMessage, redact, type HonoEnv } from "../lib/env.ts";
 import { initialMaxAddons, sealNewAccount } from "./account-capacity.ts";
 import { apiError, isoNow, parseBody, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
-import { accountDto, templateDto } from "./dto.ts";
+import { accountDto } from "./dto.ts";
+import { loadOwnership, ownerRef, usableAccounts, visibleAccount } from "./ownership.ts";
+
+export { templateRoutes } from "./admin-templates.ts";
 
 export function accountRoutes(sc: ServerCtx) {
   const r = new Hono<HonoEnv>();
 
   r.get("/", async (c) => {
-    const rows = await sc.repo(c.env).listAccounts();
-    return c.json(rows.map((a) => accountDto(a, a.addonCount)));
+    const filter = ownerFilter(c);
+    if (!filter.ok) return apiError(c, 403, "you can only list your own accounts");
+    const o = await loadOwnership(sc.repo(c.env));
+    const admin = isAdmin(c);
+    const rows = o.accounts.filter((a) => !filter.owner || a.ownerUserId === filter.owner);
+    return c.json(
+      rows.map((a) =>
+        accountDto(a, a.addonCount, {
+          owner: ownerRef(o, a.ownerUserId),
+          grantedTo: admin ? (o.grantedTo.get(a.id) ?? []) : [],
+        }),
+      ),
+    );
+  });
+
+  // the accounts an addon of a user can be put on (own + granted), nothing secret
+  r.get("/usable", async (c) => {
+    const me = c.get("user").id;
+    const userId = c.req.query("userId")?.trim() || me;
+    if (userId !== me && !isAdmin(c)) return apiError(c, 403, "admins only");
+    const o = await loadOwnership(sc.repo(c.env));
+    if (!o.users.has(userId)) return apiError(c, 404, "user not found");
+    return c.json(usableAccounts(o, userId));
   });
 
   r.post("/", async (c) => {
     const body = await parseBody(c, createAccountSchema);
     if (!body.ok) return body.res;
     const { name, provider, apiKey, maxAddons } = body.data;
+    const repo = sc.repo(c.env);
+    const owner = await ownerForCreate(c, repo, body.data.ownerUserId);
+    if (!owner.ok) return apiError(c, owner.status, owner.error);
     let rec: AccountRecord;
     try {
       rec = await sealNewAccount(
-        { name, provider, apiKey, maxAddons: initialMaxAddons(provider, maxAddons) },
+        {
+          name,
+          provider,
+          apiKey,
+          maxAddons: initialMaxAddons(provider, maxAddons),
+          ownerUserId: owner.ownerUserId,
+        },
         c.env.ENCRYPTION_KEY,
         isoNow(sc),
       );
@@ -42,13 +76,14 @@ export function accountRoutes(sc: ServerCtx) {
       if (err instanceof EncryptionKeyError) return apiError(c, 500, err.message);
       throw err;
     }
-    await sc.repo(c.env).insertAccount(rec);
-    return c.json(accountDto(rec, 0), 201);
+    await repo.insertAccount(rec);
+    const o = await loadOwnership(repo);
+    return c.json(accountDto(rec, 0, { owner: ownerRef(o, rec.ownerUserId) }), 201);
   });
 
   r.patch("/:id", async (c) => {
     const repo = sc.repo(c.env);
-    const cur = await repo.getAccount(c.req.param("id"));
+    const cur = await visibleAccount(c, repo, c.req.param("id"));
     if (!cur) return apiError(c, 404, "account not found");
     const body = await parseBody(c, updateAccountSchema);
     if (!body.ok) return body.res;
@@ -82,13 +117,19 @@ export function accountRoutes(sc: ServerCtx) {
         `${cur.name} is used by ${used} addons; move or remove some before lowering its limit to ${next.maxAddons}.`,
       );
     }
-    return c.json(accountDto(next, await repo.countAddonsUsingAccount(cur.id)));
+    const o = await loadOwnership(repo);
+    return c.json(
+      accountDto(next, await repo.countAddonsUsingAccount(cur.id), {
+        owner: ownerRef(o, next.ownerUserId),
+        grantedTo: isAdmin(c) ? (o.grantedTo.get(next.id) ?? []) : [],
+      }),
+    );
   });
 
   r.delete("/:id", async (c) => {
     const repo = sc.repo(c.env);
     const id = c.req.param("id");
-    if (!(await repo.getAccount(id))) return apiError(c, 404, "account not found");
+    if (!(await visibleAccount(c, repo, id))) return apiError(c, 404, "account not found");
     const used = await repo.countAddonsUsingAccount(id);
     if (used > 0) {
       return apiError(c, 409, `account is used by ${used} addon${used === 1 ? "" : "s"}`);
@@ -98,7 +139,11 @@ export function accountRoutes(sc: ServerCtx) {
   });
 
   r.post("/:id/test", async (c) => {
-    const opened = await openAccount(c.env, sc.repo(c.env), c.req.param("id"));
+    const repo = sc.repo(c.env);
+    if (!(await visibleAccount(c, repo, c.req.param("id")))) {
+      return apiError(c, 404, "account not found");
+    }
+    const opened = await openAccount(c.env, repo, c.req.param("id"));
     if (!opened.ok) {
       if (opened.message === "debrid account not found")
         return apiError(c, 404, "account not found");
@@ -117,52 +162,6 @@ export function accountRoutes(sc: ServerCtx) {
       res = { ok: false, detail: redact(errorMessage(err), c.env, [account.apiKey]) };
     }
     return c.json(res);
-  });
-
-  return r;
-}
-
-export function templateRoutes(sc: ServerCtx) {
-  const r = new Hono<HonoEnv>();
-  const isBuiltin = (id: string) =>
-    id.startsWith("preset:") || sc.deps.builtinTemplates.some((t) => t.id === id);
-
-  r.get("/", async (c) => {
-    const own = await sc.repo(c.env).listTemplates();
-    const list: Template[] = [
-      ...sc.deps.builtinTemplates.map((t) => ({ ...t, builtin: true })),
-      ...own.map(templateDto),
-    ];
-    return c.json(list);
-  });
-
-  r.post("/", async (c) => {
-    const body = await parseBody(c, templateInputSchema);
-    if (!body.ok) return body.res;
-    const now = isoNow(sc);
-    const rec = { id: newId(), ...body.data, createdAt: now, updatedAt: now };
-    await sc.repo(c.env).insertTemplate(rec);
-    return c.json(templateDto(rec), 201);
-  });
-
-  r.put("/:id", async (c) => {
-    const id = c.req.param("id");
-    if (isBuiltin(id)) return apiError(c, 403, "built-in templates cannot be changed");
-    const body = await parseBody(c, templateInputSchema);
-    if (!body.ok) return body.res;
-    const repo = sc.repo(c.env);
-    const cur = await repo.getTemplate(id);
-    if (!cur) return apiError(c, 404, "template not found");
-    const rec = { ...cur, ...body.data, updatedAt: isoNow(sc) };
-    await repo.updateTemplate(rec);
-    return c.json(templateDto(rec));
-  });
-
-  r.delete("/:id", async (c) => {
-    const id = c.req.param("id");
-    if (isBuiltin(id)) return apiError(c, 403, "built-in templates cannot be deleted");
-    if (!(await sc.repo(c.env).deleteTemplate(id))) return apiError(c, 404, "template not found");
-    return c.json({ ok: true as const });
   });
 
   return r;

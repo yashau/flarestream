@@ -27,6 +27,7 @@ import {
 import { D1DeviceStore, type DeviceSighting } from "./device-store.ts";
 import { D1PackPinStore } from "./pack-pin-store.ts";
 import { D1SourceStore, type SourceRecord } from "./source-store.ts";
+import { BOOTSTRAP_USER_ID, D1UserStore, type ClaimMode, type UserRecord } from "./user-store.ts";
 
 /** The subset of D1Database we use (lets tests run the same SQL on another SQLite). */
 export interface SqlStatement {
@@ -49,6 +50,7 @@ interface AccountRow {
   key_hint: string;
   created_at: string;
   max_addons: number;
+  owner_user_id: string;
 }
 
 interface TemplateRow {
@@ -58,6 +60,8 @@ interface TemplateRow {
   filters: string;
   created_at: string;
   updated_at: string;
+  owner_user_id: string;
+  is_default: number;
 }
 
 interface AddonRow {
@@ -73,6 +77,8 @@ interface AddonRow {
   created_at: string;
   updated_at: string;
   last_seen_at: string | null;
+  /** absent only in getAddonByToken's read before migration 0016 */
+  owner_user_id?: string;
   /** getAddonByToken only */
   sources_stamp?: string | null;
 }
@@ -110,6 +116,7 @@ const toAccount = (r: AccountRow): AccountRecord => ({
   keyHint: r.key_hint,
   createdAt: r.created_at,
   maxAddons: r.max_addons,
+  ownerUserId: r.owner_user_id,
 });
 
 const toTemplate = (r: TemplateRow): TemplateRecord => ({
@@ -119,6 +126,8 @@ const toTemplate = (r: TemplateRow): TemplateRecord => ({
   filters: parseFilters(r.filters),
   createdAt: r.created_at,
   updatedAt: r.updated_at,
+  ownerUserId: r.owner_user_id,
+  isDefault: r.is_default === 1,
 });
 
 const toAddon = (r: AddonRow): AddonRecord => ({
@@ -134,6 +143,7 @@ const toAddon = (r: AddonRow): AddonRecord => ({
   createdAt: r.created_at,
   updatedAt: r.updated_at,
   lastSeenAt: r.last_seen_at,
+  ownerUserId: r.owner_user_id ?? BOOTSTRAP_USER_ID,
   ...(r.sources_stamp !== undefined ? { sourcesStamp: r.sources_stamp } : {}),
 });
 
@@ -151,8 +161,18 @@ const SOURCES_STAMP_SQL_BEFORE_0012 =
 const missingRevision = (err: unknown) =>
   /no such table: sources_revision/.test(err instanceof Error ? err.message : String(err));
 
-const ADDON_COLS =
+/** the columns before migration 0016 (users) */
+const ADDON_COLS_BEFORE_0016 =
   "id, token, name, recipient, note, enabled, debrid_account_id, template_id, filters, created_at, updated_at, last_seen_at";
+const ADDON_COLS = `${ADDON_COLS_BEFORE_0016}, owner_user_id`;
+/**
+ * Until migration 0016 is applied (it runs after a deploy) the stream routes read addons
+ * without an owner, as the bootstrap admin's, and use their account unchecked.
+ */
+const missingUsers = (err: unknown) =>
+  /no such (column: owner_user_id|table: users|table: user_debrid_grants)/.test(
+    err instanceof Error ? err.message : String(err),
+  );
 
 /**
  * True while account `?7` has room for one more addon. Used inside INSERT/UPDATE so the
@@ -176,6 +196,7 @@ export class D1Repo implements Repo {
   readonly #learned: D1LearnedStore;
   readonly #pins: D1PackPinStore;
   readonly #library: D1LibraryStore;
+  readonly #users: D1UserStore;
   readonly #devices: D1DeviceStore;
   constructor(db: SqlDatabase) {
     this.#db = db;
@@ -183,7 +204,39 @@ export class D1Repo implements Repo {
     this.#learned = new D1LearnedStore(db);
     this.#pins = new D1PackPinStore(db);
     this.#library = new D1LibraryStore(db);
+    this.#users = new D1UserStore(db);
     this.#devices = new D1DeviceStore(db);
+  }
+
+  listUsers() {
+    return this.#users.listUsers();
+  }
+  getUser(id: string) {
+    return this.#users.getUser(id);
+  }
+  getUserByEmail(email: string) {
+    return this.#users.getUserByEmail(email);
+  }
+  insertUser(rec: UserRecord) {
+    return this.#users.insertUser(rec);
+  }
+  updateUser(rec: UserRecord) {
+    return this.#users.updateUser(rec);
+  }
+  claimBootstrap(email: string, now: string, mode: ClaimMode) {
+    return this.#users.claimBootstrap(email, now, mode);
+  }
+  countActiveAdmins() {
+    return this.#users.countActiveAdmins();
+  }
+  listGrants() {
+    return this.#users.listGrants();
+  }
+  setGrants(userId: string, accountIds: string[], now: string) {
+    return this.#users.setGrants(userId, accountIds, now);
+  }
+  deleteUserCascade(id: string) {
+    return this.#users.deleteUserCascade(id);
   }
 
   recordLibraryAdd(rec: LibraryAddRecord) {
@@ -267,6 +320,7 @@ export class D1Repo implements Repo {
     const { results } = await this.#db
       .prepare(
         `SELECT a.id, a.name, a.provider, a.api_key_enc, a.key_hint, a.created_at, a.max_addons,
+           a.owner_user_id,
            (SELECT COUNT(*) FROM addons d WHERE d.debrid_account_id = a.id) AS addon_count
          FROM debrid_accounts a ORDER BY a.created_at, a.id`,
       )
@@ -282,13 +336,43 @@ export class D1Repo implements Repo {
     return r ? toAccount(r) : null;
   }
 
+  async getUsableAccount(userId: string, accountId: string): Promise<AccountRecord | null> {
+    let r: AccountRow | null;
+    try {
+      r = await this.#db
+        .prepare(
+          `SELECT a.* FROM debrid_accounts a
+           JOIN users u ON u.id = ?1 AND u.disabled = 0
+           WHERE a.id = ?2 AND (a.owner_user_id = ?1 OR EXISTS (
+             SELECT 1 FROM user_debrid_grants g WHERE g.user_id = ?1 AND g.account_id = ?2))`,
+        )
+        .bind(userId, accountId)
+        .first<AccountRow>();
+    } catch (err) {
+      // a deploy ahead of migration 0016 must not fail every stream request
+      if (missingUsers(err)) return this.getAccount(accountId);
+      throw err;
+    }
+    return r ? toAccount(r) : null;
+  }
+
   #insertAccountStmt(a: AccountRecord) {
     return this.#db
       .prepare(
-        `INSERT INTO debrid_accounts (id, name, provider, api_key_enc, key_hint, created_at, max_addons)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+        `INSERT INTO debrid_accounts
+           (id, name, provider, api_key_enc, key_hint, created_at, max_addons, owner_user_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
       )
-      .bind(a.id, a.name, a.provider, a.apiKeyEnc, a.keyHint, a.createdAt, a.maxAddons);
+      .bind(
+        a.id,
+        a.name,
+        a.provider,
+        a.apiKeyEnc,
+        a.keyHint,
+        a.createdAt,
+        a.maxAddons,
+        a.ownerUserId,
+      );
   }
 
   async insertAccount(a: AccountRecord) {
@@ -337,9 +421,25 @@ export class D1Repo implements Repo {
   async insertTemplate(t: TemplateRecord) {
     await this.#db
       .prepare(
-        "INSERT INTO templates (id, name, description, filters, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        `INSERT INTO templates (id, name, description, filters, created_at, updated_at, owner_user_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
       )
-      .bind(t.id, t.name, t.description, JSON.stringify(t.filters), t.createdAt, t.updatedAt)
+      .bind(
+        t.id,
+        t.name,
+        t.description,
+        JSON.stringify(t.filters),
+        t.createdAt,
+        t.updatedAt,
+        t.ownerUserId,
+      )
+      .run();
+  }
+
+  async setDefaultTemplate(id: string | null) {
+    await this.#db
+      .prepare("UPDATE templates SET is_default = (id IS ?1) WHERE is_default <> (id IS ?1)")
+      .bind(id)
       .run();
   }
 
@@ -374,24 +474,31 @@ export class D1Repo implements Repo {
   }
 
   async getAddonByToken(token: string) {
-    const read = (stamp: string) =>
-      this.#db
-        .prepare(`SELECT ${ADDON_COLS}, ${stamp} FROM addons WHERE token = ?1`)
-        .bind(token)
-        .first<AddonRow>();
-    const r = await read(SOURCES_STAMP_SQL).catch((err: unknown) => {
-      // a deploy ahead of its migration must not fail every stream request
-      if (missingRevision(err)) return read(SOURCES_STAMP_SQL_BEFORE_0012);
-      throw err;
-    });
-    return r ? toAddon(r) : null;
+    // a deploy ahead of its migrations must not fail every stream request: each missing
+    // piece is dropped once, then the read is retried
+    let cols = ADDON_COLS;
+    let stamp = SOURCES_STAMP_SQL;
+    for (;;) {
+      try {
+        const r = await this.#db
+          .prepare(`SELECT ${cols}, ${stamp} FROM addons WHERE token = ?1`)
+          .bind(token)
+          .first<AddonRow>();
+        return r ? toAddon(r) : null;
+      } catch (err) {
+        if (cols === ADDON_COLS && missingUsers(err)) cols = ADDON_COLS_BEFORE_0016;
+        else if (stamp === SOURCES_STAMP_SQL && missingRevision(err)) {
+          stamp = SOURCES_STAMP_SQL_BEFORE_0012;
+        } else throw err;
+      }
+    }
   }
 
   #insertAddonStmt(a: AddonRecord) {
     return this.#db
       .prepare(
         `INSERT INTO addons (${ADDON_COLS})
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 WHERE ${ACCOUNT_HAS_ROOM}`,
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13 WHERE ${ACCOUNT_HAS_ROOM}`,
       )
       .bind(
         a.id,
@@ -406,6 +513,7 @@ export class D1Repo implements Repo {
         a.createdAt,
         a.updatedAt,
         a.lastSeenAt,
+        a.ownerUserId,
       );
   }
 

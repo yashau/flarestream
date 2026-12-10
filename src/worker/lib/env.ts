@@ -2,6 +2,9 @@
  * Typed view of the Worker bindings (see cloudflare.config.ts) plus small helpers.
  * Secrets are optional here: an unset secret is `undefined` at runtime.
  */
+import type { AccessIdentity } from "../auth/access.ts";
+import type { CurrentUser } from "../auth/users.ts";
+
 export interface AppEnv {
   DB: D1Database;
   CACHE: KVNamespace;
@@ -20,6 +23,11 @@ export interface AppEnv {
   FANART_API_KEY?: string;
   /** optional MDBList key (list slots, ratings line) */
   MDBLIST_API_KEY?: string;
+  /**
+   * Optional, not secret (set outside the repo, see cloudflare.config.ts): the only email that
+   * may claim the bootstrap admin. Unset: the first person to sign in claims it.
+   */
+  BOOTSTRAP_ADMIN_EMAIL?: string;
   /** the deployed Worker version (version_metadata binding); absent in tests */
   CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
 }
@@ -41,6 +49,10 @@ export interface HonoEnv {
   Variables: {
     /** Cloudflare Access identity (email, or service-token common name) */
     userEmail: string;
+    /** what Access proved (auth/access.ts) */
+    identity: AccessIdentity;
+    /** the users row the request acts as (auth/users.ts); set on every /api route */
+    user: CurrentUser;
   };
 }
 

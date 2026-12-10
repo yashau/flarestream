@@ -4,7 +4,7 @@
  *   PUT  /api/accounts/:id/cleanup/settings        ← CleanupSetting (opt-in daily removal)
  *   GET  /api/accounts/:id/cleanup?mode=           → CleanupPreview (dry run)
  *   POST /api/accounts/:id/cleanup                 ← {mode, itemIds} → CleanupRunResult
- * Only torrents FlareStream added by playback are ever listed or removed.
+ * Only torrents FlareStream added by playback are ever listed or removed. Admins only.
  */
 import { Hono } from "hono";
 import {
@@ -15,6 +15,7 @@ import {
   type CleanupPreview,
   type CleanupSetting,
 } from "@shared/library-cleanup.ts";
+import { requireAdmin } from "../auth/users.ts";
 import { createLibraryAdmin } from "../debrid/library-admin.ts";
 import { errorMessage, redact, type HonoEnv } from "../lib/env.ts";
 import type { CleanupInput } from "../library-cleanup.ts";
@@ -51,7 +52,7 @@ export function cleanupRoutes(sc: ServerCtx) {
     };
   }
 
-  r.get("/:id/cleanup/settings", async (c) => {
+  r.get("/:id/cleanup/settings", requireAdmin, async (c) => {
     const repo = sc.repo(c.env);
     const id = c.req.param("id");
     if (!(await repo.getAccount(id))) return apiError(c, 404, "debrid account not found");
@@ -59,7 +60,7 @@ export function cleanupRoutes(sc: ServerCtx) {
     return c.json(body);
   });
 
-  r.put("/:id/cleanup/settings", async (c) => {
+  r.put("/:id/cleanup/settings", requireAdmin, async (c) => {
     const body = await parseBody(c, cleanupSettingSchema);
     if (!body.ok) return body.res;
     const repo = sc.repo(c.env);
@@ -69,7 +70,7 @@ export function cleanupRoutes(sc: ServerCtx) {
     return c.json(body.data);
   });
 
-  r.get("/:id/cleanup", async (c) => {
+  r.get("/:id/cleanup", requireAdmin, async (c) => {
     const mode = modeOf(c.req.query("mode"));
     if (!mode) return apiError(c, 400, `mode must be one of ${CLEANUP_MODES.join(", ")}`);
     const got = await input(c, mode);
@@ -83,7 +84,7 @@ export function cleanupRoutes(sc: ServerCtx) {
     }
   });
 
-  r.post("/:id/cleanup", async (c) => {
+  r.post("/:id/cleanup", requireAdmin, async (c) => {
     const body = await parseBody(c, cleanupRunSchema);
     if (!body.ok) return body.res;
     const got = await input(c, body.data.mode);

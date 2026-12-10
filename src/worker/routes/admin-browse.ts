@@ -27,6 +27,8 @@ import type { AddonRecord } from "../db/repo.ts";
 import { browseKeys, deployVersion, errorMessage, redact, type HonoEnv } from "../lib/env.ts";
 import { apiError, defer, originOf, parseBody, type C, type ServerCtx } from "./context.ts";
 import { animeMetaDiagnostic } from "./anime-diagnostic.ts";
+import { visibleAddon } from "./ownership.ts";
+import { requireAdmin } from "../auth/users.ts";
 import { addonUrls } from "./urls.ts";
 
 function previewCtx(c: C, sc: ServerCtx, addon: AddonRecord, input: BrowsePreviewInput): BrowseCtx {
@@ -108,7 +110,7 @@ export function browseRoutes(sc: ServerCtx, tables: () => ProviderTables = provi
   const r = new Hono<HonoEnv>();
 
   r.post("/:id/browse-preview", async (c) => {
-    const addon = await sc.repo(c.env).getAddon(c.req.param("id"));
+    const addon = await visibleAddon(c, sc.repo(c.env), c.req.param("id"));
     if (!addon) return apiError(c, 404, "addon not found");
     const parsed = await parseBody(c, browsePreviewInputSchema);
     if (!parsed.ok) return parsed.res;
@@ -119,7 +121,8 @@ export function browseRoutes(sc: ServerCtx, tables: () => ProviderTables = provi
     return c.json(await runBrowsePreview(def, input, ctx, tables(), c.env));
   });
 
-  r.get("/:id/anime-meta", (c) => animeMetaDiagnostic(c, sc));
+  // a diagnostic: admins only
+  r.get("/:id/anime-meta", requireAdmin, (c) => animeMetaDiagnostic(c, sc));
 
   return r;
 }
