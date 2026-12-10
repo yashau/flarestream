@@ -25,7 +25,8 @@ const SIZE_FIELDS = [
   {
     key: "episodeSizeGb",
     title: "Episode size",
-    description: "Single-episode releases only; season packs aren't limited.",
+    description:
+      "Size of one episode. For season packs it's the pack divided by its episode count; packs whose episode count isn't known aren't limited.",
   },
 ] as const;
 
@@ -94,8 +95,8 @@ export const SizeSection = withFieldGroup({
               <FieldContent>
                 <FieldLabel htmlFor={`${id}-cached`}>Cached only</FieldLabel>
                 <FieldDescription>
-                  Only show results the debrid service already has, so they start instantly. Works
-                  where the service reports cache status: TorBox does, Real-Debrid doesn't.
+                  Hide results the debrid service reports as not cached, so everything starts
+                  instantly. Results with unknown status (all of Real-Debrid's) are kept.
                 </FieldDescription>
               </FieldContent>
               <Switch
@@ -121,7 +122,9 @@ export const SizeSection = withFieldGroup({
                   onBlur={field.handleBlur}
                   aria-invalid={errors.length > 0}
                 />
-                <FieldDescription>0 = no minimum.</FieldDescription>
+                <FieldDescription>
+                  0 = no minimum. Ignored for cached results, which don't need seeders.
+                </FieldDescription>
                 <FieldError errors={errors} />
               </Field>
             );

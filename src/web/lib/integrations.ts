@@ -20,7 +20,7 @@ export const INTEGRATIONS: IntegrationInfo[] = [
     key: "tvdb",
     name: "TVDB",
     purpose: "Episode numbering and ids for series.",
-    secrets: ["TVDB_API_KEY", "TVDB_PIN (optional)"],
+    secrets: ["TVDB_API_KEY", "TVDB_PIN (empty string if your key has no PIN)"],
     keyless: false,
   },
   {
