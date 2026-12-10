@@ -45,6 +45,7 @@ export type PreviewOutcome =
 export const DROP_REASON_LABEL: Record<DropReason, string> = {
   extra: "Extra / sample / trailer (never shown)",
   unreleased: "Not released yet",
+  adult: "Adult content",
   resolution: "Resolution not allowed",
   source: "Excluded source",
   codec: "Excluded codec",

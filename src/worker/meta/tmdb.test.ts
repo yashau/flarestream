@@ -205,6 +205,11 @@ describe("detailsToFragment: original language", () => {
     ).toBe(52);
   });
 
+  it("reads TMDB's adult flag (absent when false)", () => {
+    expect(detailsToFragment("movie", { ...movieDetails, adult: true })?.adult).toBe(true);
+    expect(detailsToFragment("movie", { ...movieDetails, adult: false })?.adult).toBeUndefined();
+  });
+
   it("leaves both out when TMDB has no language ('xx') or no genres", () => {
     const f = detailsToFragment("movie", { ...movieDetails, original_language: "xx", genres: [] });
     expect(f?.originalLanguage).toBeUndefined();
