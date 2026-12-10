@@ -162,8 +162,9 @@ only see a hint.
 - **Rutor**: Russian films and TV (mostly Russian audio, usually with English titles too),
   searched by the Russian title (from TMDB's translations) and the English title.
 - **Comando**: Brazilian Portuguese dubbed films and TV through its WordPress API; only
-  magnets named for the requested title and year (or season) are kept. Its domain changes
-  often: point the source's URL at the current one.
+  magnets named for the requested title and year (or season) are kept, using the Portuguese
+  title from TMDB or the IMDb link on the site's own post. Its domain changes often: point the
+  source's URL at the current one.
 - Knaben, Torrents-CSV, Rutor and Comando are not retried: when one answers HTTP 429 or 403,
   it is paused for its Retry-After (one to fifteen minutes) and reported as failing until then.
 - **DMM hash lists**: see below.
