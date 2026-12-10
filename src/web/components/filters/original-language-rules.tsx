@@ -27,7 +27,9 @@ interface PickerProps {
 
 function Picker({ id, label, items, value, onChange }: PickerProps) {
   return (
-    <Field>
+    // side by side (sm+), a label that wraps to two lines must not push its select below the
+    // others: the grid row stretches every field to one height and the select sits at the bottom
+    <Field className="sm:justify-between">
       <FieldLabel htmlFor={id} className="text-muted-foreground">
         {label}
       </FieldLabel>
@@ -85,7 +87,9 @@ export const OriginalLanguageRules = withFieldGroup({
                     return (
                       <li key={rowId} className="flex flex-col gap-3 rounded-lg border p-3">
                         <div className="flex items-start gap-2">
-                          <p className="min-w-0 flex-1 text-sm font-medium">
+                          {/* padded to the buttons' height (28 px, 44 px on touch) so the first
+                              line shares their centre line */}
+                          <p className="min-w-0 flex-1 py-1 text-sm font-medium pointer-coarse:py-3">
                             {index + 1}. {describeRule(rule)}
                           </p>
                           <div className="flex shrink-0 items-center gap-0.5">
