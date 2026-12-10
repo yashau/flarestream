@@ -12,8 +12,8 @@
     "fmt": "vp fmt",
     "test": "vp test",
     "types": "cf workers types",
-    "db:migrate:local": "cf d1 migrations apply flarestream --local --dir migrations",
-    "db:migrate": "cf d1 migrations apply flarestream --dir migrations",
+    "db:migrate:local": "node scripts/d1-migrate.mjs --local",
+    "db:migrate": "node scripts/d1-migrate.mjs --remote",
     "check:loc": "node scripts/check-loc.mjs"
   },
   "dependencies": {
