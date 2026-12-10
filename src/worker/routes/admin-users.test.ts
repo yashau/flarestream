@@ -161,6 +161,11 @@ describe("users API", () => {
     ).toBe(409);
     // a second admin owning an account Bob's addon uses through a grant
     await seedUser(h.repo, "u-c", "carol@example.com", "admin");
+    // with another admin around, deleting yourself is still refused
+    expect(
+      (await h.as(ADMIN, `/api/users/${BOOTSTRAP_USER_ID}`, { method: "DELETE" })).status,
+    ).toBe(409);
+    expect(h.repo.users.has(BOOTSTRAP_USER_ID)).toBe(true);
     await h.repo.insertAccount({
       ...must(h.repo.accounts.get("acc-admin")),
       id: "acc-c",
