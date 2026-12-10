@@ -15,11 +15,9 @@ export const SOURCE_KINDS = [
   "zilean",
   "torbox-search",
   "dmm",
-  "nyaa",
   "seadex",
   "yts",
   "eztv",
-  "tpb",
   "rutor",
   "comando",
 ] as const;
@@ -89,25 +87,6 @@ export const SOURCE_CONFIG_SCHEMAS = {
   }),
   /** Debrid Media Manager hash lists, imported into D1 by the scheduled job; no settings */
   dmm: z.object({}),
-  /**
-   * Nyaa (anime torrents) RSS search. url: the site or a mirror (default NYAA_DEFAULT_URL);
-   * categories: Nyaa category ids such as "1_2" (anime, English-translated), "1_0" (all
-   * anime); filter: 0 none, 1 no remakes, 2 trusted uploaders only.
-   */
-  nyaa: z.object({
-    url: httpUrl.optional().describe("Nyaa URL or a mirror (default https://nyaa.si)"),
-    categories: z
-      .array(z.string().regex(/^\d_\d$/, "a Nyaa category such as 1_2"))
-      .min(1)
-      .max(5)
-      .optional()
-      .describe('Nyaa categories, e.g. "1_2" (anime, English-translated) or "1_0" (all anime)'),
-    filter: z
-      .union([z.literal(0), z.literal(1), z.literal(2)])
-      .optional()
-      .describe("0 = no filter, 1 = no remakes, 2 = trusted uploaders only (default 0)"),
-    timeoutMs,
-  }),
   /** SeaDex best-release lists by AniList id (url default SEADEX_DEFAULT_URL) */
   seadex: z.object({
     url: httpUrl.optional().describe("SeaDex URL (default https://seadex.moe)"),
@@ -125,11 +104,6 @@ export const SOURCE_CONFIG_SCHEMAS = {
     url: httpUrl.optional().describe("EZTV URL or a mirror (default https://eztvx.to)"),
     timeoutMs,
   }),
-  /** The Pirate Bay through its JSON search API (url default TPB_DEFAULT_URL) */
-  tpb: z.object({
-    url: httpUrl.optional().describe("Pirate Bay API URL or a mirror (default https://apibay.org)"),
-    timeoutMs,
-  }),
   /** Rutor (Russian) HTML search by Russian and English title (url default RUTOR_DEFAULT_URL) */
   rutor: z.object({
     url: httpUrl.optional().describe("Rutor URL or a mirror (default https://rutor.info)"),
@@ -144,17 +118,12 @@ export const SOURCE_CONFIG_SCHEMAS = {
   }),
 } satisfies Record<SourceKind, z.ZodType>;
 
-export const NYAA_DEFAULT_URL = "https://nyaa.si";
-/** "1_2": Anime - English-translated */
-export const NYAA_DEFAULT_CATEGORIES: readonly string[] = ["1_2"];
 /** releases.moe, the former host, redirects here */
 export const SEADEX_DEFAULT_URL = "https://seadex.moe";
 /** the API base the YTS API page documents (the yts.* site domains redirect around) */
 export const YTS_DEFAULT_URL = "https://movies-api.accel.li";
 /** the host the EZTV API page documents (eztv.re redirects here) */
 export const EZTV_DEFAULT_URL = "https://eztvx.to";
-/** the JSON API the Pirate Bay site itself calls */
-export const TPB_DEFAULT_URL = "https://apibay.org";
 /** rutor.is serves the same site */
 export const RUTOR_DEFAULT_URL = "https://rutor.info";
 /** comando.to redirects here (checked 2026-12-10); older domains are seized or challenged */
@@ -227,13 +196,6 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     secretLabel: "",
     creatable: true,
   },
-  nyaa: {
-    label: "Nyaa (anime)",
-    description: "Searches Nyaa's RSS feed for anime by title and episode number; no account.",
-    secret: "none",
-    secretLabel: "",
-    creatable: true,
-  },
   seadex: {
     label: "SeaDex (best anime releases)",
     description:
@@ -254,14 +216,6 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     label: "EZTV (TV)",
     description:
       "Searches EZTV TV episodes and season packs by IMDb id; no account. A public site that may block Cloudflare IP addresses.",
-    secret: "none",
-    secretLabel: "",
-    creatable: true,
-  },
-  tpb: {
-    label: "The Pirate Bay",
-    description:
-      "Searches The Pirate Bay's video categories by IMDb id, then by title; no account. A public site that may block Cloudflare IP addresses.",
     secret: "none",
     secretLabel: "",
     creatable: true,

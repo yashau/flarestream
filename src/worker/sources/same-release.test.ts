@@ -46,13 +46,13 @@ describe("collapseSameRelease: same release", () => {
   it("collapses site decorations and file extensions of one release", () => {
     const items = [
       c("Show.S01E02.1080p.WEB.h264-GRP[eztv]", 1000, { origins: ["eztv"] }),
-      c("Show S01E02 1080p WEB h264-GRP", 1000, { origins: ["tpb"] }),
+      c("Show S01E02 1080p WEB h264-GRP", 1000, { origins: ["torznab"] }),
       c("www.Torrenting.com - Show.S01E02.1080p.WEB.h264-GRP.mkv", 1000, { origins: ["x"] }),
       c("Show.S01E02.1080p.WEB.h264-GRP [rarbg]", 1000, { origins: ["y"] }),
     ];
     const out = collapseSameRelease(items);
     expect(out).toHaveLength(1);
-    expect(out[0]?.result.origins).toEqual(["eztv", "tpb", "x", "y"]);
+    expect(out[0]?.result.origins).toEqual(["eztv", "torznab", "x", "y"]);
   });
 
   it("matches an exact size with a rounded one (GB written for GiB)", () => {
