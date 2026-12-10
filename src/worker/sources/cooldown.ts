@@ -9,6 +9,9 @@ import type { SourceContext } from "../core/types.ts";
 import { isHttpError } from "../lib/http.ts";
 import { sha256Hex } from "../lib/kv-cache.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const COOLDOWN_CACHE_PREFIX = "cooldown:v1:";
+
 /** shortest and longest pause (KV keeps nothing for less than 60 s) */
 export const COOLDOWN_MIN_S = 60;
 export const COOLDOWN_MAX_S = 15 * 60;
@@ -17,7 +20,7 @@ const REFUSALS = new Set([403, 429]);
 /** sent to public sites so their operators can tell what is asking */
 export const PUBLIC_SOURCE_USER_AGENT = "FlareStream/1.0 (private Stremio addon; search API)";
 
-interface Marker {
+export interface Marker {
   status: number;
   until: number;
 }
@@ -29,7 +32,7 @@ export interface SourceCooldown {
 
 /** `name`: the source's display name; `host`: the site, for messages and the cache key. */
 export function sourceCooldown(ctx: SourceContext, name: string, host: string): SourceCooldown {
-  const key = async () => `cooldown:v1:${(await sha256Hex(host)).slice(0, 32)}`;
+  const key = async () => `${COOLDOWN_CACHE_PREFIX}${(await sha256Hex(host)).slice(0, 32)}`;
   const refused = (status: number, seconds: number) =>
     new Error(`${name}: ${host} refused the request (HTTP ${status}); paused for ${seconds} s`);
 

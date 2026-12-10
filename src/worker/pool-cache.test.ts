@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { DEFAULT_FILTERS } from "@shared/filters.ts";
+import { DEFAULT_FILTERS, filterProfileSchema } from "@shared/filters.ts";
 import { FRESH_WAIT_MS, FRESHNESS } from "./freshness.ts";
+import { sha256Hex } from "./lib/crypto.ts";
 import {
   cachedPool,
+  FILTER_FIELD_USE,
   poolCacheKey,
   type PoolCacheContext,
   type PoolSettings,
@@ -172,5 +174,42 @@ describe("pool cache key", () => {
       filters: { ...DEFAULT_FILTERS, maxResults: 3, maxPerResolution: 1 },
     };
     expect(await poolCacheKey(limits)).toBe(key);
+  });
+
+  it("classifies every filter field; only these stay out of the key", () => {
+    // a new field must be put in FILTER_FIELD_USE (the Record type also insists)
+    expect(Object.keys(FILTER_FIELD_USE).sort()).toEqual(
+      Object.keys(filterProfileSchema.shape).sort(),
+    );
+    const excluded = Object.entries(FILTER_FIELD_USE)
+      .filter(([, use]) => use !== "search")
+      .map(([field, use]) => `${field}:${use}`)
+      .sort();
+    expect(excluded).toEqual([
+      "browse:catalog",
+      "libraryCatalog:catalog",
+      "maxPerResolution:serve",
+      "maxResults:serve",
+    ]);
+  });
+
+  it("ignores catalog-only settings: switching the library catalog re-runs no search", async () => {
+    const key = await poolCacheKey(base);
+    for (const libraryCatalog of [true, false]) {
+      expect(await poolCacheKey({ ...base, filters: { ...DEFAULT_FILTERS, libraryCatalog } })).toBe(
+        key,
+      );
+    }
+    // a search setting next to it still counts
+    const hidden = { ...DEFAULT_FILTERS, libraryCatalog: false, hideUnreleased: true };
+    expect(await poolCacheKey({ ...base, filters: hidden })).not.toBe(key);
+  });
+
+  it("keeps the keys of existing entries (same fingerprint as before the classification)", async () => {
+    const { maxResults: _m, maxPerResolution: _p, ...searched } = DEFAULT_FILTERS;
+    const before = await sha256Hex(
+      JSON.stringify([searched, "acc1", "torbox", "key-1", base.sourcesStamp]),
+    );
+    expect(await poolCacheKey(base)).toContain(`:${before.slice(0, 16)}:`);
   });
 });

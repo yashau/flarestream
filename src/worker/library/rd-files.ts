@@ -15,7 +15,8 @@ export const RD_INFO_PER_REQUEST = 10;
 /** a finished torrent's files don't change */
 export const RD_FILES_TTL_S = 30 * 86_400;
 const RD_INFO_CONCURRENCY = 4;
-const VERSION = "v1";
+/** key prefix of the file lists: bump its version when DebridFile changes (cache-shapes.test.ts) */
+export const RD_FILES_CACHE_PREFIX = "rdfiles:v1:";
 
 interface RdInfoFile {
   id?: unknown;
@@ -48,7 +49,7 @@ export async function rdLibraryFiles(
   },
 ): Promise<Map<string, DebridFile[]>> {
   const out = new Map<string, DebridFile[]>();
-  const keyOf = (hash: string) => `rdfiles:${VERSION}:${deps.accountHash}:${hash}`;
+  const keyOf = (hash: string) => `${RD_FILES_CACHE_PREFIX}${deps.accountHash}:${hash}`;
   const withId = entries.filter((e) => e.item.id);
   const known = await Promise.all(
     withId.map((e) => deps.cache.get<DebridFile[]>(keyOf(e.item.hash))),
