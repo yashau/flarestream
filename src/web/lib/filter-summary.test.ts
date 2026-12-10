@@ -30,6 +30,13 @@ describe("summarizeFilters", () => {
     );
   });
 
+  it("only says No CAM/TS when all three low-quality sources are hidden", () => {
+    expect(summarizeFilters(profile({ excludeSources: ["cam"] }))).not.toContain("No CAM/TS");
+    expect(
+      summarizeFilters(profile({ excludeSources: ["remux", "screener", "telesync", "cam"] })),
+    ).toContain("No CAM/TS");
+  });
+
   it("includes HDR mode, season packs and size bounds", () => {
     const parts = summarizeFilters(
       profile({
