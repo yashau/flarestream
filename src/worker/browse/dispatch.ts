@@ -10,8 +10,13 @@
  *
  * Meta: fslib: ids → routes/library.ts; others → the first builder whose prefix matches, cached
  * in KV, then enrichers. Null means 404, so clients fall through to the next meta addon
- * (Cinemeta): when the addon switches FlareStream meta off, when no builder claims the id, on
- * error or timeout.
+ * (Cinemeta): when the addon switches FlareStream meta off, when no builder claims the id or
+ * finds nothing for it, on a build error, and when the build is not done in META_TIMEOUT_MS
+ * (nothing is known about the title then; the build goes on in the background and fills the
+ * cache for the next request).
+ * Time: the enrichers start together and share one budget that ends ENRICH_MARGIN_MS before
+ * the deadline, so a slow art or ratings service never turns a built meta into a 404. A meta
+ * that goes out without some of its enrichment is cached by clients for PARTIAL_CACHE_S only.
  */
 import {
   catalogEnabled,
@@ -39,10 +44,17 @@ import {
   META_TTL_S,
   metaKvKey,
 } from "./cache.ts";
-import { enrichPreviews } from "./enrich.ts";
+import { ENRICH_BUDGET_MS, enrichPreviews } from "./enrich.ts";
 import { parseCatalogExtra, rawCatalogExtra } from "./extra.ts";
 import { metaBuilderFor, providerTables, type ProviderTables } from "./providers.ts";
-import type { BrowseCtx, CatalogExtraValues, MetaDetail, MetaQuery } from "./types.ts";
+import type {
+  BrowseCtx,
+  CatalogExtraValues,
+  EnrichBudget,
+  Enricher,
+  MetaDetail,
+  MetaQuery,
+} from "./types.ts";
 
 /** client cache of an empty answer decided from settings alone (re-enabling shows in minutes) */
 export const GATED_CACHE_S = 300;
@@ -51,8 +63,12 @@ export const FAILED_CACHE_S = 60;
 export const STALE_REVALIDATE_S = 6 * 3600;
 /** a provider page must arrive within this */
 export const CATALOG_TIMEOUT_MS = 8000;
-/** a meta must arrive within this (Nuvio gives each addon 5 s) */
-export const META_TIMEOUT_MS = 3000;
+/** a meta must arrive within this (Nuvio gives each addon 5 s: 1 s is left for the network) */
+export const META_TIMEOUT_MS = 4000;
+/** the enrichers give up this long before META_TIMEOUT_MS, so a meta built late still goes out */
+export const ENRICH_MARGIN_MS = 250;
+/** client cache of a meta that went out without some of its art or ratings (cut for time) */
+export const PARTIAL_CACHE_S = 60;
 
 type Found = { addon: AddonRecord; repo: Repo };
 
@@ -152,33 +168,90 @@ export async function browseCatalog(
   }
 }
 
+interface MetaAnswer {
+  meta: MetaDetail;
+  ttlSeconds: number;
+  /** some enrichment was cut for time */
+  partial: boolean;
+}
+
+/** How far a meta request got: the meta as enriched so far (null: not built yet). */
+interface Progress {
+  meta: MetaDetail | null;
+  ttlSeconds: number;
+}
+
+/** Runs the enrichers over a built meta, all of them done by `until`. */
+async function enrichAll(
+  built: MetaDetail,
+  q: MetaQuery,
+  ctx: BrowseCtx,
+  enrichers: readonly Enricher[],
+  until: number,
+  progress: Progress,
+): Promise<{ meta: MetaDetail; partial: boolean }> {
+  const budget: EnrichBudget = { until, late: false };
+  const ectx: BrowseCtx = { ...ctx, enrichBudget: budget };
+  // every enricher starts at once on the built meta, so their remote lookups (cached and
+  // coalesced per key, enrich.ts) run side by side instead of one budget after another; the
+  // pass below applies them in order, each finding its lookups in flight or done
+  for (const e of enrichers) {
+    void Promise.resolve()
+      .then(() => e.enrich(built, q, ectx))
+      .catch(() => undefined);
+  }
+  let meta = built;
+  for (const e of enrichers) {
+    try {
+      meta = await e.enrich(meta, q, ectx);
+    } catch {
+      // an enricher failure keeps the meta as it was
+    }
+    progress.meta = meta;
+  }
+  return { meta, partial: budget.late };
+}
+
 /** The built (and enriched) meta for a non-library id, or null (→ 404). */
 async function buildMeta(
   q: MetaQuery,
   ctx: BrowseCtx,
   tables: ProviderTables,
-): Promise<{ meta: MetaDetail; ttlSeconds: number } | null> {
+  deadline: number,
+  progress: Progress,
+): Promise<MetaAnswer | null> {
   const builder = metaBuilderFor(tables.meta, q.id);
   if (!builder) return null;
   const key = metaKvKey(q, ctx.settings.language, ctx.deployVersion);
-  const stored = cachedMeta(ctx.kv, key, async () => {
-    const res = await builder.build(q, ctx);
-    return res ? { meta: res.meta, ttlSeconds: res.ttlSeconds ?? META_TTL_S } : null;
-  });
+  const stored = cachedMeta(
+    ctx.kv,
+    key,
+    async () => {
+      const res = await builder.build(q, ctx);
+      return res ? { meta: res.meta, ttlSeconds: res.ttlSeconds ?? META_TTL_S } : null;
+    },
+    (work) => ctx.background(work),
+  );
   // a cold build that outlives META_TIMEOUT_MS (a 404 now) still finishes and fills the cache,
   // so the client's next request is warm; its failure is logged by the caller, not here
   ctx.background(() => stored.catch(() => null));
   const built = await stored;
   if (!built) return null;
-  let meta = built.meta;
-  for (const e of tables.enrichers) {
-    try {
-      meta = await e.enrich(meta, q, ctx);
-    } catch {
-      // an enricher failure keeps the meta as it was
-    }
-  }
-  return { meta, ttlSeconds: built.ttlSeconds };
+  progress.ttlSeconds = built.ttlSeconds;
+  const until = Math.min(Date.now() + ENRICH_BUDGET_MS, deadline - ENRICH_MARGIN_MS);
+  const out = await enrichAll(built.meta, q, ctx, tables.enrichers, until, progress);
+  return { ...out, ttlSeconds: built.ttlSeconds };
+}
+
+function metaAnswer(c: C, out: MetaAnswer): Response {
+  const maxAge = out.partial ? PARTIAL_CACHE_S : Math.min(out.ttlSeconds, 86_400);
+  c.header(
+    "Cache-Control",
+    out.partial
+      ? `private, max-age=${maxAge}`
+      : `private, max-age=${maxAge}, stale-while-revalidate=${STALE_REVALIDATE_S}`,
+  );
+  return c.json({ meta: withAttribution(out.meta), cacheMaxAge: maxAge });
 }
 
 /** The meta response, or null for a 404. */
@@ -194,17 +267,18 @@ export async function browseMeta(
   if (!type) return null;
   const ctx = browseCtx(c, sc, found.addon);
   if (!ctx.settings.meta) return null;
+  const deadline = Date.now() + META_TIMEOUT_MS;
+  const progress: Progress = { meta: null, ttlSeconds: 0 };
   try {
-    const out = await withTimeout(buildMeta({ type, id }, ctx, tables), META_TIMEOUT_MS);
-    if (!out) return null;
-    c.header(
-      "Cache-Control",
-      `private, max-age=${Math.min(out.ttlSeconds, 86_400)}, stale-while-revalidate=${STALE_REVALIDATE_S}`,
+    const out = await withTimeout(
+      buildMeta({ type, id }, ctx, tables, deadline, progress),
+      META_TIMEOUT_MS,
     );
-    const meta = withAttribution(out.meta);
-    return c.json({ meta, cacheMaxAge: Math.min(out.ttlSeconds, 86_400) });
+    return out ? metaAnswer(c, out) : null;
   } catch (err) {
     console.warn(redact(`browse meta ${type}/${id}: ${errorMessage(err)}`, c.env));
-    return null;
+    // built, but its enrichment was still running at the deadline: what there is, briefly
+    const { meta, ttlSeconds } = progress;
+    return meta ? metaAnswer(c, { meta, ttlSeconds, partial: true }) : null;
   }
 }

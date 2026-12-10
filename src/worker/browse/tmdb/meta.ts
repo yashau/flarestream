@@ -4,14 +4,17 @@
  *
  * Cost: a tt/tvdb id is mapped to its TMDB id once (KV, 30 days); then a movie is one TMDB
  * call, a series one call plus up to four season calls in parallel, alongside one keyless
- * Cinemeta call for IMDb's episode list (started at once for a tt id). The dispatcher caches
- * the built meta in KV and answers 404 (clients fall back to Cinemeta) when this fails or takes
- * longer than its budget; a cold build that runs past the budget still finishes in the
- * background and fills the cache, so the next request is warm. The calls are therefore not
- * tied to the request's signal; their own timeouts bound them, and they are never retried.
+ * Cinemeta call for IMDb's episode list (started at once for a tt id; its rating and TVDB id
+ * are kept for the enrichers). KV writes go to the background, off the response's path. The
+ * dispatcher caches the built meta in KV and answers 404 (clients fall back to Cinemeta) when
+ * this fails or is not done by its deadline; a cold build that runs past the deadline still
+ * finishes in the background and fills the cache, so the next request is warm. The calls are
+ * therefore not tied to the request's signal; their own timeouts bound them, and they are never
+ * retried.
  */
 import type { BrowseType } from "@shared/browse.ts";
 import { fetchJson } from "../../lib/http.ts";
+import { seedCinemetaFacts, type CinemetaFactFields } from "../ratings/cinemeta.ts";
 import type { BrowseCtx, MetaBuilder, MetaQuery, MetaResult } from "../types.ts";
 import { createTmdbApi, type TmdbApi } from "./api.ts";
 import { dayOf, type EpisodeRef } from "./episode-map.ts";
@@ -19,7 +22,7 @@ import { fetchMovie, movieToMeta } from "./meta-movie.ts";
 import { fetchSeasons, fetchSeries, seasonChunks, seriesToMeta } from "./meta-series.ts";
 import { imdbIdOf } from "./to-stremio.ts";
 
-/** one TMDB call may take this long (a cold build may outlive the 3 s response budget) */
+/** one TMDB call may take this long (a cold build may outlive the response's deadline) */
 export const META_CALL_TIMEOUT_MS = 8000;
 export const CINEMETA_TIMEOUT_MS = 6000;
 export const CINEMETA_BASE = "https://v3-cinemeta.strem.io";
@@ -47,12 +50,16 @@ interface FindResponse {
   tv_results?: { id?: number }[];
 }
 
-/** The TMDB id for an IMDb/TVDB id, via /find, cached in KV (misses for a day). */
+/**
+ * The TMDB id for an IMDb/TVDB id, via /find, cached in KV (misses for a day). With
+ * `background`, the KV write does not hold up the caller.
+ */
 export async function resolveTmdbId(
   api: TmdbApi,
   kv: KVNamespace,
   type: BrowseType,
   ref: MetaRef,
+  background?: BrowseCtx["background"],
 ): Promise<number | null> {
   if (ref.kind === "tmdb") return ref.id;
   const key = `${ID_KV_PREFIX}${type}:${ref.kind}:${ref.id}`;
@@ -67,40 +74,45 @@ export async function resolveTmdbId(
   });
   const list = type === "movie" ? found?.movie_results : found?.tv_results;
   const id = list?.find((r) => typeof r.id === "number")?.id ?? null;
-  try {
-    await kv.put(key, JSON.stringify({ id }), {
-      expirationTtl: id ? ID_HIT_TTL_S : ID_MISS_TTL_S,
-    });
-  } catch {
-    // best-effort
-  }
+  const store = async () => {
+    try {
+      await kv.put(key, JSON.stringify({ id }), {
+        expirationTtl: id ? ID_HIT_TTL_S : ID_MISS_TTL_S,
+      });
+    } catch {
+      // best-effort
+    }
+  };
+  if (background) background(store);
+  else await store();
   return id;
 }
 
 interface CinemetaMeta {
-  meta?: {
-    videos?: {
-      season?: number;
-      episode?: number;
-      released?: string | null;
-      firstAired?: string | null;
-    }[];
-  } | null;
+  meta?:
+    | (CinemetaFactFields & {
+        videos?: {
+          season?: number;
+          episode?: number;
+          released?: string | null;
+          firstAired?: string | null;
+        }[];
+      })
+    | null;
 }
 
 /**
  * IMDb's episodes as Cinemeta lists them, or null when Cinemeta could not be asked (an empty
- * list: Cinemeta knows the title but lists no episodes).
+ * list: Cinemeta knows the title but lists no episodes). The rest of Cinemeta's answer (IMDb
+ * rating, TVDB id) is kept for the art and ratings enrichers, which would otherwise ask again.
  */
-export async function imdbEpisodes(
-  imdbId: string,
-  ctx: Pick<BrowseCtx, "fetch">,
-): Promise<EpisodeRef[] | null> {
+export async function imdbEpisodes(imdbId: string, ctx: BrowseCtx): Promise<EpisodeRef[] | null> {
   try {
     const res = await fetchJson<CinemetaMeta>(
       `${CINEMETA_BASE}/meta/series/${encodeURIComponent(imdbId)}.json`,
       { label: "Cinemeta", timeoutMs: CINEMETA_TIMEOUT_MS, retries: 0, fetch: ctx.fetch },
     );
+    seedCinemetaFacts("series", imdbId, res?.meta, ctx);
     const out: EpisodeRef[] = [];
     for (const v of res?.meta?.videos ?? []) {
       if (typeof v.season === "number" && v.season >= 0 && typeof v.episode === "number") {
@@ -157,7 +169,7 @@ export const tmdbMetaBuilder: MetaBuilder = {
       q.type === "series" && ref.kind === "imdb"
         ? { imdbId: ref.id, episodes: imdbEpisodes(ref.id, ctx) }
         : null;
-    const tmdbId = await resolveTmdbId(api, ctx.kv, q.type, ref);
+    const tmdbId = await resolveTmdbId(api, ctx.kv, q.type, ref, (work) => ctx.background(work));
     if (!tmdbId) return null;
     if (q.type === "series") return buildSeries(api, tmdbId, q, ctx, early);
     const d = await fetchMovie(api, tmdbId, ctx.settings.language);

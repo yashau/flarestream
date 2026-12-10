@@ -553,7 +553,7 @@ export async function buildAnimeMeta(q: MetaQuery, ctx: BrowseCtx): Promise<Meta
   const id = Number(match[2]);
   if (!(id > 0)) return null;
   const work = gather(q, ctx, match[1] as Site, id);
-  // a cold meta can outlast the dispatcher's 3 s: its remote answers are stored regardless
+  // a cold meta can outlast the dispatcher's deadline: its remote answers are stored regardless
   ctx.background(() => work.catch(() => null));
   const parts = await work;
   return parts ? { meta: assemble(parts), ttlSeconds: metaTtl(parts) } : null;

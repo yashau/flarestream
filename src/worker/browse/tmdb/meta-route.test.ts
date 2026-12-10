@@ -54,23 +54,12 @@ describe("TMDB meta through the meta route", () => {
     expect((await failing.get("/meta/movie/tmdb:603.json")).status).toBe(404);
   });
 
-  it("answers 404 when a cold build outlives the budget, and finishes it for the next request", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    const fake = fakeTmdbFetch(DATA);
-    const calls = fake.calls;
-    // every TMDB answer takes 1.6 s: lookup + details = 3.2 s, past the 3 s budget
-    const slow: typeof fetch = async (input, init) => {
-      await new Promise((r) => setTimeout(r, 1600));
-      return fake.fetch(input, init);
-    };
-    const { get } = await setup(slow);
-    const cold = await get("/meta/movie/tt0133093.json");
-    expect(cold.status).toBe(404);
-    const asked = calls.length;
-    expect(asked).toBe(2);
-    const warm = await get("/meta/movie/tt0133093.json");
-    expect(warm.status).toBe(200);
-    expect(calls.length).toBe(asked);
+  // slow builds: browse/meta-latency.test.ts
+  it("404s ids TMDB does not know", async () => {
+    const { fetch } = fakeTmdbFetch(DATA);
+    const { get } = await setup(fetch);
+    expect((await get("/meta/movie/tt9999999.json")).status).toBe(404);
+    expect((await get("/meta/series/tmdb:424242.json")).status).toBe(404);
   });
 
   it("404s when the addon switches meta off, without asking TMDB", async () => {

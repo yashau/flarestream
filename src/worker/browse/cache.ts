@@ -72,11 +72,15 @@ export interface CachedMeta {
   ttlSeconds: number;
 }
 
-/** The cached built meta, or build → store → return (null: nothing built, nothing stored). */
+/**
+ * The cached built meta, or build → store → return (null: nothing built, nothing stored). With
+ * `background`, the store does not hold up the answer (a large meta is a slow KV write).
+ */
 export async function cachedMeta(
   kv: KVNamespace,
   key: string,
   build: () => Promise<CachedMeta | null>,
+  background?: BrowseCtx["background"],
 ): Promise<CachedMeta | null> {
   try {
     const hit = await kv.get<CachedMeta>(key, "json");
@@ -86,14 +90,18 @@ export async function cachedMeta(
   }
   const built = await build();
   if (built) {
-    try {
-      // KV's minimum TTL is 60 s
-      await kv.put(key, JSON.stringify(built), {
-        expirationTtl: Math.max(60, Math.round(built.ttlSeconds)),
-      });
-    } catch {
-      // best-effort
-    }
+    const store = async () => {
+      try {
+        // KV's minimum TTL is 60 s
+        await kv.put(key, JSON.stringify(built), {
+          expirationTtl: Math.max(60, Math.round(built.ttlSeconds)),
+        });
+      } catch {
+        // best-effort
+      }
+    };
+    if (background) background(store);
+    else await store();
   }
   return built;
 }
