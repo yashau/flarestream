@@ -6,6 +6,9 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
 
 const generated = ["src/web/routeTree.gen.ts"];
+// shadcn registry files stay byte-identical to the registry: never formatted or linted here.
+// (Still type-checked, and still under the 1000-line LOC check.)
+const registry = ["src/web/components/ui/**", "src/web/hooks/use-mobile.ts"];
 // Unit tests exercise pure modules; booting the Worker runtime (Miniflare) for them is wasted work
 // and makes it demand every production secret.
 const isTest = process.env.VITEST !== undefined;
@@ -29,10 +32,10 @@ export default defineConfig({
     },
   },
   fmt: {
-    ignorePatterns: [...generated, "pnpm-lock.yaml"],
+    ignorePatterns: [...generated, ...registry, "pnpm-lock.yaml"],
   },
   lint: {
-    ignorePatterns: [...generated],
+    ignorePatterns: [...generated, ...registry],
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
     rules: {
       "vite-plus/prefer-vite-plus-imports": "error",
