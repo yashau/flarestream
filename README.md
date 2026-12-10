@@ -167,10 +167,6 @@ only see a hint.
   through the JSON search of Torrents-CSV, an open database of seeded public torrents.
 - **Rutor**: Russian films and TV (mostly Russian audio, usually with English titles too),
   searched by the Russian title (from TMDB's translations) and the English title.
-- **Comando**: Brazilian Portuguese dubbed films and TV through its WordPress API; only
-  magnets named for the requested title and year (or season) are kept, using the Portuguese
-  title from TMDB or the IMDb link on the site's own post. Its domain changes often: point the
-  source's URL at the current one.
 - **AnimeTosho** (anime): its JSON feed, an index of Nyaa, nekoBT and TokyoTosho releases
   tagged with AniDB ids. Looked up by AniDB id (Kitsu requests, or shows in the anime id
   index) and the episode number, else by title; only releases that can hold the episode are
@@ -183,12 +179,12 @@ only see a hint.
 - **Shared torrent database**: a public server (its URL is required) that collects torrent
   hashes seen by other addon instances, looked up by IMDb id; a show's whole list is fetched
   once and cached for 15 minutes. A third-party service that may change or disappear.
-- Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho, nekoBT, TokyoTosho and the shared torrent
+- Knaben, Torrents-CSV, Rutor, AnimeTosho, nekoBT, TokyoTosho and the shared torrent
   database are not retried: when one answers HTTP 429 or 403, it is paused for its
   Retry-After (one to fifteen minutes) and reported as failing until then.
 - **DMM hash lists**: see below.
 
-YTS, EZTV, Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho, nekoBT and TokyoTosho are public
+YTS, EZTV, Knaben, Torrents-CSV, Rutor, AnimeTosho, nekoBT and TokyoTosho are public
 sites that need no account. Each source's base URL can point at a mirror. **They may block
 datacenter IP addresses, including Cloudflare's**, so expect them to fail from a Worker at
 times.
@@ -399,7 +395,7 @@ TV schedule data from [TVmaze](https://www.tvmaze.com)
 [fanart.tv](https://fanart.tv) when `FANART_API_KEY` is set.
 
 FlareStream also uses MDBList, Cinemeta, IMDb, MyAnimeList, Kitsu and the
-Anime-IDs dataset for metadata; YTS, EZTV, Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho,
+Anime-IDs dataset for metadata; YTS, EZTV, Knaben, Torrents-CSV, Rutor, AnimeTosho,
 nekoBT, TokyoTosho, SeaDex, the Debrid Media Manager hash lists and TorBox search as torrent
 sources; and TorBox and Real-Debrid for playback. It is not affiliated with or endorsed by any of
 them. [ATTRIBUTION.md](ATTRIBUTION.md) links every service, its terms, and which ones need a
