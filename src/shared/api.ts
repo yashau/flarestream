@@ -352,12 +352,12 @@ export interface PreviewResult {
  * What became of one candidate in a preview search, in pipeline order:
  * - no-match: not the requested title / episode
  * - dropped: a filter rule (detail names it)
- * - prefilter-cap: not sent to the debrid cache check: past its budget (each resolution and
- *   capped language keeps its share; detail: its place and the budget)
+ * - prefilter-cap: not sent to the debrid cache check: better releases already fill the
+ *   places the addon's own caps leave it, or the budget (detail: its place and which)
  * - no-hash: its info hash could not be resolved
  * - not-cached: the debrid service doesn't have it and the addon serves cached streams only
  * - twin: the same file / release as another stream (detail names it); a hidden backup
- * - pool-cap: not among the ranked pool (each resolution keeps its share; detail says)
+ * - pool-cap: not among the ranked pool's best by rank (detail says)
  * - failed: recently failed to play
  * - capped: passed everything, cut by the addon's maxResults / maxPerResolution
  * - shown: served

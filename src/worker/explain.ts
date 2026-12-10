@@ -74,10 +74,10 @@ export class SearchExplain {
   }
 
   /**
-   * The filters and the cache check's share (pipeline step 4): `matching` went in, `pre` came
-   * out. Dropped kept items are explained by the rule that dropped them, else by `budgetCut`
-   * (check-select.ts: its place in its resolution, the budget); dropped twins by their kept
-   * item.
+   * The filters and what the cache check takes (pipeline step 4): `matching` went in, `pre`
+   * came out. Dropped kept items are explained by the rule that dropped them, else by
+   * `budgetCut` (check-select.ts: its place in its resolution, and the cap, list or budget
+   * that better releases already fill); dropped twins by their kept item.
    */
   prefiltered(
     matching: readonly Candidate[],
@@ -175,7 +175,7 @@ export class SearchExplain {
       else if (rule) this.set(keyOf(kept), "dropped", rule);
       else {
         const why = poolCut.get(keyOf(kept));
-        // not in the spread's cut: maxPerLanguage, or the room made for the pinned pack
+        // not in the rank cut: maxPerLanguage, or the room made for the pinned pack
         this.set(keyOf(kept), "pool-cap", why ?? "past the per-language limit or the pinned pack");
       }
     }
