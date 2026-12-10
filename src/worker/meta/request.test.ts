@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseMediaRequest } from "./request.ts";
+import { parseMediaRequest, UNMAPPED_KITSU_ID } from "./request.ts";
 
 describe("parseMediaRequest", () => {
   it("parses IMDb movie and episode ids", () => {
@@ -54,6 +54,30 @@ describe("parseMediaRequest", () => {
     expect(parseMediaRequest("movie", "kitsu:42")).toMatchObject({ type: "movie" });
   });
 
+  it("parses mal: and anilist: ids, handing them to the anime mapper", () => {
+    expect(parseMediaRequest("series", "mal:5114:3")).toEqual({
+      type: "series",
+      rawId: "mal:5114:3",
+      imdbId: null,
+      tmdbId: null,
+      tvdbId: null,
+      kitsuId: UNMAPPED_KITSU_ID,
+      season: null,
+      episode: 3,
+      anime: { malId: 5114, anilistId: null, anidbId: null, absoluteEpisode: null },
+    });
+    expect(parseMediaRequest("anime", "anilist:21:1100")).toMatchObject({
+      type: "series",
+      kitsuId: UNMAPPED_KITSU_ID,
+      anime: { malId: null, anilistId: 21 },
+    });
+    expect(parseMediaRequest("movie", "anilist:199")).toMatchObject({
+      type: "movie",
+      episode: null,
+      anime: { anilistId: 199 },
+    });
+  });
+
   it.each([
     ["show", "tt1"],
     ["movie", "tt0903747:1:2"],
@@ -67,6 +91,11 @@ describe("parseMediaRequest", () => {
     ["anime", "kitsu:0:1"],
     ["anime", "kitsu:1:0"],
     ["show", "kitsu:1:2"],
+    ["movie", "mal:1:5"],
+    ["series", "anilist:1"],
+    ["series", "mal:0:1"],
+    ["anime", "anilist:x"],
+    ["series", "kitsu:1:2:3"],
     ["anime", "tt0903747:1:2"],
     ["movie", "tt"],
     ["movie", "tt123 extra"],
