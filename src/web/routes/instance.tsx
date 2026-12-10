@@ -22,7 +22,7 @@ export const Route = createFileRoute("/instance")({
 function InstancePage() {
   const instance = useQuery(instanceQuery);
   const test = useTestInstance();
-  // `tvdb` is being added to the contract by the server; read it defensively until then.
+  // Partial: an older Worker may not report every integration yet (shown as "Not reported").
   const integrations: Partial<Record<IntegrationInfo["key"], IntegrationStatus>> | undefined =
     instance.data?.integrations;
 

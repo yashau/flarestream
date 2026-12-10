@@ -1,4 +1,6 @@
 import type { PreviewResult, PreviewStream } from "@shared/api.ts";
+import { TriangleAlertIcon } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -28,6 +30,19 @@ export function PreviewResults({ result }: { result: PreviewResult }) {
           {result.streams.length} shown of {result.totalFound} found · {result.tookMs} ms
         </span>
       </div>
+      {result.warnings && result.warnings.length > 0 && (
+        <Alert>
+          <TriangleAlertIcon aria-hidden />
+          <AlertTitle>Search finished with warnings</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc pl-4">
+              {result.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
       {result.streams.length === 0 ? (
         <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
           {result.totalFound === 0
