@@ -25,3 +25,17 @@ export function addSortKey(sort: readonly SortKey[], key: SortKey): SortKey[] {
 export function availableSortKeys(sort: readonly SortKey[]): SortKey[] {
   return SORT_KEYS.filter((k) => !sort.includes(k));
 }
+
+/**
+ * Drag and drop: the gap (0..n) the pointer is over, given each row's vertical midpoint in
+ * list order. Gap i means "before row i"; gap n means "after the last row".
+ */
+export function dropSlot(midpoints: readonly number[], y: number): number {
+  return midpoints.filter((mid) => mid < y).length;
+}
+
+/** The `moveItem` delta that drops row `from` into gap `slot` (0 when it would not move). */
+export function slotDelta(from: number, slot: number): number {
+  // gaps right before and right after the row itself leave it where it is
+  return slot > from ? slot - 1 - from : slot - from;
+}

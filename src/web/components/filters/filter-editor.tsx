@@ -2,6 +2,7 @@ import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import { FILTER_FIELDS } from "@/lib/filter-fields";
 import { withFieldGroup } from "@/lib/form";
 import { AudioSection } from "./audio-section.tsx";
+import { FormatPreview } from "./format-preview.tsx";
 import { HdrSection } from "./hdr-section.tsx";
 import { QualitySection } from "./quality-section.tsx";
 import { RankingSection } from "./ranking-section.tsx";
@@ -24,6 +25,9 @@ export const FilterEditor = withFieldGroup({
         <SizeSection form={group} fields={FILTER_FIELDS} />
         <TextSection form={group} fields={FILTER_FIELDS} />
         <RankingSection form={group} fields={FILTER_FIELDS} />
+        <group.Subscribe selector={(s) => s.values}>
+          {(profile) => <FormatPreview profile={profile} />}
+        </group.Subscribe>
       </div>
     );
   },

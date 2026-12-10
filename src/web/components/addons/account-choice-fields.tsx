@@ -15,7 +15,7 @@ import { defaultAccountName, firstAvailableAccount, type AccountMode } from "@/l
 import { visibleErrors, withFieldGroup } from "@/lib/form";
 import { PROVIDER_LABELS } from "@/lib/providers";
 import { SecretInput } from "../secret-input.tsx";
-import { AccountSelect } from "./account-select.tsx";
+import { AccountPicker } from "./account-picker.tsx";
 
 const KEY_HELP: Record<DebridProviderId, string> = {
   torbox: "TorBox: Settings → API key.",
@@ -76,10 +76,11 @@ export const AccountChoiceFields = withFieldGroup({
                   const errors = visibleErrors(field.state.meta);
                   return (
                     <Field data-invalid={errors.length > 0}>
-                      <FieldLabel htmlFor={`${id}-account`} className="sr-only">
+                      <span id={`${id}-account-label`} className="sr-only">
                         Shared account
-                      </FieldLabel>
-                      <AccountSelect
+                      </span>
+                      <AccountPicker
+                        aria-labelledby={`${id}-account-label`}
                         id={`${id}-account`}
                         accounts={accounts}
                         value={field.state.value}
@@ -88,7 +89,7 @@ export const AccountChoiceFields = withFieldGroup({
                         invalid={errors.length > 0}
                         aria-describedby={`${id}-account-desc`}
                       />
-                      <FieldDescription id={`${id}-account-desc`}>
+                      <FieldDescription id={`${id}-account-desc`} className="text-pretty!">
                         {noneAvailable
                           ? "Every account is full. Use their own key, or raise a TorBox account's limit on the "
                           : "Full accounts can't take more people. Raise a TorBox account's limit on the "}
