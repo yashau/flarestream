@@ -50,7 +50,8 @@ export function ChipInput({
                 {chip}
                 <button
                   type="button"
-                  className="rounded-full p-0.5 hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  // invisible hit area: 44 px on touch screens without making the chip taller
+                  className="relative rounded-full p-0.5 after:absolute after:-inset-1.5 hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:after:-inset-3.5"
                   aria-label={`Remove ${chip}`}
                   onClick={() => onChange(value.filter((v) => v !== chip))}
                 >

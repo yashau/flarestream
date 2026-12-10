@@ -91,7 +91,7 @@ export function FormatPreview({
               <div className="flex items-start gap-2">
                 <Input
                   aria-label={`Release name ${index + 1}`}
-                  className="min-w-0 flex-1 font-mono text-xs"
+                  className="min-w-0 flex-1 font-mono text-base sm:text-xs"
                   autoComplete="off"
                   spellCheck={false}
                   value={sample.name}

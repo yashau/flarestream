@@ -123,8 +123,67 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* viewport-fit=cover: keep content clear of a landscape notch */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
   }
   html {
     @apply font-sans;
+  }
+}
+
+/*
+ * Touch screens: every control is at least 44 px tall (and icon buttons 44 px wide), per
+ * WCAG 2.5.5. The registry components size for mouse use; this raises them only for coarse
+ * pointers, by component slot, without editing them. Unlayered on purpose so it wins over the
+ * components' fixed heights.
+ */
+@media (pointer: coarse) {
+  [data-slot="button"],
+  [data-slot="input"],
+  [data-slot="input-group"],
+  [data-slot="select-trigger"],
+  [data-slot="toggle"],
+  [data-slot="toggle-group-item"],
+  [data-slot="tabs-trigger"],
+  [data-slot="sidebar-menu-button"],
+  [data-slot="dropdown-menu-item"],
+  [data-slot="select-item"] {
+    min-height: 44px;
+  }
+  /* a Button rendered as a menu/sidebar trigger carries the trigger's slot instead */
+  [data-slot="button"],
+  [data-slot="dropdown-menu-trigger"],
+  [data-slot="sidebar-trigger"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  [data-slot="toggle"],
+  [data-slot="toggle-group-item"] {
+    min-width: 44px;
+  }
+  [data-slot="input-group-control"] {
+    min-height: 42px;
+  }
+  /* small boxes keep their look; their invisible hit area grows to 44 px */
+  [data-slot="checkbox"]::after,
+  [data-slot="radio-group-item"]::after {
+    inset: -14px;
+  }
+  [data-slot="switch"]::after {
+    inset: -13px -6px;
+  }
+  [data-slot="tabs-list"] {
+    height: auto;
+  }
+  [data-slot="breadcrumb-item"] > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  /* buttons inside an input (show key, copy) fit its 44 px height */
+  [data-slot="input-group"] [data-slot="button"] {
+    min-height: 36px;
+    min-width: 36px;
   }
 }

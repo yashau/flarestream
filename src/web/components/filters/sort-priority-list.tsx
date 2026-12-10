@@ -111,7 +111,7 @@ export function SortPriorityList({ value, onChange, ...aria }: SortPriorityListP
                 else rows.current.delete(key);
               }}
               className={cn(
-                "relative flex items-center gap-2 px-2 py-2 transition-opacity",
+                "relative flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-2 transition-opacity select-none",
                 drag?.from === index && "bg-muted/50 opacity-60",
               )}
             >
@@ -123,7 +123,7 @@ export function SortPriorityList({ value, onChange, ...aria }: SortPriorityListP
                   else grips.current.delete(key);
                 }}
                 type="button"
-                className="flex size-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:cursor-grabbing"
+                className="flex size-7 shrink-0 cursor-grab touch-none pointer-coarse:size-11 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:cursor-grabbing"
                 aria-label={`Reorder ${info.title}, position ${index + 1} of ${value.length}. Drag, or use the arrow keys.`}
                 onPointerDown={(e) => onGripPointerDown(e, index)}
                 onPointerMove={onGripPointerMove}
@@ -139,11 +139,11 @@ export function SortPriorityList({ value, onChange, ...aria }: SortPriorityListP
               >
                 {index + 1}
               </span>
-              <div className="min-w-0 flex-1 select-none">
+              <div className="min-w-40 flex-1">
                 <div className="text-sm font-medium">{info.title}</div>
                 <div className="text-xs text-muted-foreground">{info.description}</div>
               </div>
-              <div className="flex shrink-0 items-center gap-0.5">
+              <div className="ml-auto flex shrink-0 items-center gap-0.5">
                 <Button
                   type="button"
                   variant="ghost"
