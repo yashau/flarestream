@@ -229,11 +229,16 @@ describe("animetosho source", () => {
     const src = createSource(spec("animetosho"), ctx);
     const out = await src.search(meta, req, signal());
     expect(out.map((r) => r.infoHash)).toEqual([H1, H3]);
-    expect(calls.map((c) => c.url.href)).toEqual([
-      "https://feed.animetosho.net/json?aid=18886&q=05",
-      "https://feed.animetosho.net/json?aid=18886&q=33",
-    ]);
-    expect(calls[0]?.headers.get("user-agent")).toMatch(/^FlareStream\//);
+    // the id stage's queries run in parallel, so the requests may go out in either order
+    const urls = calls.map((c) => c.url.href);
+    expect(urls).toHaveLength(2);
+    expect(new Set(urls)).toEqual(
+      new Set([
+        "https://feed.animetosho.net/json?aid=18886&q=05",
+        "https://feed.animetosho.net/json?aid=18886&q=33",
+      ]),
+    );
+    for (const c of calls) expect(c.headers.get("user-agent")).toMatch(/^FlareStream\//);
   });
 
   it("falls back to the title when the AniDB id finds nothing for the episode", async () => {

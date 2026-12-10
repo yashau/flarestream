@@ -4,6 +4,7 @@ import {
   EZTV_HEAD_TTL_S,
   EZTV_MAX_PAGES,
   EZTV_PAGE_SIZE,
+  EZTV_PAGES_AT_ONCE,
   EZTV_TAIL_TTL_S,
   filterEztvEpisode,
   mapEztvTorrent,
@@ -127,9 +128,17 @@ describe("eztv source", () => {
     await bigSource.search(seriesMeta, seriesReq, signal());
     expect(big.calls).toHaveLength(EZTV_MAX_PAGES);
     await bigSource.search(seriesMeta, seriesReq, signal());
-    expect(big.calls.slice(EZTV_MAX_PAGES).map(pageNo)).toEqual(
-      Array.from({ length: EZTV_MAX_PAGES }, (_, i) => EZTV_MAX_PAGES + i + 1),
-    );
+    // pages are read EZTV_PAGES_AT_ONCE at a time, in parallel: the groups come in order,
+    // the pages within a group in any order
+    const next = big.calls.slice(EZTV_MAX_PAGES).map(pageNo);
+    expect(next).toHaveLength(EZTV_MAX_PAGES);
+    for (let i = 0; i < EZTV_MAX_PAGES; i += EZTV_PAGES_AT_ONCE) {
+      const group = Array.from(
+        { length: Math.min(EZTV_PAGES_AT_ONCE, EZTV_MAX_PAGES - i) },
+        (_, j) => EZTV_MAX_PAGES + i + j + 1,
+      );
+      expect(new Set(next.slice(i, i + EZTV_PAGES_AT_ONCE))).toEqual(new Set(group));
+    }
   });
 
   it("reads past older seasons: upload order is not season order (found on page 5)", async () => {
