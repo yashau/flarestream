@@ -9,6 +9,7 @@ import {
   LEARNED_SOURCE_ID,
   SOURCE_TIMEOUT_DEFAULT_MS,
   type Source,
+  type SourceLastTest,
 } from "@shared/sources.ts";
 import type {
   IntegrationFactories,
@@ -32,6 +33,8 @@ export interface LoadedSource {
 
 /** the Prowlarr from Worker secrets keeps its old name in messages */
 export const ENV_PROWLARR_NAME = "Prowlarr";
+/** display name of the built-in learned source (its short label stays "learned") */
+export const LEARNED_SOURCE_NAME = "Learned hashes";
 
 export function sourceLabel(spec: Pick<SourceSpec, "id" | "kind" | "name">): string {
   if (spec.kind === "learned") return LEARNED_ORIGIN;
@@ -42,7 +45,7 @@ export function sourceLabel(spec: Pick<SourceSpec, "id" | "kind" | "name">): str
 const LEARNED_SPEC: SourceSpec = {
   id: LEARNED_SOURCE_ID,
   kind: "learned",
-  name: LEARNED_ORIGIN,
+  name: LEARNED_SOURCE_NAME,
   config: {},
   secret: null,
 };
@@ -118,12 +121,17 @@ export async function loadSources(opts: {
 }
 
 /** The admin list: implicit sources first (read-only), then the stored ones. */
-export function sourceDtos(env: AppEnv, records: SourceRecord[]): Source[] {
+export function sourceDtos(
+  env: AppEnv,
+  records: SourceRecord[],
+  /** last tests of the implicit sources (they have no D1 row), by id */
+  implicitTests: Record<string, SourceLastTest | null> = {},
+): Source[] {
   const implicit: Source[] = [
     {
       id: LEARNED_SOURCE_ID,
       kind: "learned",
-      name: LEARNED_ORIGIN,
+      name: LEARNED_SOURCE_NAME,
       enabled: true,
       position: -2,
       config: {},
@@ -133,6 +141,7 @@ export function sourceDtos(env: AppEnv, records: SourceRecord[]): Source[] {
       readOnly: true,
       createdAt: null,
       updatedAt: null,
+      lastTest: null,
     },
   ];
   const prowlarr = prowlarrConfig(env);
@@ -150,8 +159,10 @@ export function sourceDtos(env: AppEnv, records: SourceRecord[]): Source[] {
       readOnly: true,
       createdAt: null,
       updatedAt: null,
+      lastTest: null,
     });
   }
+  for (const s of implicit) s.lastTest = implicitTests[s.id] ?? null;
   return [...implicit, ...records.map(sourceDto)];
 }
 
@@ -169,5 +180,6 @@ export function sourceDto(r: SourceRecord): Source {
     readOnly: false,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
+    lastTest: r.lastTest ?? null,
   };
 }

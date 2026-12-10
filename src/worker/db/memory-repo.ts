@@ -9,6 +9,7 @@ import type {
   EventKind,
   PlayEvent,
 } from "@shared/api.ts";
+import type { SourceLastTest } from "@shared/sources.ts";
 import type {
   AccountRecord,
   AddonRecord,
@@ -59,6 +60,9 @@ export class MemoryRepo implements Repo {
   }
   deleteSource(id: string) {
     return this.sourceStore.deleteSource(id);
+  }
+  setSourceLastTest(id: string, test: SourceLastTest) {
+    return this.sourceStore.setSourceLastTest(id, test);
   }
 
   async listAccounts() {

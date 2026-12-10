@@ -134,6 +134,21 @@ export interface SourceContext {
   now: () => number;
 }
 
+/** Release groups to rank first for a title (e.g. community "best release" lists). */
+export interface PreferGroups {
+  best: string[];
+  alternatives: string[];
+}
+
+/**
+ * Optional ranking hints gathered alongside the search (never required; absent = no effect).
+ * preferGroups adds one sort key just above the profile's first quality key: best groups
+ * first, then alternatives, then the rest (group names match case-insensitively).
+ */
+export interface RankHints {
+  preferGroups?: PreferGroups;
+}
+
 /** Engine output: a source result with a resolved hash, parsed + scored. */
 export interface Candidate {
   infoHash: string;
@@ -269,6 +284,7 @@ export interface EngineApi {
     profile: import("@shared/filters.ts").FilterProfile,
     req: MediaRequest,
     meta: MediaMeta,
+    hints?: RankHints,
   ): Candidate[];
   formatStream(candidate: Candidate, ctx: FormatContext): StremioStream;
 }

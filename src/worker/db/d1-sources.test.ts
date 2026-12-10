@@ -39,7 +39,7 @@ describe("D1 sources", () => {
     await repo.insertSource(src({ id: "b", position: 2 }));
     await repo.insertSource(src({ id: "a", position: 1, kind: "stremio-addon", config: {} }));
     expect((await repo.listSources()).map((s) => s.id)).toEqual(["a", "b"]);
-    expect(await repo.getSource("b")).toEqual(src({ id: "b", position: 2 }));
+    expect(await repo.getSource("b")).toEqual({ ...src({ id: "b", position: 2 }), lastTest: null });
     expect(
       await repo.updateSource(
         src({ id: "b", name: "J2", enabled: false, secretEnc: null, keyHint: null, updatedAt: T1 }),
@@ -54,6 +54,23 @@ describe("D1 sources", () => {
     expect(await repo.updateSource(src({ id: "zz" }))).toBe(false);
     expect(await repo.deleteSource("a")).toBe(true);
     expect(await repo.deleteSource("a")).toBe(false);
+  });
+
+  it("stores the last test apart from edits", async () => {
+    await repo.insertSource(src());
+    const test = {
+      ok: true,
+      results: 3,
+      withHash: 2,
+      latencyMs: 40,
+      error: null,
+      sample: ["x"],
+      at: T1,
+    };
+    expect(await repo.setSourceLastTest("s1", test)).toBe(true);
+    expect(await repo.setSourceLastTest("nope", test)).toBe(false);
+    await repo.updateSource(src({ name: "J3", updatedAt: T1 }));
+    expect(await repo.getSource("s1")).toMatchObject({ name: "J3", lastTest: test });
   });
 
   it("skips rows of kinds this build doesn't know", async () => {

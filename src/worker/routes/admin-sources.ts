@@ -4,22 +4,27 @@
  * and the built-in learned database are listed read-only.
  */
 import { Hono } from "hono";
+import type { FilterProfile } from "@shared/filters.ts";
 import {
+  ENV_PROWLARR_SOURCE_ID,
+  LEARNED_SOURCE_ID,
   SOURCE_CONFIG_SCHEMAS,
   SOURCE_KIND_INFO,
   sourceInputSchema,
   sourcePatchSchema,
   type SourceKind,
+  type SourceLastTest,
   type SourceTestResult,
 } from "@shared/sources.ts";
 import type { MediaMeta, MediaRequest } from "../core/types.ts";
+import type { Repo } from "../db/repo.ts";
 import type { SourceRecord } from "../db/source-store.ts";
 import { EncryptionKeyError, encryptSecret, newId } from "../lib/crypto.ts";
-import { errorMessage, redact, type HonoEnv } from "../lib/env.ts";
+import { errorMessage, redact, type AppEnv, type HonoEnv } from "../lib/env.ts";
 import { MAX_OUTBOUND_CONNECTIONS } from "../lib/http.ts";
-import { createLearnedLookup } from "../sources/learned.ts";
-import { loadSources, sourceDto, sourceDtos } from "../sources/load.ts";
-import { createConnectionPool, pooledCache } from "../sources/pool.ts";
+import { buildSourceContext } from "../sources/context.ts";
+import { loadSources, sourceDto, sourceDtos, type LoadedSource } from "../sources/load.ts";
+import { createConnectionPool } from "../sources/pool.ts";
 import { addonBase } from "../sources/stremio-addon.ts";
 import { apiError, isoNow, parseBody, type C, type ServerCtx } from "./context.ts";
 
@@ -92,7 +97,13 @@ export function sourceRoutes(sc: ServerCtx) {
         }
       : { secretEnc: null, keyHint: null };
 
-  r.get("/", async (c) => c.json(sourceDtos(c.env, await sc.repo(c.env).listSources())));
+  r.get("/", async (c) => {
+    const [records, tests] = await Promise.all([
+      sc.repo(c.env).listSources(),
+      implicitTests(c.env),
+    ]);
+    return c.json(sourceDtos(c.env, records, tests));
+  });
 
   r.post("/", async (c) => {
     const body = await parseBody(c, sourceInputSchema);
@@ -163,7 +174,9 @@ export function sourceRoutes(sc: ServerCtx) {
   r.delete("/:id", async (c) => {
     const id = c.req.param("id");
     if (readOnly(id)) return apiError(c, 403, "this source is built in and cannot be deleted");
-    if (!(await sc.repo(c.env).deleteSource(id))) return apiError(c, 404, "source not found");
+    const repo = sc.repo(c.env);
+    if (!(await repo.deleteSource(id))) return apiError(c, 404, "source not found");
+    await forgetSourceInFilters(repo, id, isoNow(sc));
     return c.json({ ok: true });
   });
 
@@ -181,24 +194,35 @@ export function sourceRoutes(sc: ServerCtx) {
       learned: id.startsWith("builtin:"),
     });
     const source = loaded.sources.find((s) => s.spec.id === id);
-    if (!source) {
-      const why = loaded.warnings[0] ?? "source not found";
-      return loaded.warnings.length > 0 ? c.json(failed(why, 0)) : apiError(c, 404, why);
+    if (!source && loaded.warnings.length === 0) return apiError(c, 404, "source not found");
+    const res = source
+      ? await sampleSearch(c, source, repo)
+      : failed(loaded.warnings[0] ?? "source not found", 0);
+    const last: SourceLastTest = { ...res, at: isoNow(sc) };
+    try {
+      if (rec) await repo.setSourceLastTest(id, last);
+      else {
+        await c.env.CACHE.put(implicitTestKey(id), JSON.stringify(last), {
+          expirationTtl: LAST_TEST_TTL_S,
+        });
+      }
+    } catch {
+      // the result is still returned; only the "last test" note is lost
     }
+    return c.json(res);
+  });
+
+  async function sampleSearch(c: C, source: LoadedSource, repo: Repo): Promise<SourceTestResult> {
     const pool = createConnectionPool(MAX_OUTBOUND_CONNECTIONS);
     const started = sc.now();
     const secrets = [source.spec.secret ?? ""].filter(Boolean);
     try {
-      const provider = source.create({
-        fetch: pool.fetch,
-        cache: pooledCache(c.env.CACHE, pool),
-        debrid: null,
-        learned: createLearnedLookup(repo),
-        now: () => sc.now(),
-      });
+      const provider = source.create(
+        buildSourceContext({ env: c.env, pool, repo, debrid: null, now: () => sc.now() }),
+      );
       const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(source.timeoutMs)]);
       const results = await provider.search(SOURCE_TEST_META, SOURCE_TEST_REQ, signal);
-      const res: SourceTestResult = {
+      return {
         ok: true,
         results: results.length,
         withHash: results.filter((x) => x.infoHash).length,
@@ -206,14 +230,48 @@ export function sourceRoutes(sc: ServerCtx) {
         error: null,
         sample: results.slice(0, SAMPLE_TITLES).map((x) => x.title),
       };
-      return c.json(res);
     } catch (err) {
       const msg = redact(errorMessage(err), c.env, secrets);
-      return c.json(failed(msg, Math.max(0, sc.now() - started)));
+      return failed(msg, Math.max(0, sc.now() - started));
     }
-  });
+  }
 
   return r;
+}
+
+/** implicit sources have no D1 row: their last test lives in KV this long */
+export const LAST_TEST_TTL_S = 90 * 86_400;
+const implicitTestKey = (id: string) => `source-last-test:${id}`;
+
+async function implicitTests(env: AppEnv): Promise<Record<string, SourceLastTest | null>> {
+  const ids = [LEARNED_SOURCE_ID, ENV_PROWLARR_SOURCE_ID];
+  const tests = await Promise.all(
+    ids.map((id) => env.CACHE.get<SourceLastTest>(implicitTestKey(id), "json").catch(() => null)),
+  );
+  return Object.fromEntries(ids.map((id, i) => [id, tests[i] ?? null]));
+}
+
+/**
+ * Drops a deleted source id from every template's and addon's `filters.sources`; a list left
+ * empty is removed (back to "every enabled source").
+ */
+export async function forgetSourceInFilters(repo: Repo, id: string, now: string): Promise<void> {
+  const strip = (f: FilterProfile): FilterProfile | null => {
+    if (!f.sources?.includes(id)) return null;
+    const rest = f.sources.filter((s) => s !== id);
+    if (rest.length > 0) return { ...f, sources: rest };
+    const without = { ...f };
+    delete without.sources;
+    return without;
+  };
+  for (const t of await repo.listTemplates()) {
+    const filters = strip(t.filters);
+    if (filters) await repo.updateTemplate({ ...t, filters, updatedAt: now });
+  }
+  for (const a of await repo.listAddons()) {
+    const filters = strip(a.filters);
+    if (filters) await repo.updateAddon({ ...a, filters, updatedAt: now });
+  }
 }
 
 function failed(error: string, latencyMs: number): SourceTestResult {

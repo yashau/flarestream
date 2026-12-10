@@ -1,7 +1,7 @@
 /**
  * Storage for configured torrent sources (table `sources`, migration 0006). Part of Repo.
  */
-import { SOURCE_KINDS, type SourceKind } from "@shared/sources.ts";
+import { SOURCE_KINDS, type SourceKind, type SourceLastTest } from "@shared/sources.ts";
 import type { SqlDatabase } from "./d1-repo.ts";
 
 export interface SourceRecord {
@@ -15,6 +15,8 @@ export interface SourceRecord {
   /** AES-GCM ciphertext (lib/crypto.ts) of the API key / addon URL, or null */
   secretEnc: string | null;
   keyHint: string | null;
+  /** the most recent admin test search (written only by setSourceLastTest) */
+  lastTest?: SourceLastTest | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -27,6 +29,8 @@ export interface SourceStore {
   /** writes every mutable column; false when it does not exist */
   updateSource(rec: SourceRecord): Promise<boolean>;
   deleteSource(id: string): Promise<boolean>;
+  /** stores the latest test result; false when the source does not exist */
+  setSourceLastTest(id: string, test: SourceLastTest): Promise<boolean>;
 }
 
 interface SourceRow {
@@ -38,6 +42,7 @@ interface SourceRow {
   config: string;
   secret_enc: string | null;
   key_hint: string | null;
+  last_test: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -53,6 +58,16 @@ function parseConfig(text: string): Record<string, unknown> {
   }
 }
 
+function parseLastTest(text: string | null): SourceLastTest | null {
+  if (!text) return null;
+  try {
+    const v: unknown = JSON.parse(text);
+    return v && typeof v === "object" && "at" in v ? (v as SourceLastTest) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** null for rows of a kind this build doesn't know (e.g. after a rollback) */
 function toRecord(r: SourceRow): SourceRecord | null {
   if (!isKind(r.kind)) return null;
@@ -65,6 +80,7 @@ function toRecord(r: SourceRow): SourceRecord | null {
     config: parseConfig(r.config),
     secretEnc: r.secret_enc,
     keyHint: r.key_hint,
+    lastTest: parseLastTest(r.last_test),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
@@ -72,6 +88,7 @@ function toRecord(r: SourceRow): SourceRecord | null {
 
 const COLUMNS =
   "id, kind, name, enabled, position, config, secret_enc, key_hint, created_at, updated_at";
+const READ_COLUMNS = `${COLUMNS}, last_test`;
 
 export class D1SourceStore implements SourceStore {
   readonly #db: SqlDatabase;
@@ -81,14 +98,14 @@ export class D1SourceStore implements SourceStore {
 
   async listSources() {
     const { results } = await this.#db
-      .prepare(`SELECT ${COLUMNS} FROM sources ORDER BY position, created_at, id`)
+      .prepare(`SELECT ${READ_COLUMNS} FROM sources ORDER BY position, created_at, id`)
       .all<SourceRow>();
     return results.map(toRecord).filter((r): r is SourceRecord => r !== null);
   }
 
   async getSource(id: string) {
     const row = await this.#db
-      .prepare(`SELECT ${COLUMNS} FROM sources WHERE id = ?1`)
+      .prepare(`SELECT ${READ_COLUMNS} FROM sources WHERE id = ?1`)
       .bind(id)
       .first<SourceRow>();
     return row ? toRecord(row) : null;
@@ -136,6 +153,14 @@ export class D1SourceStore implements SourceStore {
     const res = await this.#db.prepare("DELETE FROM sources WHERE id = ?1").bind(id).run();
     return res.meta.changes > 0;
   }
+
+  async setSourceLastTest(id: string, test: SourceLastTest) {
+    const res = await this.#db
+      .prepare("UPDATE sources SET last_test = ?2 WHERE id = ?1")
+      .bind(id, JSON.stringify(test))
+      .run();
+    return res.meta.changes > 0;
+  }
 }
 
 export class MemorySourceStore implements SourceStore {
@@ -162,10 +187,21 @@ export class MemorySourceStore implements SourceStore {
   async updateSource(r: SourceRecord) {
     const prev = this.sources.get(r.id);
     if (!prev) return false;
-    this.sources.set(r.id, { ...structuredClone(r), kind: prev.kind, createdAt: prev.createdAt });
+    this.sources.set(r.id, {
+      ...structuredClone(r),
+      kind: prev.kind,
+      createdAt: prev.createdAt,
+      lastTest: prev.lastTest ?? null,
+    });
     return true;
   }
   async deleteSource(id: string) {
     return this.sources.delete(id);
+  }
+  async setSourceLastTest(id: string, test: SourceLastTest) {
+    const prev = this.sources.get(id);
+    if (!prev) return false;
+    prev.lastTest = structuredClone(test);
+    return true;
   }
 }

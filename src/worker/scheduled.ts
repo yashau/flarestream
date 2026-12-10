@@ -1,7 +1,10 @@
 /**
- * Scheduled maintenance (daily cron trigger, see cloudflare.config.ts).
+ * Scheduled work (cron triggers, see cloudflare.config.ts): daily retention, frequent source imports.
  */
 import type { Repo } from "./db/repo.ts";
+import type { SourceKind } from "@shared/sources.ts";
+import type { AppEnv } from "./lib/env.ts";
+import { runSourceImports, type SourceImporter } from "./sources/importers.ts";
 import { LEARNED_RETENTION_DAYS } from "./sources/learned.ts";
 
 /** usage events older than this are deleted */
@@ -24,4 +27,23 @@ export async function runRetention(repo: Repo, nowMs: number): Promise<number> {
   const forgotten = await repo.deleteLearnedBefore(learnedCutoff);
   console.log(`retention: deleted ${forgotten} learned hashes not seen since ${learnedCutoff}`);
   return deleted;
+}
+
+/** cron expressions (must match cloudflare.config.ts) */
+export const DAILY_CRON = "17 3 * * *";
+export const IMPORT_CRON = "*/15 * * * *";
+
+/** Dispatches a cron event: the frequent one runs source imports, anything else the daily retention. */
+export async function runScheduled(
+  cron: string,
+  env: AppEnv,
+  repo: Repo,
+  nowMs: number,
+  importers?: Partial<Record<SourceKind, SourceImporter>>,
+): Promise<void> {
+  if (cron === IMPORT_CRON) {
+    await runSourceImports({ env, repo, now: nowMs }, importers);
+    return;
+  }
+  await runRetention(repo, nowMs);
 }

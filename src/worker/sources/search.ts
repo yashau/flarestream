@@ -10,20 +10,24 @@ import type {
   MediaMeta,
   MediaRequest,
   ParsedRelease,
+  RankHints,
   SourceResult,
 } from "../core/types.ts";
 import type { Repo } from "../db/repo.ts";
 import { redact, type AppEnv } from "../lib/env.ts";
 import { MAX_OUTBOUND_CONNECTIONS } from "../lib/http.ts";
-import { createLearnedLookup } from "./learned.ts";
+import { buildSourceContext } from "./context.ts";
+import { resolveRankHints } from "./hints.ts";
 import { loadSources } from "./load.ts";
-import { createConnectionPool, pooledCache } from "./pool.ts";
+import { createConnectionPool } from "./pool.ts";
 import { runSources, type SourceRun } from "./run.ts";
 
 export interface SourcesStage {
   results: SourceResult[];
   runs: SourceRun[];
   warnings: string[];
+  /** ranking hints gathered alongside the search ({} when none) */
+  hints: RankHints;
 }
 
 /** how many recognised fields a release name carries (picks the best title of duplicates) */
@@ -72,26 +76,24 @@ export async function searchAllSources(opts: {
   warnings.push(...loaded.warnings);
   if (loaded.sources.length === 0) {
     warnings.push("No torrent sources are configured");
-    return { results: [], runs: [], warnings };
+    return { results: [], runs: [], warnings, hints: {} };
   }
 
   const pool = createConnectionPool(MAX_OUTBOUND_CONNECTIONS);
-  const { results, runs } = await runSources({
-    sources: loaded.sources,
-    ctx: {
-      fetch: pool.fetch,
-      cache: pooledCache(env.CACHE, pool),
-      debrid: opts.account,
-      learned: repo ? createLearnedLookup(repo) : null,
+  const ctx = buildSourceContext({ env, pool, repo, debrid: opts.account, now: opts.now });
+  const [{ results, runs }, hints] = await Promise.all([
+    runSources({
+      sources: loaded.sources,
+      ctx,
+      meta: opts.meta,
+      req: opts.req,
+      signal: opts.signal,
+      budgetMs: opts.budgetMs,
+      score: (title) => titleScore(opts.parse(title)),
       now: opts.now,
-    },
-    meta: opts.meta,
-    req: opts.req,
-    signal: opts.signal,
-    budgetMs: opts.budgetMs,
-    score: (title) => titleScore(opts.parse(title)),
-    now: opts.now,
-  });
+    }),
+    resolveRankHints({ sources: loaded.sources, ctx, meta: opts.meta, req: opts.req }),
+  ]);
   const secrets = [
     opts.account.apiKey,
     ...loaded.sources.map((s) => s.spec.secret ?? "").filter(Boolean),
@@ -103,5 +105,6 @@ export async function searchAllSources(opts: {
     results,
     runs: runs.map((r) => ({ ...r, error: r.error ? redact(r.error, env, secrets) : null })),
     warnings,
+    hints,
   };
 }

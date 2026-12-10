@@ -1,7 +1,13 @@
 /**
  * applyFilters: dedupe -> request match -> every FilterProfile rule -> rank -> limits.
  */
-import type { Candidate, MediaMeta, MediaRequest, ParsedRelease } from "../core/types.ts";
+import type {
+  Candidate,
+  MediaMeta,
+  MediaRequest,
+  ParsedRelease,
+  RankHints,
+} from "../core/types.ts";
 import type { FilterProfile, HdrMode, VisualTag } from "@shared/filters.ts";
 import { matchesRequest } from "./match.ts";
 import { BYTES_PER_GB, playableSize, rankCandidates } from "./rank.ts";
@@ -121,19 +127,21 @@ export function applyFilters(
   profile: FilterProfile,
   req: MediaRequest,
   meta: MediaMeta,
+  hints?: RankHints,
 ): Candidate[] {
   const kept = dedupe(candidates).filter((c) => passes(c, profile, req, meta));
-  return rankAndLimit(kept, profile, meta, req.type === "movie");
+  return rankAndLimit(kept, profile, meta, req.type === "movie", hints);
 }
 
-/** Sort the kept candidates, then apply maxPerResolution and maxResults. */
+/** Sort the kept candidates (with optional ranking hints), then apply maxPerResolution and maxResults. */
 export function rankAndLimit(
   kept: Candidate[],
   profile: FilterProfile,
   meta: MediaMeta,
   isMovie: boolean,
+  hints?: RankHints,
 ): Candidate[] {
-  const ranked = rankCandidates(kept, profile, meta, isMovie);
+  const ranked = rankCandidates(kept, profile, meta, isMovie, hints);
   const perRes = new Map<string, number>();
   const out: Candidate[] = [];
   for (const c of ranked) {

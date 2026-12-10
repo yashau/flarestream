@@ -2,10 +2,83 @@ import { describe, expect, it } from "vite-plus/test";
 import type { Source, SourceTestResult } from "@shared/sources.ts";
 import { decryptSecret } from "../lib/crypto.ts";
 import { secretHint } from "./admin-sources.ts";
-import { harness, TEST_ENCRYPTION_KEY } from "./test-fakes.ts";
+import { harness, seedAddon, TEST_ENCRYPTION_KEY } from "./test-fakes.ts";
+import { DEFAULT_FILTERS } from "@shared/filters.ts";
 
 const JACKETT_KEY = "jackett-key-0123456789";
 const ADDON_URL = "https://addon.example/s3cr3t-config/manifest.json";
+
+const list = async (h: ReturnType<typeof harness>) =>
+  (await (await h.call("/api/sources")).json()) as Source[];
+
+describe("/api/sources: last test and deletion", () => {
+  it("keeps the last test result, for stored and implicit sources", async () => {
+    const h = harness();
+    const created = (await (
+      await h.call(
+        "/api/sources",
+        h.json("POST", {
+          kind: "torznab",
+          name: "J",
+          config: { url: "https://j.example/t" },
+          secret: JACKETT_KEY,
+        }),
+      )
+    ).json()) as Source;
+    h.integ.search.mockRejectedValueOnce(new Error(`bad key ${JACKETT_KEY}`));
+    await h.call(`/api/sources/${created.id}/test`, { method: "POST" });
+    await h.call("/api/sources/env:prowlarr/test", { method: "POST" });
+    const all = await list(h);
+    const stored = all.find((s) => s.id === created.id);
+    expect(stored?.lastTest).toMatchObject({
+      ok: false,
+      error: "bad key ***",
+      at: expect.any(String),
+    });
+    expect(all.find((s) => s.id === "env:prowlarr")?.lastTest).toMatchObject({
+      ok: true,
+      results: 3,
+    });
+    expect(all.find((s) => s.id === "builtin:learned")?.lastTest).toBeNull();
+    expect(JSON.stringify(all)).not.toContain(JACKETT_KEY);
+    // editing the source keeps it
+    await h.call(`/api/sources/${created.id}`, h.json("PATCH", { name: "J2" }));
+    expect((await list(h)).find((s) => s.id === created.id)?.lastTest?.ok).toBe(false);
+  });
+
+  it("removes a deleted id from addons' and templates' source lists", async () => {
+    const h = harness();
+    const at = "2026-01-01T00:00:00.000Z";
+    await h.repo.insertTemplate({
+      id: "t1",
+      name: "T",
+      description: "",
+      filters: { ...DEFAULT_FILTERS, sources: ["gone"] },
+      createdAt: at,
+      updatedAt: at,
+    });
+    await seedAddon(h.repo, { filters: { ...DEFAULT_FILTERS, sources: ["gone", "kept"] } });
+    await h.repo.insertSource({
+      id: "gone",
+      kind: "debrid-library",
+      name: "L",
+      enabled: true,
+      position: 0,
+      config: {},
+      secretEnc: null,
+      keyHint: null,
+      createdAt: at,
+      updatedAt: at,
+    });
+    expect((await h.call("/api/sources/gone", { method: "DELETE" })).status).toBe(200);
+    const t = await h.repo.getTemplate("t1");
+    expect(t?.filters.sources).toBeUndefined();
+    expect("sources" in (t?.filters ?? {})).toBe(false);
+    expect(t?.updatedAt).not.toBe(at);
+    const [addon] = await h.repo.listAddons();
+    expect(addon?.filters.sources).toEqual(["kept"]);
+  });
+});
 
 describe("/api/sources", () => {
   it("lists the built-in learned source and the Prowlarr from Worker secrets read-only", async () => {
@@ -15,7 +88,9 @@ describe("/api/sources", () => {
       ["builtin:learned", "learned", "builtin", true],
       ["env:prowlarr", "prowlarr", "env", true],
     ]);
+    expect(list[0]?.name).toBe("Learned hashes");
     expect(list[1]?.name).toBe("Prowlarr (from Worker secrets)");
+    expect(list.map((s) => s.lastTest)).toEqual([null, null]);
     expect(JSON.stringify(list)).not.toContain("prowlarr-secret");
     const none = harness({ env: { PROWLARR_URL: "", PROWLARR_API_KEY: "" } });
     expect(((await (await none.call("/api/sources")).json()) as Source[]).map((s) => s.id)).toEqual(

@@ -8,6 +8,7 @@ import type {
   EventKind,
   PlayEvent,
 } from "@shared/api.ts";
+import type { SourceLastTest } from "@shared/sources.ts";
 import {
   parseFilters,
   type AccountRecord,
@@ -185,6 +186,9 @@ export class D1Repo implements Repo {
   }
   deleteSource(id: string) {
     return this.#sources.deleteSource(id);
+  }
+  setSourceLastTest(id: string, test: SourceLastTest) {
+    return this.#sources.setSourceLastTest(id, test);
   }
 
   async listAccounts() {

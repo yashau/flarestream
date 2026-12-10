@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { MemoryRepo } from "./db/memory-repo.ts";
 import { EVENT_RETENTION_DAYS, runRetention } from "./scheduled.ts";
+import { LEARNED_RETENTION_DAYS } from "./sources/learned.ts";
 
 describe("runRetention", () => {
   it(`deletes events older than ${EVENT_RETENTION_DAYS} days`, async () => {
@@ -16,6 +17,33 @@ describe("runRetention", () => {
     }
     expect(await runRetention(repo, now)).toBe(3);
     expect(repo.events.map((e) => (now - Date.parse(e.at)) / day)).toEqual([179, 1]);
+  });
+
+  it(`forgets learned hashes not seen for ${LEARNED_RETENTION_DAYS} days`, async () => {
+    const repo = new MemoryRepo();
+    const now = Date.parse("2026-12-10T03:17:00.000Z");
+    const day = 86_400_000;
+    const entry = (hash: string) => ({
+      infoHash: hash,
+      title: "x",
+      sizeBytes: null,
+      seeders: null,
+      resolution: "unknown",
+      source: "unknown",
+      codec: "unknown",
+      group: null,
+      origins: [],
+      matches: [],
+    });
+    for (const [hash, age] of [
+      ["a".repeat(40), 200],
+      ["b".repeat(40), 179],
+    ] as const) {
+      const at = new Date(now - age * day).toISOString();
+      await repo.learnHashes([entry(hash)], at, at);
+    }
+    await runRetention(repo, now);
+    expect([...repo.learned.hashes.keys()]).toEqual(["b".repeat(40)]);
   });
 
   it("deletes expired failed-hash marks", async () => {
