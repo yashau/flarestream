@@ -30,6 +30,8 @@ const NOT_PROVIDERS: Record<string, string> = {
   "www.themoviedb.org": "attribution and list links",
   "fanart.tv": "attribution link",
   "mdblist.com": "list link format, parsed, never fetched",
+  "api.cloudflare.com":
+    "Access policy sync (auth/access-sync.ts), opt-in with an API token; its own status route",
   x: "placeholder base for parsing relative URLs",
 };
 

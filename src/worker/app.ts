@@ -87,7 +87,7 @@ export function createApp(deps: AppDeps, opts: AppOptions = {}) {
   }
   app.get("/api/health", (c) => c.json({ ok: true }));
   app.route("/api/me", meRoutes(sc));
-  app.route("/api/users", userRoutes(sc));
+  app.route("/api/users", userRoutes(sc, { fetch: opts.accessFetch }));
   app.route("/api/instance", instanceRoutes(sc, { fetch: opts.diagnosticsFetch }));
   app.route("/api/accounts", accountRoutes(sc));
   app.route("/api/accounts", cleanupRoutes(sc));

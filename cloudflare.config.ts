@@ -35,6 +35,18 @@ const DOMAINS = (configEnv?.FLARESTREAM_DOMAIN ?? "")
  */
 const BOOTSTRAP_ADMIN_EMAIL = configEnv?.FLARESTREAM_BOOTSTRAP_ADMIN_EMAIL?.trim() ?? "";
 
+/**
+ * Optional Access sync (src/worker/auth/access-sync.ts): FlareStream rewrites the admin
+ * application's reusable Allow policy to hold exactly the enabled users' emails. Not secrets
+ * (plain-text variables), from the environment like the above:
+ *   FLARESTREAM_CF_ACCOUNT_ID = "<account id>"
+ *   FLARESTREAM_ACCESS_POLICY_ID = "<reusable Access policy id>"
+ * plus the secret CF_ACCESS_API_TOKEN (Access: Apps and Policies, Edit). Any of the three
+ * unset or empty: the sync is off and Access is edited by hand.
+ */
+const CF_ACCOUNT_ID = configEnv?.FLARESTREAM_CF_ACCOUNT_ID?.trim() ?? "";
+const ACCESS_POLICY_ID = configEnv?.FLARESTREAM_ACCESS_POLICY_ID?.trim() ?? "";
+
 export default defineConfig(({ mode }) => ({
   worker: {
     name: "flarestream",
@@ -47,8 +59,8 @@ export default defineConfig(({ mode }) => ({
       runWorkerFirst: ["/api/*", "/u/*"],
     },
     observability: { enabled: true },
-    // src/worker/scheduled.ts: daily at 03:17 UTC retention (events, failed hashes, learned
-    // hashes); every 15 min the imports of source kinds that have an enabled source (none by default).
+    // src/worker/scheduled.ts: daily at 03:17 UTC the Access policy reconcile and retention
+    // (events, failed hashes, learned hashes); every 15 min the imports of source kinds that have an enabled source (none by default).
     triggers: [
       triggers.scheduled({ schedule: "17 3 * * *" }),
       triggers.scheduled({ schedule: "*/15 * * * *" }),
@@ -66,6 +78,10 @@ export default defineConfig(({ mode }) => ({
       ...(BOOTSTRAP_ADMIN_EMAIL
         ? { BOOTSTRAP_ADMIN_EMAIL: bindings.text(BOOTSTRAP_ADMIN_EMAIL) }
         : {}),
+      // Optional Access sync (see above); set CF_ACCESS_API_TOKEN to an empty string when unused.
+      CF_ACCESS_API_TOKEN: bindings.secret(),
+      ...(CF_ACCOUNT_ID ? { CF_ACCOUNT_ID: bindings.text(CF_ACCOUNT_ID) } : {}),
+      ...(ACCESS_POLICY_ID ? { ACCESS_POLICY_ID: bindings.text(ACCESS_POLICY_ID) } : {}),
       // 32 random bytes, base64. Encrypts debrid API keys at rest in D1.
       ENCRYPTION_KEY: bindings.secret(),
       // Instance-wide integrations: one key each.

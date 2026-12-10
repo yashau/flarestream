@@ -24,6 +24,11 @@ export const NO_ACCESS_ERROR = "no access";
 export const NO_ACCESS_CODE = "no_access";
 /** ApiError.code of the 403 for a signed-in user on an admin-only route */
 export const ADMIN_ONLY_CODE = "admin_only";
+/**
+ * ApiError.code of the 409 when another admin tries to delete, disable, demote or rename the
+ * root admin (User.root): only the root may change its own nickname, nobody the rest.
+ */
+export const ROOT_PROTECTED_CODE = "root_protected";
 
 /**
  * How the current request was authenticated:
@@ -77,6 +82,13 @@ export interface User {
   grants: string[];
   /** rows this user owns */
   counts: { addons: number; templates: number; accounts: number };
+  /**
+   * true for the root admin: the bootstrap user (id "bootstrap", claimed by
+   * BOOTSTRAP_ADMIN_EMAIL or the first sign-in). It cannot be deleted, disabled or demoted,
+   * other admins cannot change its nickname (409 ROOT_PROTECTED_CODE), and it always stays in
+   * the Access policy. Hide those controls for it. Absent or false for everyone else.
+   */
+  root?: boolean;
 }
 
 const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
@@ -132,4 +144,51 @@ export interface UsableAccount {
   access: "own" | "granted";
   /** addonCount >= maxAddons: a new addon cannot go on it */
   full: boolean;
+}
+
+/**
+ * Cloudflare Access sync. When configured (CF_ACCESS_API_TOKEN, CF_ACCOUNT_ID,
+ * ACCESS_POLICY_ID), FlareStream owns the admin application's Allow policy: its include list is
+ * exactly the emails of the enabled users (plus BOOTSTRAP_ADMIN_EMAIL), rewritten after every
+ * user change, by POST /api/users/access-sync and by the daily cron. When not configured, the
+ * admin adds each person's email to the Access policy by hand.
+ */
+export interface AccessSyncResult {
+  /** the policy holds the right emails now (or there was nothing to do) */
+  ok: boolean;
+  /** why the sync failed (never a secret) */
+  error?: string;
+  /**
+   * true when no sync was attempted: the feature is not configured, or the change does not
+   * affect who may sign in
+   */
+  skipped?: boolean;
+  /** the policy was rewritten (false: it already held the right emails) */
+  changed?: boolean;
+}
+
+/** Carried by the user create (POST), edit (PATCH) and delete responses. */
+export interface WithAccessSync {
+  accessSync: AccessSyncResult;
+}
+
+/** GET /api/users/access-sync [admin]; POST /api/users/access-sync syncs, then answers this. */
+export interface AccessSyncStatus {
+  /** all three settings are present; false: the UI tells the admin to edit Access by hand */
+  enabled: boolean;
+  /** the names of the missing settings, when not enabled */
+  missing: string[];
+  /** when a sync last succeeded on this deploy (null: not yet) */
+  lastSyncAt: string | null;
+  /** why the last sync, or this status check, failed; null when it succeeded */
+  lastError: string | null;
+  /** email rules in the policy now (null: not enabled, or it could not be read) */
+  emailsInPolicy: number | null;
+  /** how many emails the policy should hold */
+  expectedEmails: number;
+  /**
+   * the include list is exactly the expected emails (null: not enabled, or the policy could
+   * not be read)
+   */
+  inSync: boolean | null;
 }
