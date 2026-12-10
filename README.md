@@ -271,10 +271,22 @@ Queued downloads show up in each addon's stats. Real-Debrid always stays cached-
 **Status videos.** When a stream can't play, the Worker redirects the player to a short video
 that says why:
 
-- `downloading`: still downloading.
+- `downloading`: still downloading (`downloading-40` and so on when the progress is known, in
+  10% steps with a progress bar).
 - `unavailable`: not cached, no playable file, or blocked.
-- `busy`: rate or account limit.
+- `invalid-key`: the debrid service rejected the API key.
+- `subscription`: the debrid plan has expired or doesn't allow this.
+- `no-slot`: every TorBox download slot is in use.
+- `hourly-limit`: this person started their hourly maximum of new downloads.
+- `down`: the debrid service isn't answering.
+- `busy`: rate limit, the account's hourly download budget, or another account limit.
 - `error`: anything else.
+
+**Status rows.** Instead of an empty stream list, a person sees one labelled row that plays
+the matching video: addon switched off, no usable debrid account, key rejected, plan expired,
+debrid service down or rate limiting, every result hidden by the filters (with the count), or
+nothing found. A rejected key or an expired plan also leads a non-empty list, since nothing in
+it would play.
 
 The videos are in `public/status/`; regenerate them with `mise run status-videos`.
 

@@ -17,47 +17,28 @@
  *   hourly budget) and plays the "downloading" video; later clicks play the file once it
  *   is ready. Each person may start UNCACHED_ADDS_PER_PERSON_PER_HOUR downloads per hour,
  *   counted from their 'queued' events in D1; over that only cached results play and an
- *   uncached one gets the "busy" video.
+ *   uncached one gets the "hourly limit" video (status.ts maps every outcome to a video).
  */
 import type { PlayTarget, ResolveErrorCode, ResolveResult } from "../core/types.ts";
 import { queuesUncached, UNCACHED_ADDS_PER_PERSON_PER_HOUR } from "../debrid/uncached.ts";
 import type { AddonRecord, FailedHashRecord, Repo } from "../db/repo.ts";
 import { edgeJson } from "../lib/edge-cache.ts";
+import { pinAfterPlay } from "../pack-pin.ts";
 import { errorMessage, redact } from "../lib/env.ts";
 import { defer, originOf, type C, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
 import { PLAY_DEDUPE_S, recordEvent, recordEventOnce } from "./events.ts";
+import { STATUS_VIDEOS, statusVideoFor } from "./status.ts";
 
 /** repeated requests for the same play target within this window share one resolve */
 export const PLAY_COALESCE_S = 45;
 
-/** Static status videos (scripts/make-status-videos.mjs). Bump the -vN suffix when changed. */
-export const STATUS_VIDEOS = {
-  downloading: "/status/downloading-v1.mp4",
-  unavailable: "/status/unavailable-v1.mp4",
-  busy: "/status/busy-v1.mp4",
-  error: "/status/error-v1.mp4",
-} as const;
-export type StatusVideo = keyof typeof STATUS_VIDEOS;
+export { STATUS_VIDEOS, statusVideoFor, type StatusVideo } from "./status.ts";
 
 const HASH_RE = /^[0-9a-fA-F]{40}$/;
 const TITLE_ID_RE = /^(tt\d{1,10}|tmdb:\d{1,10}|tvdb:\d{1,10})$/;
 const AIR_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MEMO_MAX = 500;
-
-/** Which status video explains a non-ok result. */
-export function statusVideoFor(result: Exclude<ResolveResult, { status: "ok" }>): StatusVideo {
-  if (result.status === "downloading") return "downloading";
-  const byCode: Partial<Record<ResolveErrorCode, StatusVideo>> = {
-    not_cached: "unavailable",
-    no_file: "unavailable",
-    blocked: "unavailable",
-    uncached_limit: "busy",
-    account_limit: "busy",
-    rate_limited: "busy",
-  };
-  return (result.code && byCode[result.code]) || "error";
-}
 
 /**
  * How long a hash stays hidden from stream lists (all addons) after playback failed:
@@ -152,6 +133,12 @@ export function playHandler(sc: ServerCtx, load: LoadAddon) {
         // the learned database counts plays (no-op for hashes it never saw)
         const playedAt = new Date(sc.now()).toISOString();
         defer(c, () => repo.recordLearnedPlay(target.infoHash, playedAt));
+        // an episode from a pack pins that pack for the show's next episodes (pack-pin.ts)
+        if (fields.imdbId && season !== null && episode !== null && name) {
+          const pin = pinAfterPlay(sc.deps.engine.parseRelease(name), target.infoHash);
+          const show = fields.imdbId;
+          if (pin !== undefined) defer(c, () => repo.setPackPin(addon.id, show, pin, playedAt));
+        }
         recordEventOnce(
           c,
           sc,
@@ -246,7 +233,7 @@ async function resolveTarget(
     if (capped && result.status === "error" && result.code === "not_cached") {
       return {
         status: "error",
-        code: "uncached_limit",
+        code: "person_limit",
         message: `play failed: this addon reached its limit of ${UNCACHED_ADDS_PER_PERSON_PER_HOUR} new downloads per hour`,
       };
     }

@@ -245,7 +245,7 @@ describe("Real-Debrid", () => {
       }),
     );
     expect(await createRealDebridProvider(KEY, fast).resolve(target())).toMatchObject({
-      code: "account_limit",
+      code: "no_slot",
     });
 
     mockFetch(() => json({ error: "bad_token", error_code: 8 }, 401));
@@ -256,6 +256,22 @@ describe("Real-Debrid", () => {
       code: "auth",
     });
     expect(JSON.stringify(res)).not.toContain(KEY);
+  });
+
+  it("tells an expired plan and an unavailable service apart from other errors", async () => {
+    const cases = [
+      [() => json({ error: "permission_denied", error_code: 9 }, 403), "subscription"],
+      [() => json({ error: "service_unavailable", error_code: 25 }, 503), "network"],
+      [() => json({ error: "nope" }, 503), "network"],
+      [() => json({ error: "nope" }, 500), "provider"],
+    ] as const;
+    for (const [answer, code] of cases) {
+      mockFetch(answer);
+      expect(await createRealDebridProvider(KEY, fast).resolve(target()), code).toMatchObject({
+        status: "error",
+        code,
+      });
+    }
   });
 
   it("test() reports premium status and expiry only", async () => {

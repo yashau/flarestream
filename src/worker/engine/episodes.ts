@@ -210,6 +210,28 @@ const ruleAnimeBatch: Rule = (name, start) => {
   return { index: m.index, seasons: [], episodes: intRange(Number(m[1]), Number(m[2])) };
 };
 
+// Japanese / Chinese episode counters: "第05話", "第 5 话", "第12集"
+const CJK_EPISODE = /第 ?(\d{1,4}) ?[話话集]/g;
+const ruleCjkEpisode: Rule = (name, start) => {
+  const m = execFrom(CJK_EPISODE, name, start);
+  return m ? { index: m.index, seasons: [], episodes: [Number(m[1])] } : null;
+};
+
+// Anime batch without brackets: "[Group] Show 01-12 [1080p]", "Show 01~26". Zero-padded
+// first number, ascending, so "Show 2 - 3", "Show 24-25" or "x264-10bit" never read as a range.
+const BARE_RANGE = /(?<![A-Za-z0-9])(\d{2,3}) ?[-~] ?(\d{2,3})(?![A-Za-z0-9])/g;
+const ruleBareRange: Rule = (name, start) => {
+  BARE_RANGE.lastIndex = start;
+  for (let m = BARE_RANGE.exec(name); m; m = BARE_RANGE.exec(name)) {
+    const first = Number(m[1]);
+    const last = Number(m[2]);
+    if (!(m[1] ?? "").startsWith("0")) continue;
+    if (last <= first || last - first > 300) continue;
+    return { index: m.index, seasons: [], episodes: intRange(first, last) };
+  }
+  return null;
+};
+
 // Daily shows: "Show 2024 01 15" (dots normalised), "Show 2024-01-15", "Show 15 01 2024"
 const DATE_YMD =
   /(?<![A-Za-z0-9])((?:19|20)\d{2})[ -](0[1-9]|1[0-2])[ -](0[1-9]|[12]\d|3[01])(?![A-Za-z0-9])/g;
@@ -248,14 +270,22 @@ const RULES: Rule[] = [
   ruleSList,
   ruleSSingle,
   ruleEpOnly,
+  ruleCjkEpisode,
   ruleAnimeDash,
   ruleAnimeBatch,
+  ruleBareRange,
 ];
 
 const COMPLETE_PHRASE =
   /(?<![A-Za-z0-9])(?:the )?(?:complete(?: tv)? (?:series|collection|box ?set)|all seasons|int[eé]grale)(?![A-Za-z0-9])/gi;
 /** Bare COMPLETE only in upper case: "A Complete Unknown" is a movie title. */
 const COMPLETE_BARE = /(?<![A-Za-z0-9])COMPLETE(?![A-Za-z0-9])/g;
+/**
+ * "Complete" in any case right before the quality tags (or a bracket, or at the end):
+ * "Show Complete 1080p WEB", "Show Complete [1080p]". "A Complete Unknown 2024" is not one.
+ */
+const COMPLETE_BEFORE_TAGS =
+  /(?<![A-Za-z0-9])complete(?= ?(?:$|[[(]|(?:2160|1080|720|576|480)[pi]|4k|uhd|web|webrip|web-dl|bluray|blu-ray|bdrip|brrip|bd|hdtv|dvd|dvdrip|remux)(?![A-Za-z0-9]))/gi;
 const BATCH = /(?<![A-Za-z0-9])batch(?![A-Za-z0-9])/gi;
 
 export function parseSeries(name: string, start = 0): SeriesInfo {
@@ -269,7 +299,7 @@ export function parseSeries(name: string, start = 0): SeriesInfo {
   let index = hit?.index ?? -1;
 
   const phrase = execFrom(COMPLETE_PHRASE, name, start);
-  const bare = execFrom(COMPLETE_BARE, name, start);
+  const bare = execFrom(COMPLETE_BARE, name, start) ?? execFrom(COMPLETE_BEFORE_TAGS, name, start);
   // anime "[Group] Show [Batch]": every episode of that show / cour, numbers not stated
   const batch = execFrom(BATCH, name, start);
   const batchOnly = batch !== null && seasons.length === 0 && episodes.length === 0;
