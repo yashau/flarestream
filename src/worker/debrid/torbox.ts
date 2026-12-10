@@ -1,16 +1,12 @@
 /**
- * TorBox (https://api.torbox.app/v1/api, Authorization: Bearer <key>).
- * API behaviour checked against TorBox's official SDK docs (TorBox-App/torbox-sdk-js
- * docs/TorrentsApi.md) and their rate-limit guide (api-docs.torbox.app/docs/rate-limits):
- * - envelope {success, error, detail, data}; error codes like BAD_TOKEN, AUTH_ERROR.
- * - checkcached: GET is limited to ~100 hashes by URL length; POST takes {hashes:[…]}.
- *   format=object → data keyed by hash; list_files=true adds files [{name, size}] (no ids).
- * - createtorrent: multipart/urlencoded form with `magnet`; returns {torrent_id, hash} or
- *   {queued_id} when queued. Uncached adds are limited to 60/hour.
- * - mylist (?id= for one torrent, bypass_cache=true for fresh state): files [{id, name,
- *   short_name, size}], download_finished + download_present = ready, progress 0..1.
- * - requestdl authenticates ONLY via the `token` query param (+ torrent_id, file_id,
- *   redirect=false → data is the CDN URL). Never log that URL.
+ * TorBox (https://api.torbox.app/v1/api, Authorization: Bearer <key>). See torbox-api.ts
+ * for the API facts this relies on.
+ *
+ * Resolve flow: link cache → mylist (bypass_cache) → queued list → createtorrent with
+ * add_only_if_cached (free of the hourly budget) → only if the caller allows uncached
+ * playback and our budget has room: a real (uncached) add. Ready means
+ * download_finished && download_present. requestdl is called server-side with
+ * redirect=false (never hand out the token-bearing permalink) and user_ip = viewer IP.
  */
 import type {
   Availability,
@@ -21,66 +17,71 @@ import type {
   ResolveResult,
 } from "../core/types.ts";
 import { fetchJson } from "../lib/http.ts";
+import { createKvCache, sha256Hex } from "../lib/kv-cache.ts";
+import { UncachedAddBudget } from "./budget.ts";
 import {
+  accountKeyHash,
   basename,
   chooseFile,
   chunk,
   DebridError,
   errorResult,
+  failure,
   isInfoHash,
   LinkCache,
   magnetFor,
   toDebridError,
 } from "./common.ts";
+import {
+  activeSlots,
+  matchHintedFile,
+  slotLimit,
+  parseCheckcached,
+  readTorboxError,
+  torrentFiles,
+  type CreateResult,
+  type Envelope,
+  type QueuedItem,
+  type TorboxTorrent,
+} from "./torbox-api.ts";
 
 export const TORBOX_BASE = "https://api.torbox.app/v1/api";
-export const TORBOX_CHECK_BATCH = 100;
+/** hashes per checkcached POST */
+export const TORBOX_CHECK_BATCH = 500;
+/** TorBox's per-token budget of uncached adds per rolling hour (shared by all viewers) */
+export const TORBOX_UNCACHED_ADDS_PER_HOUR = 60;
+/** TorBox opens a requestdl link for 3 h to *start*; keep well inside that */
+export const TORBOX_LINK_TTL_SECONDS = 2.5 * 3600;
+export const TORBOX_AVAILABILITY_TTL_SECONDS = 30 * 60;
+/** createtorrent `seed` preference: 1 auto, 2 seed, 3 don't seed */
+export const TORBOX_SEED_PREFERENCE = "3";
 const CHECK_CONCURRENCY = 3;
 const FAILED_STATES = /^(failed|error|missingfiles)/i;
 const PLAN_NAMES: Record<number, string> = { 0: "free", 1: "essential", 2: "pro", 3: "standard" };
+const RACE_CODES = new Set(["DUPLICATE_ITEM", "DIFF_ISSUE"]);
 
-interface Envelope<T> {
-  success?: boolean;
-  error?: string | null;
-  detail?: string;
-  data?: T;
-}
+const detail = readTorboxError;
 
-interface CachedItem {
-  hash?: string;
-  files?: { name?: string; size?: number }[];
-}
-
-interface TorboxFile {
-  id: number;
-  name?: string;
-  short_name?: string;
-  size?: number;
-}
-
-interface TorboxTorrent {
-  id: number;
-  hash?: string;
-  download_state?: string;
-  download_finished?: boolean;
-  download_present?: boolean;
-  progress?: number;
-  files?: TorboxFile[];
-}
-
-function detail(body: unknown): string | null {
-  if (!body || typeof body !== "object") return typeof body === "string" ? body : null;
-  const b = body as Envelope<unknown>;
-  const parts = [b.error, b.detail].filter((x): x is string => typeof x === "string" && x !== "");
-  return parts.length ? parts.join(" - ") : null;
-}
+type AddOutcome = { torrent: TorboxTorrent } | { result: ResolveResult };
 
 export function createTorboxProvider(
   apiKey: string,
-  deps: { selectFile: EngineApi["selectFile"]; cache?: KVNamespace; timeoutMs?: number },
+  deps: {
+    selectFile: EngineApi["selectFile"];
+    cache?: KVNamespace;
+    timeoutMs?: number;
+    now?: () => number;
+  },
 ): DebridProvider {
   const key = apiKey.trim();
-  const links = new LinkCache("torbox", key, deps.cache);
+  const links = new LinkCache("torbox", key, deps.cache, TORBOX_LINK_TTL_SECONDS);
+  const availabilityCache = createKvCache(deps.cache, "tb:avail:v1:");
+  const budget = new UncachedAddBudget({
+    ns: deps.cache,
+    account: accountKeyHash("torbox", key),
+    limit: TORBOX_UNCACHED_ADDS_PER_HOUR,
+    now: deps.now,
+  });
 
   async function call<T>(
     path: string,
@@ -100,7 +101,10 @@ export function createTorboxProvider(
       headers["content-type"] = "application/json";
       body = JSON.stringify(init.json);
     } else if (init.form) {
-      body = new URLSearchParams(init.form);
+      // createtorrent is documented as multipart/form-data
+      const form = new FormData();
+      for (const [k, v] of Object.entries(init.form)) form.set(k, v);
+      body = form;
     }
     let env: Envelope<T> | null;
     try {
@@ -117,57 +121,100 @@ export function createTorboxProvider(
       throw toDebridError("torbox", err, key, detail);
     }
     if (!env || env.success === false || (env.error && env.error !== "")) {
-      const said = detail(env) ?? "request failed";
-      const auth = /BAD_TOKEN|AUTH_ERROR|NO_AUTH/.test(env?.error ?? "");
+      const reading = detail(env);
+      const auth = reading.code === "auth";
       throw new DebridError(
-        `TorBox ${auth ? "rejected the API key" : "error"}: ${said}`,
-        auth ? "auth" : "provider",
+        `TorBox ${auth ? "rejected the API key" : "error"}: ${reading.text ?? "request failed"}`,
+        reading.code ?? "provider",
+        reading.providerCode,
       );
     }
     return env.data as T;
   }
 
-  async function checkChunk(hashes: string[], out: Map<string, Availability>): Promise<void> {
-    let data: Record<string, CachedItem> | CachedItem[] | null;
+  /** One checkcached POST; null when the chunk failed (→ unknown, not "uncached"). */
+  async function checkChunk(hashes: string[]): Promise<Map<string, DebridFile[]> | null> {
     try {
-      data = await call<Record<string, CachedItem> | CachedItem[] | null>("/torrents/checkcached", {
+      const data = await call<unknown>("/torrents/checkcached", {
         method: "POST",
-        query: { format: "object", list_files: "true" },
+        query: { format: "list", list_files: "true" },
         json: { hashes },
         retryUnsafe: true,
       });
+      return parseCheckcached(data);
     } catch (err) {
       if (err instanceof DebridError && err.code === "auth") throw err;
-      for (const h of hashes) out.set(h, { cached: null });
-      return;
-    }
-    const items = Array.isArray(data)
-      ? data
-      : Object.entries(data ?? {}).map(([hash, item]) => ({ ...item, hash: item.hash ?? hash }));
-    const found = new Map<string, CachedItem>();
-    for (const item of items) if (item.hash) found.set(item.hash.toLowerCase(), item);
-    for (const h of hashes) {
-      const item = found.get(h);
-      if (!item) {
-        out.set(h, { cached: false });
-        continue;
-      }
-      // checkcached files carry no ids: we use their index (TorBox lists torrent files in
-      // the same order with ids 0..n; resolve() re-validates the hint against real ids).
-      const files: DebridFile[] = (item.files ?? []).map((f, i) => ({
-        id: String(i),
-        name: f.name ?? "",
-        sizeBytes: f.size ?? 0,
-      }));
-      out.set(h, { cached: true, files });
+      return null;
     }
   }
 
-  async function findExisting(hash: string): Promise<TorboxTorrent | null> {
+  async function availability(hashes: string[]): Promise<Map<string, Availability>> {
+    const out = new Map<string, Availability>();
+    const batches = chunk(hashes, TORBOX_CHECK_BATCH);
+    for (let i = 0; i < batches.length; i += CHECK_CONCURRENCY) {
+      const group = batches.slice(i, i + CHECK_CONCURRENCY);
+      const results = await Promise.all(group.map(checkChunk));
+      group.forEach((batch, j) => {
+        const found = results[j];
+        for (const h of batch) {
+          if (!found) out.set(h, { cached: null });
+          else {
+            const files = found.get(h);
+            out.set(h, files ? { cached: true, files } : { cached: false });
+          }
+        }
+      });
+    }
+    return out;
+  }
+
+  /** Files TorBox listed for one hash in checkcached (for mapping a file hint). */
+  async function cachedFilesFor(hash: string): Promise<DebridFile[] | null> {
+    const memo = await availabilityCache.get<Record<string, Availability>>(`one:${hash}`);
+    const known = memo?.[hash];
+    if (known) return known.files ?? null;
+    const found = await checkChunk([hash]);
+    const files = found?.get(hash) ?? null;
+    if (found) {
+      const entry: Availability = files ? { cached: true, files } : { cached: false };
+      await availabilityCache.put(
+        `one:${hash}`,
+        { [hash]: entry },
+        TORBOX_AVAILABILITY_TTL_SECONDS,
+      );
+    }
+    return files;
+  }
+
+  async function myList(): Promise<TorboxTorrent[]> {
     const list = await call<TorboxTorrent[] | null>("/torrents/mylist", {
       query: { bypass_cache: "true" },
     });
-    return (list ?? []).find((t) => t.hash?.toLowerCase() === hash) ?? null;
+    return Array.isArray(list) ? list : [];
+  }
+
+  async function findExisting(hash: string): Promise<TorboxTorrent | null> {
+    return (await myList()).find((t) => t.hash?.toLowerCase() === hash) ?? null;
+  }
+
+  /** Plan slot limit from user/me, cached for an hour (plans rarely change). */
+  async function planSlots(): Promise<number> {
+    const cacheKey = `slots:${await accountKeyHash("torbox", key)}`;
+    const memo = await availabilityCache.get<number>(cacheKey);
+    if (typeof memo === "number") return memo;
+    const me = await call<{ plan?: number; additional_concurrent_slots?: number } | null>(
+      "/user/me",
+    );
+    const limit = slotLimit(me?.plan, me?.additional_concurrent_slots);
+    await availabilityCache.put(cacheKey, limit, 3600);
+    return limit;
+  }
+
+  async function isQueued(hash: string): Promise<boolean> {
+    const list = await call<QueuedItem[] | null>("/queued/getqueued", {
+      query: { type: "torrent", bypass_cache: "true" },
+    });
+    return (Array.isArray(list) ? list : []).some((q) => q.hash?.toLowerCase() === hash);
   }
 
   async function getTorrent(id: number): Promise<TorboxTorrent | null> {
@@ -176,26 +223,99 @@ export function createTorboxProvider(
     });
   }
 
-  async function resolveUncached(target: PlayTarget): Promise<ResolveResult> {
+  async function create(target: PlayTarget, onlyIfCached: boolean): Promise<AddOutcome> {
+    const hash = target.infoHash.toLowerCase();
+    const form: Record<string, string> = {
+      magnet: magnetFor(hash, target.title),
+      seed: TORBOX_SEED_PREFERENCE,
+      allow_zip: "false",
+    };
+    if (onlyIfCached) form.add_only_if_cached = "true";
+    let created: CreateResult | null;
+    try {
+      created = await call<CreateResult | null>("/torrents/createtorrent", {
+        method: "POST",
+        form,
+      });
+    } catch (err) {
+      if (err instanceof DebridError && RACE_CODES.has(err.providerCode ?? "")) {
+        // TorBox already has it (race with another viewer, or added meanwhile): re-read.
+        const existing = await findExisting(hash);
+        if (existing) return { torrent: existing };
+        if (await isQueued(hash)) return { result: { status: "downloading", progress: null } };
+      }
+      throw err;
+    }
+    const torrentId = created?.torrent_id ?? 0;
+    if (torrentId > 0) {
+      const t = await getTorrent(torrentId);
+      return t ? { torrent: t } : { result: { status: "downloading", progress: null } };
+    }
+    // queued_id without a torrent id: queued, nothing to poll yet
+    return { result: { status: "downloading", progress: null } };
+  }
+
+  async function add(target: PlayTarget): Promise<AddOutcome> {
+    try {
+      return await create(target, true);
+    } catch (err) {
+      if (!(err instanceof DebridError) || err.code !== "not_cached") throw err;
+    }
+    if (!target.allowUncached) {
+      return { result: failure("Not cached on TorBox", "not_cached") };
+    }
+    // An uncached add needs a free download slot (cached items use none). TorBox doesn't
+    // report slots in use, so count active items ourselves; never queue (TorBox works its
+    // queue only every few hours, useless for playback).
+    const [limit, active] = await Promise.all([planSlots(), myList().then(activeSlots)]);
+    if (active >= limit) return { result: slotsBusy(limit) };
+    if (!(await budget.take())) {
+      return {
+        result: failure(
+          `TorBox uncached-add limit reached (${TORBOX_UNCACHED_ADDS_PER_HOUR}/hour for this account)`,
+          "uncached_limit",
+        ),
+      };
+    }
+    try {
+      return await create(target, false);
+    } catch (err) {
+      if (err instanceof DebridError && err.providerCode === "ACTIVE_LIMIT") {
+        return { result: slotsBusy(null) };
+      }
+      throw err;
+    }
+  }
+
+  function slotsBusy(limit: number | null): ResolveResult {
+    const n = limit === null ? "" : ` (${limit} on this plan)`;
+    return failure(
+      `All TorBox download slots are busy${n}; try a cached release or wait for a download to finish`,
+      "account_limit",
+    );
+  }
+
+  async function hintedFile(target: PlayTarget, files: DebridFile[]): Promise<DebridFile | null> {
+    if (target.fileId == null || target.fileId === "") return null;
+    const listed = await cachedFilesFor(target.infoHash.toLowerCase()).catch(() => null);
+    const hint = listed?.find((f) => f.id === target.fileId);
+    return hint ? matchHintedFile(files, hint) : null;
+  }
+
+  async function resolveFresh(target: PlayTarget): Promise<ResolveResult> {
     const hash = target.infoHash.toLowerCase();
     let torrent = await findExisting(hash);
     if (!torrent) {
-      const created = await call<{ torrent_id?: number; queued_id?: number }>(
-        "/torrents/createtorrent",
-        {
-          method: "POST",
-          form: { magnet: magnetFor(hash, target.title), allow_zip: "false" },
-        },
-      );
-      if (!created?.torrent_id) return { status: "downloading", progress: null };
-      torrent = await getTorrent(created.torrent_id);
-      if (!torrent) return { status: "downloading", progress: null };
+      if (await isQueued(hash)) return { status: "downloading", progress: null };
+      const outcome = await add(target);
+      if ("result" in outcome) return outcome.result;
+      torrent = outcome.torrent;
     }
     if (FAILED_STATES.test(torrent.download_state ?? "")) {
-      return {
-        status: "error",
-        message: `TorBox could not download this torrent (${torrent.download_state})`,
-      };
+      return failure(
+        `TorBox could not download this torrent (${torrent.download_state})`,
+        "failed",
+      );
     }
     if (!(torrent.download_finished && torrent.download_present)) {
       const p = torrent.progress;
@@ -204,18 +324,30 @@ export function createTorboxProvider(
         progress: typeof p === "number" ? Math.round(p * 1000) / 10 : null,
       };
     }
-    const files: DebridFile[] = (torrent.files ?? []).map((f) => ({
-      id: String(f.id),
-      name: f.name ?? f.short_name ?? "",
-      sizeBytes: f.size ?? 0,
-    }));
-    const file = chooseFile(files, target, deps.selectFile);
-    if (!file) return { status: "error", message: "No playable file found in this torrent" };
-    const url = await call<string>("/torrents/requestdl", {
-      query: { token: key, torrent_id: String(torrent.id), file_id: file.id, redirect: "false" },
-    });
+    const files = torrentFiles(torrent);
+    // TorBox ids are TorBox's own: never use the hint as an id, map it by name/size.
+    const file = chooseFile(
+      files,
+      { ...target, fileId: null },
+      deps.selectFile,
+      await hintedFile(target, files),
+    );
+    if (!file) return failure("No playable file found in this torrent", "no_file");
+    const query: Record<string, string> = {
+      token: key,
+      torrent_id: String(torrent.id),
+      file_id: file.id,
+      redirect: "false",
+    };
+    const ip = target.clientIp?.trim();
+    if (ip) query.user_ip = ip;
+    const url = await call<string>("/torrents/requestdl", { query });
     if (typeof url !== "string" || !/^https?:\/\//.test(url)) {
-      return { status: "error", message: "TorBox returned no download link" };
+      return failure("TorBox returned no download link", "provider");
+    }
+    if (url.includes(key)) {
+      // never give a player a URL carrying the account token
+      return failure("TorBox returned a link containing the API token; refused", "provider");
     }
     const filename = basename(
       torrent.files?.find((f) => String(f.id) === file.id)?.short_name ?? file.name,
@@ -228,13 +360,24 @@ export function createTorboxProvider(
     id: "torbox",
 
     async checkAvailability(hashes) {
-      const byLower = new Map<string, Availability>();
-      const valid = [...new Set(hashes.map((h) => h.toLowerCase()))].filter(isInfoHash);
-      const batches = chunk(valid, TORBOX_CHECK_BATCH);
-      for (let i = 0; i < batches.length; i += CHECK_CONCURRENCY) {
-        await Promise.all(
-          batches.slice(i, i + CHECK_CONCURRENCY).map((b) => checkChunk(b, byLower)),
-        );
+      const valid = [...new Set(hashes.map((h) => h.toLowerCase()))].filter(isInfoHash).sort();
+      let byLower = new Map<string, Availability>();
+      if (valid.length > 0) {
+        // TorBox's cache is global (not per account), so one key per hash set is enough.
+        const setKey = await sha256Hex(valid.join(","));
+        const memo = await availabilityCache.get<Record<string, Availability>>(`set:${setKey}`);
+        if (memo) byLower = new Map(Object.entries(memo));
+        else {
+          byLower = await availability(valid);
+          const complete = [...byLower.values()].every((a) => a.cached !== null);
+          if (complete) {
+            await availabilityCache.put(
+              `set:${setKey}`,
+              Object.fromEntries(byLower),
+              TORBOX_AVAILABILITY_TTL_SECONDS,
+            );
+          }
+        }
       }
       // keyed by the caller's strings (lowercase hex is the norm)
       const out = new Map<string, Availability>();
@@ -243,12 +386,13 @@ export function createTorboxProvider(
     },
 
     async resolve(target) {
-      if (!isInfoHash(target.infoHash.toLowerCase()))
-        return { status: "error", message: "Invalid info hash" };
+      if (!isInfoHash(target.infoHash.toLowerCase())) {
+        return failure("Invalid info hash", "failed");
+      }
       const cached = await links.get(target);
       if (cached) return { status: "ok", url: cached.url, filename: cached.filename };
       try {
-        return await resolveUncached(target);
+        return await resolveFresh(target);
       } catch (err) {
         return errorResult(toDebridError("torbox", err, key, detail));
       }

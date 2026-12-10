@@ -8,7 +8,7 @@ import {
   type RecordedRequest,
 } from "../sources/fetch-mock.ts";
 import { createDebridProvider } from "./index.ts";
-import { createRealDebridProvider } from "./realdebrid.ts";
+import { createRealDebridProvider, rdFileIdForIndex } from "./realdebrid.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -113,7 +113,7 @@ describe("Real-Debrid", () => {
     expect(new URLSearchParams(add?.body ?? "").get("magnet")).toBe(`magnet:?xt=urn:btih:${H}`);
     expect(calls.every((c) => c.headers.get("authorization") === `Bearer ${KEY}`)).toBe(true);
     expect([...kv.store.keys()][0]).toMatch(
-      new RegExp(`^dl:v1:realdebrid:[0-9a-f]{32}:${H}:s1e2$`),
+      new RegExp(`^dl:v2:realdebrid:[0-9a-f]{32}:${H}:s1e2:-$`),
     );
   });
 
@@ -156,10 +156,57 @@ describe("Real-Debrid", () => {
         "POST /rest/1.0/torrents/selectFiles/T3": () => new Response(null, { status: 204 }),
       }),
     );
-    // never becomes "downloaded" within the poll window → downloading (progress unknown)
-    const res = await createRealDebridProvider(KEY, fast).resolve(target());
+    // never becomes "downloaded" within the poll window; uncached playback allowed → downloading
+    const res = await createRealDebridProvider(KEY, fast).resolve(target({ allowUncached: true }));
     expect(res).toEqual({ status: "downloading", progress: null });
     expect(calls.filter((c) => c.url.pathname.endsWith("addMagnet"))).toHaveLength(1);
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+
+  it("cached-only playback: a copy that isn't downloaded at once is deleted → not_cached", async () => {
+    const calls = mockFetch(
+      route({
+        "GET /rest/1.0/torrents": () => json([]),
+        "POST /rest/1.0/torrents/addMagnet": () => json({ id: "T5" }, 201),
+        "GET /rest/1.0/torrents/info/T5": () =>
+          json({ id: "T5", status: "waiting_files_selection", files: files([]), links: [] }),
+        "POST /rest/1.0/torrents/selectFiles/T5": () => new Response(null, { status: 204 }),
+        "DELETE /rest/1.0/torrents/delete/T5": () => new Response(null, { status: 204 }),
+      }),
+    );
+    expect(await createRealDebridProvider(KEY, fast).resolve(target())).toEqual({
+      status: "error",
+      message: "Not cached on Real-Debrid",
+      code: "not_cached",
+    });
+    const select = calls.find((c) => c.url.pathname.endsWith("selectFiles/T5"));
+    // RD file ids are 1-based: E02 is the torrent's second file (index 1) → id "2"
+    expect(new URLSearchParams(select?.body ?? "").get("files")).toBe(rdFileIdForIndex(1));
+    expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(1);
+  });
+
+  it("maps failed torrent statuses to clear errors", async () => {
+    const cases: Record<string, string> = {
+      magnet_error: "Real-Debrid could not read this magnet (magnet_error)",
+      virus: "Real-Debrid flagged this torrent as a virus",
+      dead: "This torrent is dead on Real-Debrid (no seeders)",
+      error: "Real-Debrid reported an error for this torrent",
+    };
+    for (const [status, message] of Object.entries(cases)) {
+      mockFetch(
+        route({
+          "GET /rest/1.0/torrents": () => json([]),
+          "POST /rest/1.0/torrents/addMagnet": () => json({ id: "T6" }, 201),
+          "GET /rest/1.0/torrents/info/T6": () =>
+            json({ id: "T6", status, files: files([]), links: [] }),
+        }),
+      );
+      expect(await createRealDebridProvider(KEY, fast).resolve(target())).toEqual({
+        status: "error",
+        message,
+        code: "failed",
+      });
+    }
   });
 
   it("reports progress for a torrent still downloading the chosen file", async () => {
@@ -187,6 +234,18 @@ describe("Real-Debrid", () => {
     expect(await createRealDebridProvider(KEY, fast).resolve(target())).toEqual({
       status: "error",
       message: "Real-Debrid error (HTTP 451): file blocked by Real-Debrid (infringing_file)",
+      code: "blocked",
+    });
+
+    mockFetch(
+      route({
+        "GET /rest/1.0/torrents": () => json([]),
+        "POST /rest/1.0/torrents/addMagnet": () =>
+          json({ error: "too_many_active_downloads", error_code: 21 }, 509),
+      }),
+    );
+    expect(await createRealDebridProvider(KEY, fast).resolve(target())).toMatchObject({
+      code: "account_limit",
     });
 
     mockFetch(() => json({ error: "bad_token", error_code: 8 }, 401));
@@ -194,6 +253,7 @@ describe("Real-Debrid", () => {
     expect(res).toEqual({
       status: "error",
       message: "Real-Debrid rejected the API key (HTTP 401): bad or expired API token",
+      code: "auth",
     });
     expect(JSON.stringify(res)).not.toContain(KEY);
   });

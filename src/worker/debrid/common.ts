@@ -1,9 +1,14 @@
 import type { DebridProviderId } from "@shared/api.ts";
-import type { DebridFile, EngineApi, PlayTarget, ResolveResult } from "../core/types.ts";
+import type {
+  DebridFile,
+  EngineApi,
+  PlayTarget,
+  ResolveErrorCode,
+  ResolveResult,
+} from "../core/types.ts";
 import { HttpError, redactSecrets } from "../lib/http.ts";
 import { createKvCache, sha256Hex, type KvCache } from "../lib/kv-cache.ts";
 
-export const LINK_CACHE_TTL_SECONDS = 3600;
 export const PROVIDER_NAMES: Record<DebridProviderId, string> = {
   torbox: "TorBox",
   realdebrid: "Real-Debrid",
@@ -18,62 +23,96 @@ export function isVideoName(name: string): boolean {
 /** Thrown for provider failures; the message is safe to show in the admin UI / logs. */
 export class DebridError extends Error {
   override readonly name = "DebridError";
-  readonly code: "auth" | "rate_limited" | "provider" | "network";
-  constructor(message: string, code: DebridError["code"]) {
+  readonly code: ResolveErrorCode;
+  /** the provider's own error code, e.g. TorBox "DOWNLOAD_NOT_CACHED" or RD "35" */
+  readonly providerCode: string | null;
+  constructor(message: string, code: ResolveErrorCode, providerCode: string | null = null) {
     super(message);
     this.code = code;
+    this.providerCode = providerCode;
   }
 }
 
-/**
- * Maps an HttpError (with the provider's parsed error body) to a clear DebridError.
- * `detail` extracts the provider's own error text from the body.
- */
+/** Provider-specific reading of an error body. */
+export interface ErrorReading {
+  /** human text from the provider */
+  text: string | null;
+  /** provider error code, if any */
+  providerCode: string | null;
+  /** classification overriding the HTTP-status based one */
+  code?: ResolveErrorCode;
+}
+
+/** Maps an HttpError (with the provider's parsed error body) to a clear DebridError. */
 export function toDebridError(
   provider: DebridProviderId,
   err: unknown,
   apiKey: string,
-  detail: (body: unknown) => string | null,
+  read: (body: unknown) => ErrorReading,
 ): DebridError {
   const name = PROVIDER_NAMES[provider];
   if (err instanceof DebridError) return err;
   if (!(err instanceof HttpError)) {
     return new DebridError(`${name}: unexpected error`, "provider");
   }
-  const said = detail(err.body);
-  const suffix = said ? `: ${redactSecrets(said, [apiKey]).slice(0, 200)}` : "";
-  if (err.status === 401 || err.status === 403) {
-    return new DebridError(`${name} rejected the API key (HTTP ${err.status})${suffix}`, "auth");
+  const reading = read(err.body);
+  const suffix = reading.text ? `: ${redactSecrets(reading.text, [apiKey]).slice(0, 200)}` : "";
+  const pc = reading.providerCode;
+  if (err.status === 401 || (err.status === 403 && (!reading.code || reading.code === "auth"))) {
+    return new DebridError(
+      `${name} rejected the API key (HTTP ${err.status})${suffix}`,
+      "auth",
+      pc,
+    );
   }
-  if (err.status === 429) {
+  if (err.status === 429 && (!reading.code || reading.code === "rate_limited")) {
     const wait = err.retryAfterMs ? ` (retry in ${Math.ceil(err.retryAfterMs / 1000)}s)` : "";
-    return new DebridError(`${name} rate limit reached${wait}${suffix}`, "rate_limited");
+    return new DebridError(`${name} rate limit reached${wait}${suffix}`, "rate_limited", pc);
   }
   if (err.kind === "timeout" || err.kind === "network" || err.kind === "aborted") {
     return new DebridError(`${name} did not respond (${err.kind})`, "network");
   }
   const status = err.status ? ` (HTTP ${err.status})` : "";
-  return new DebridError(`${name} error${status}${suffix}`, "provider");
+  return new DebridError(`${name} error${status}${suffix}`, reading.code ?? "provider", pc);
 }
 
 export function errorResult(err: DebridError): ResolveResult {
-  return { status: "error", message: err.message };
+  return { status: "error", message: err.message, code: err.code };
+}
+
+export function failure(message: string, code: ResolveErrorCode): ResolveResult {
+  return { status: "error", message, code };
 }
 
 /**
- * Picks the file to play: the availability hint when it names an existing video file,
- * else the engine's selectFile.
+ * Picks the file to play: the hinted file when it is an existing video file, else the
+ * engine's selectFile.
  */
 export function chooseFile(
   files: DebridFile[],
   target: PlayTarget,
   selectFile: EngineApi["selectFile"],
+  hinted?: DebridFile | null,
 ): DebridFile | null {
-  if (target.fileId != null && target.fileId !== "") {
-    const hinted = files.find((f) => f.id === target.fileId);
-    if (hinted && isVideoName(hinted.name)) return hinted;
-  }
+  const hint =
+    hinted ??
+    (target.fileId != null && target.fileId !== ""
+      ? files.find((f) => f.id === target.fileId)
+      : undefined);
+  if (hint && isVideoName(hint.name)) return hint;
   return selectFile(files, target);
+}
+
+/** SHA-256 of provider + api key, used in cache keys instead of the key itself. */
+const keyHashes = new Map<string, Promise<string>>();
+export function accountKeyHash(provider: DebridProviderId, apiKey: string): Promise<string> {
+  const id = `${provider}:${apiKey}`;
+  let h = keyHashes.get(id);
+  if (!h) {
+    h = sha256Hex(id).then((hex) => hex.slice(0, 32));
+    keyHashes.set(id, h);
+  }
+  return h;
 }
 
 export interface CachedLink {
@@ -83,27 +122,35 @@ export interface CachedLink {
 
 /**
  * Resolved-link cache. Key: provider + SHA-256(api key) (never the key) + info hash +
- * file selector (hinted file id, else season/episode, else "main").
+ * file selector (hinted file id, else season/episode, else "main") + viewer IP (links
+ * can be CDN-node specific, and a link made for one viewer must not go to another).
  */
 export class LinkCache {
   private readonly kv: KvCache;
   private readonly provider: DebridProviderId;
   private readonly apiKey: string;
-  private keyHash: Promise<string> | null = null;
-  constructor(provider: DebridProviderId, apiKey: string, ns: KVNamespace | undefined) {
+  private readonly ttlSeconds: number;
+  constructor(
+    provider: DebridProviderId,
+    apiKey: string,
+    ns: KVNamespace | undefined,
+    ttlSeconds: number,
+  ) {
     this.provider = provider;
     this.apiKey = apiKey;
-    this.kv = createKvCache(ns, "dl:v1:");
+    this.ttlSeconds = ttlSeconds;
+    this.kv = createKvCache(ns, "dl:v2:");
   }
 
   private async key(target: PlayTarget): Promise<string> {
-    this.keyHash ??= sha256Hex(`${this.provider}:${this.apiKey}`);
     const selector = target.fileId
       ? `f${target.fileId}`
       : target.season !== null && target.episode !== null
         ? `s${target.season}e${target.episode}`
         : "main";
-    return `${this.provider}:${(await this.keyHash).slice(0, 32)}:${target.infoHash.toLowerCase()}:${selector}`;
+    const ip = target.clientIp?.trim() || "-";
+    const hash = await accountKeyHash(this.provider, this.apiKey);
+    return `${this.provider}:${hash}:${target.infoHash.toLowerCase()}:${selector}:${ip}`;
   }
 
   async get(target: PlayTarget): Promise<CachedLink | null> {
@@ -111,13 +158,19 @@ export class LinkCache {
   }
 
   async put(target: PlayTarget, link: CachedLink): Promise<void> {
-    await this.kv.put(await this.key(target), link, LINK_CACHE_TTL_SECONDS);
+    await this.kv.put(await this.key(target), link, this.ttlSeconds);
   }
 }
 
 export function basename(path: string): string {
   const parts = path.split(/[\\/]/);
   return parts[parts.length - 1] || path;
+}
+
+/** "Root/Season 1/E01.mkv" → "Season 1/E01.mkv"; single-segment names are unchanged. */
+export function stripRootFolder(path: string): string {
+  const parts = path.replace(/^[\\/]+/, "").split(/[\\/]/);
+  return parts.length > 1 ? parts.slice(1).join("/") : (parts[0] ?? path);
 }
 
 export function magnetFor(infoHash: string, title?: string | null): string {

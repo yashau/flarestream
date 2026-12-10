@@ -3,18 +3,22 @@
  * Behaviour as documented at api.real-debrid.com:
  * - torrents/instantAvailability was withdrawn in Nov 2024. We don't call it:
  *   availability is unknown (null).
- * - errors: JSON {error, error_code}; 8 bad_token, 9 permission_denied, 34 too_many_requests,
- *   35 infringing_file, 36 fair_usage_limit; 401/403 for auth problems.
+ * - 250 requests/min; errors are JSON {error, error_code} (table in RD_ERRORS).
  * - POST torrents/addMagnet (form magnet) → {id}; GET torrents/info/{id} → {status, progress
- *   0-100, files [{id (1-based), path, bytes, selected}], links []}; POST
- *   torrents/selectFiles/{id} (form files=1,2) → 204. `links[i]` belongs to the i-th
- *   SELECTED file in files order. POST unrestrict/link (form link) → {download, filename}.
+ *   0-100, files [{id, path, bytes, selected}], links []}. File ids are 1-based: the
+ *   torrent's file index + 1 (rdFileIdForIndex). POST torrents/selectFiles/{id}
+ *   (form files=1,2) → 204. `links[i]` belongs to the i-th SELECTED file in files order.
+ * - statuses: magnet_error, magnet_conversion, waiting_files_selection, queued,
+ *   downloading, downloaded, error, virus, compressing, uploading, dead.
+ * - POST unrestrict/link (form link, password, remote) → {download, filename}; it takes
+ *   no viewer IP, so the viewer IP only partitions our link cache.
  */
 import type {
   DebridFile,
   DebridProvider,
   EngineApi,
   PlayTarget,
+  ResolveErrorCode,
   ResolveResult,
 } from "../core/types.ts";
 import { fetchJson } from "../lib/http.ts";
@@ -23,28 +27,51 @@ import {
   chooseFile,
   DebridError,
   errorResult,
+  failure,
   isInfoHash,
   LinkCache,
   magnetFor,
   toDebridError,
+  type ErrorReading,
 } from "./common.ts";
 
 export const RD_BASE = "https://api.real-debrid.com/rest/1.0";
 /** instantAvailability was disabled by Real-Debrid in Nov 2024; flip only if it returns. */
 export const RD_INSTANT_AVAILABILITY = false;
-const FAILED = new Set(["magnet_error", "error", "virus", "dead"]);
+export const RD_LINK_TTL_SECONDS = 3600;
+/**
+ * RD can't say "cached?" before adding. For cached-only playback we add, select and wait
+ * briefly; a cached torrent is "downloaded" at once. If it isn't, the copy we just added
+ * is deleted again so it doesn't occupy an active-download slot.
+ */
+export const RD_REMOVE_UNCACHED_WHEN_CACHED_ONLY = true;
+
+/** RD file id for a 0-based torrent file index (RD ids are 1-based). */
+export function rdFileIdForIndex(index: number): string {
+  return String(index + 1);
+}
+
+const STATUS_FAILURES: Record<string, string> = {
+  magnet_error: "Real-Debrid could not read this magnet (magnet_error)",
+  error: "Real-Debrid reported an error for this torrent",
+  virus: "Real-Debrid flagged this torrent as a virus",
+  dead: "This torrent is dead on Real-Debrid (no seeders)",
+};
 const CONVERTING = new Set(["magnet_conversion", "queued"]);
 
-const RD_ERRORS: Record<number, string> = {
-  8: "bad or expired API token",
-  9: "permission denied (premium required?)",
-  21: "too many active downloads",
-  22: "IP address not allowed",
-  23: "traffic exhausted",
-  34: "too many requests",
-  35: "file blocked by Real-Debrid (infringing_file)",
-  36: "fair usage limit reached",
-  37: "endpoint disabled",
+const RD_ERRORS: Record<number, { text: string; code: ResolveErrorCode }> = {
+  7: { text: "unknown resource", code: "provider" },
+  8: { text: "bad or expired API token", code: "auth" },
+  9: { text: "permission denied (premium required?)", code: "account_limit" },
+  21: { text: "too many active downloads", code: "account_limit" },
+  22: { text: "IP address not allowed", code: "account_limit" },
+  23: { text: "traffic exhausted", code: "account_limit" },
+  24: { text: "file unavailable", code: "failed" },
+  25: { text: "service unavailable", code: "provider" },
+  34: { text: "too many requests", code: "rate_limited" },
+  35: { text: "file blocked by Real-Debrid (infringing_file)", code: "blocked" },
+  36: { text: "fair usage limit reached", code: "account_limit" },
+  37: { text: "endpoint disabled", code: "provider" },
 };
 
 interface RdFile {
@@ -63,12 +90,17 @@ interface RdInfo {
   links?: string[];
 }
 
-function detail(body: unknown): string | null {
-  if (!body || typeof body !== "object") return typeof body === "string" ? body : null;
+function detail(body: unknown): ErrorReading {
+  if (!body || typeof body !== "object") {
+    return { text: typeof body === "string" ? body : null, providerCode: null };
+  }
   const b = body as { error?: string; error_code?: number };
-  if (typeof b.error_code === "number" && RD_ERRORS[b.error_code])
-    return RD_ERRORS[b.error_code] as string;
-  return typeof b.error === "string" ? b.error : null;
+  const known = typeof b.error_code === "number" ? RD_ERRORS[b.error_code] : undefined;
+  return {
+    text: known?.text ?? (typeof b.error === "string" ? b.error : null),
+    providerCode: typeof b.error_code === "number" ? String(b.error_code) : null,
+    ...(known ? { code: known.code } : {}),
+  };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -85,7 +117,7 @@ export function createRealDebridProvider(
   },
 ): DebridProvider {
   const key = apiKey.trim();
-  const links = new LinkCache("realdebrid", key, deps.cache);
+  const links = new LinkCache("realdebrid", key, deps.cache, RD_LINK_TTL_SECONDS);
   const pollInterval = deps.pollIntervalMs ?? 1000;
   const pollTimeout = deps.pollTimeoutMs ?? 4000;
 
@@ -107,16 +139,24 @@ export function createRealDebridProvider(
     }
   }
 
-  const info = (id: string) => call<RdInfo>(`/torrents/info/${encodeURIComponent(id)}`);
+  /** torrents/info; a just-added torrent may briefly be an "unknown resource" (code 7). */
+  async function info(id: string): Promise<RdInfo> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await call<RdInfo>(`/torrents/info/${encodeURIComponent(id)}`);
+      } catch (err) {
+        if (!(err instanceof DebridError) || err.providerCode !== "7" || attempt >= 2) throw err;
+        await sleep(pollInterval);
+      }
+    }
+  }
+
+  const isFailed = (i: RdInfo) => Object.hasOwn(STATUS_FAILURES, i.status ?? "");
 
   async function poll(id: string, done: (i: RdInfo) => boolean): Promise<RdInfo> {
     let current = await info(id);
     const deadline = Date.now() + pollTimeout;
-    while (
-      !done(current) &&
-      !FAILED.has(current.status ?? "") &&
-      Date.now() + pollInterval <= deadline
-    ) {
+    while (!done(current) && !isFailed(current) && Date.now() + pollInterval <= deadline) {
       await sleep(pollInterval);
       current = await info(id);
     }
@@ -139,6 +179,14 @@ export function createRealDebridProvider(
     return added.id;
   }
 
+  async function remove(id: string): Promise<void> {
+    try {
+      await call<null>(`/torrents/delete/${encodeURIComponent(id)}`, { method: "DELETE" });
+    } catch {
+      // best effort: the torrent just stays in the account
+    }
+  }
+
   /** Link for `file` in a downloaded torrent, or null if that file isn't selected. */
   function linkFor(i: RdInfo, file: DebridFile): string | null {
     const selected = (i.files ?? []).filter((f) => f.selected === 1);
@@ -147,29 +195,27 @@ export function createRealDebridProvider(
   }
 
   function notReady(i: RdInfo): ResolveResult {
-    if (FAILED.has(i.status ?? "")) {
-      return {
-        status: "error",
-        message: `Real-Debrid could not download this torrent (${i.status})`,
-      };
-    }
+    const failed = isFailed(i) ? STATUS_FAILURES[i.status ?? ""] : undefined;
+    if (failed) return failure(failed, "failed");
     return { status: "downloading", progress: typeof i.progress === "number" ? i.progress : null };
   }
 
   async function finish(i: RdInfo, file: DebridFile, target: PlayTarget): Promise<ResolveResult> {
     const link = linkFor(i, file);
-    if (!link) return { status: "error", message: "Real-Debrid has no link for the selected file" };
+    if (!link) return failure("Real-Debrid has no link for the selected file", "provider");
     const un = await call<{ download?: string; filename?: string }>("/unrestrict/link", {
       method: "POST",
       form: { link },
     });
-    if (!un?.download) return { status: "error", message: "Real-Debrid returned no download link" };
+    if (!un?.download) return failure("Real-Debrid returned no download link", "provider");
     const filename = un.filename ?? basename(file.name);
     await links.put(target, { url: un.download, filename });
     return { status: "ok", url: un.download, filename };
   }
 
-  async function resolveUncached(target: PlayTarget): Promise<ResolveResult> {
+  const noFile = () => failure("No playable file found in this torrent", "no_file");
+
+  async function resolveFresh(target: PlayTarget): Promise<ResolveResult> {
     const hash = target.infoHash.toLowerCase();
     const list = await call<{ id: string; hash?: string; status?: string }[] | null>(
       "/torrents?limit=100",
@@ -180,16 +226,17 @@ export function createRealDebridProvider(
 
     for (const t of existing) {
       const i = await info(t.id);
-      if (FAILED.has(i.status ?? "")) continue;
+      if (isFailed(i)) continue;
       const file = chooseFile(toFiles(i), target, deps.selectFile);
-      if (!file) return { status: "error", message: "No playable file found in this torrent" };
-      if (i.status === "waiting_files_selection") return selectAndWait(i.id, file, target);
+      if (!file) return noFile();
+      if (i.status === "waiting_files_selection") return selectAndWait(i.id, file, target, false);
       if (i.status === "downloaded") {
         if (linkFor(i, file)) return finish(i, file, target);
         continue; // another episode of this pack was selected: add a fresh copy below
       }
-      if ((i.files ?? []).some((f) => f.selected === 1 && String(f.id) === file.id))
+      if ((i.files ?? []).some((f) => f.selected === 1 && String(f.id) === file.id)) {
         return notReady(i);
+      }
     }
 
     const id = await addMagnet(target);
@@ -199,26 +246,37 @@ export function createRealDebridProvider(
         const file = chooseFile(toFiles(i), target, deps.selectFile);
         if (file && linkFor(i, file)) return finish(i, file, target);
       }
-      return CONVERTING.has(i.status ?? "")
-        ? { status: "downloading", progress: null }
-        : notReady(i);
+      return CONVERTING.has(i.status ?? "") ? notCachedYet(id, target, i) : notReady(i);
     }
     const file = chooseFile(toFiles(i), target, deps.selectFile);
-    if (!file) return { status: "error", message: "No playable file found in this torrent" };
-    return selectAndWait(id, file, target);
+    if (!file) return noFile();
+    return selectAndWait(id, file, target, true);
+  }
+
+  /** A torrent we added isn't downloaded within the wait window. */
+  async function notCachedYet(id: string, target: PlayTarget, i: RdInfo): Promise<ResolveResult> {
+    const failed = isFailed(i) ? STATUS_FAILURES[i.status ?? ""] : undefined;
+    if (failed) return failure(failed, "failed");
+    if (!target.allowUncached && RD_REMOVE_UNCACHED_WHEN_CACHED_ONLY) {
+      await remove(id);
+      return failure("Not cached on Real-Debrid", "not_cached");
+    }
+    return notReady(i);
   }
 
   async function selectAndWait(
     id: string,
     file: DebridFile,
     target: PlayTarget,
+    addedNow: boolean,
   ): Promise<ResolveResult> {
     await call<null>(`/torrents/selectFiles/${encodeURIComponent(id)}`, {
       method: "POST",
       form: { files: file.id },
     });
     const i = await poll(id, (x) => x.status === "downloaded");
-    return i.status === "downloaded" ? finish(i, file, target) : notReady(i);
+    if (i.status === "downloaded") return finish(i, file, target);
+    return addedNow ? notCachedYet(id, target, i) : notReady(i);
   }
 
   return {
@@ -230,12 +288,13 @@ export function createRealDebridProvider(
     },
 
     async resolve(target) {
-      if (!isInfoHash(target.infoHash.toLowerCase()))
-        return { status: "error", message: "Invalid info hash" };
+      if (!isInfoHash(target.infoHash.toLowerCase())) {
+        return failure("Invalid info hash", "failed");
+      }
       const cached = await links.get(target);
       if (cached) return { status: "ok", url: cached.url, filename: cached.filename };
       try {
-        return await resolveUncached(target);
+        return await resolveFresh(target);
       } catch (err) {
         return errorResult(toDebridError("realdebrid", err, key, detail));
       }

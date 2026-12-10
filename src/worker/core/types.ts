@@ -116,7 +116,36 @@ export type ResolveResult =
   /** queued on the debrid service but not downloaded yet */
   /** progress is a percentage 0-100 when known */
   | { status: "downloading"; progress: number | null }
-  | { status: "error"; message: string };
+  | {
+      status: "error";
+      message: string;
+      /** machine-readable reason (e.g. to pick a status video); absent = unspecified */
+      code?: ResolveErrorCode;
+    };
+
+/**
+ * Why a resolve failed:
+ * - not_cached: caller asked for cached-only playback and the provider doesn't have it
+ * - uncached_limit: our own hourly budget of uncached adds for this account is used up
+ * - rate_limited: the provider's request rate limit was hit
+ * - account_limit: provider-side account limits (active downloads, monthly/cooldown, traffic)
+ * - auth: API key rejected
+ * - failed: the torrent itself failed (dead, virus, bad magnet, provider error state)
+ * - blocked: the provider refuses this content (e.g. infringing file)
+ * - no_file: no playable file matched the request
+ * - provider / network: anything else on the provider side / no response
+ */
+export type ResolveErrorCode =
+  | "not_cached"
+  | "uncached_limit"
+  | "rate_limited"
+  | "account_limit"
+  | "auth"
+  | "failed"
+  | "blocked"
+  | "no_file"
+  | "provider"
+  | "network";
 
 export interface PlayTarget {
   infoHash: string;
@@ -131,6 +160,11 @@ export interface PlayTarget {
   absoluteEpisode?: number | null;
   /** viewer IP (CF-Connecting-IP), so the provider can hand out a nearby CDN link; also part of link cache keys */
   clientIp?: string | null;
+  /**
+   * Allow adding a torrent the provider doesn't have cached (starts a real download and,
+   * on TorBox, spends the account's hourly uncached-add budget). Default false: cached only.
+   */
+  allowUncached?: boolean;
 }
 
 export interface DebridProvider {
