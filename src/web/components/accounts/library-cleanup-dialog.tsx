@@ -17,6 +17,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { DialogBody, SCROLLING_DIALOG_CONTENT } from "@/components/dialog-body";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -37,6 +38,7 @@ import {
   useSaveCleanupSettings,
 } from "@/lib/cleanup-api";
 import { formatDateTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { NumberInput } from "../number-input.tsx";
 import { SwitchRow } from "../switch-row.tsx";
 
@@ -175,23 +177,25 @@ export function LibraryCleanupDialog({ account, open, onOpenChange }: LibraryCle
   const settings = useQuery({ ...cleanupSettingsQuery(account.id), enabled: open });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className={cn(SCROLLING_DIALOG_CONTENT, "sm:max-w-xl")}>
         <DialogHeader>
           <DialogTitle>Library clean-up · {account.name}</DialogTitle>
           <DialogDescription>
             Only torrents FlareStream added to this account by playback are listed or removed.
           </DialogDescription>
         </DialogHeader>
-        {settings.data ? (
-          <AutoCleanup accountId={account.id} setting={settings.data} />
-        ) : settings.isError ? (
-          <p className="text-destructive text-sm" role="alert">
-            {errorMessage(settings.error)}
-          </p>
-        ) : (
-          <Spinner />
-        )}
-        {open && <ManualCleanup accountId={account.id} />}
+        <DialogBody className="flex flex-col gap-4">
+          {settings.data ? (
+            <AutoCleanup accountId={account.id} setting={settings.data} />
+          ) : settings.isError ? (
+            <p className="text-destructive text-sm" role="alert">
+              {errorMessage(settings.error)}
+            </p>
+          ) : (
+            <Spinner />
+          )}
+          {open && <ManualCleanup accountId={account.id} />}
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

@@ -1,5 +1,6 @@
 import { templateInputSchema } from "@shared/api.ts";
 import type { FilterProfile } from "@shared/filters.ts";
+import { DIALOG_FORM, DialogBody, SCROLLING_DIALOG_CONTENT } from "@/components/dialog-body";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,6 +13,7 @@ import {
 import { FieldGroup } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
 import { useSaveTemplate } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { useAppForm } from "@/lib/form";
 import { TemplateMetaFields } from "../templates/template-meta-fields.tsx";
 
@@ -42,28 +44,31 @@ function SaveAsTemplateForm({
   });
   return (
     <form
+      className={DIALOG_FORM}
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
         void form.handleSubmit().catch(() => undefined);
       }}
     >
-      <FieldGroup>
-        <TemplateMetaFields form={form} fields={{ name: "name", description: "description" }} />
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onDone}>
-            Cancel
-          </Button>
-          <form.Subscribe selector={(s) => s.isSubmitting}>
-            {(isSubmitting) => (
-              <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting && <Spinner data-icon="inline-start" />}
-                Save template
-              </Button>
-            )}
-          </form.Subscribe>
-        </DialogFooter>
-      </FieldGroup>
+      <DialogBody>
+        <FieldGroup>
+          <TemplateMetaFields form={form} fields={{ name: "name", description: "description" }} />
+        </FieldGroup>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDone}>
+          Cancel
+        </Button>
+        <form.Subscribe selector={(s) => s.isSubmitting}>
+          {(isSubmitting) => (
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting && <Spinner data-icon="inline-start" />}
+              Save template
+            </Button>
+          )}
+        </form.Subscribe>
+      </DialogFooter>
     </form>
   );
 }
@@ -77,7 +82,7 @@ export function SaveAsTemplateDialog({
 }: SaveAsTemplateDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+      <DialogContent className={cn(SCROLLING_DIALOG_CONTENT, "sm:max-w-md")}>
         <DialogHeader>
           <DialogTitle>Save as template</DialogTitle>
           <DialogDescription>

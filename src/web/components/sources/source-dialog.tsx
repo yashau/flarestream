@@ -2,6 +2,7 @@ import { SOURCE_KINDS, SOURCE_KIND_INFO, type Source, type SourceKind } from "@s
 import { CircleAlertIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { DIALOG_FORM, DialogBody, SCROLLING_DIALOG_CONTENT } from "@/components/dialog-body";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -24,6 +25,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { errorMessage } from "@/lib/api-client";
+import { cn } from "@/lib/utils";
 import type { Explained } from "@/lib/filter-labels";
 import {
   configFields,
@@ -93,6 +95,7 @@ function SourceForm({ existing, onDone }: { existing: Source | null; onDone: () 
 
   return (
     <form
+      className={DIALOG_FORM}
       noValidate
       autoComplete="off"
       data-source-form={id}
@@ -101,99 +104,103 @@ function SourceForm({ existing, onDone }: { existing: Source | null; onDone: () 
         submit();
       }}
     >
-      <FieldGroup>
-        {!existing && (
-          <FieldSet>
-            <FieldLegend variant="label" id={`${id}-kind`}>
-              Kind
-            </FieldLegend>
-            <ChoiceCards
-              options={CREATABLE}
-              info={KIND_CHOICES}
-              value={values.kind}
-              onChange={(kind) =>
-                // settings differ per kind: start them fresh, keep the name
-                setValues((v) => ({ ...emptySourceForm(kind), name: v.name }))
+      <DialogBody>
+        <FieldGroup>
+          {!existing && (
+            <FieldSet>
+              <FieldLegend variant="label" id={`${id}-kind`}>
+                Kind
+              </FieldLegend>
+              <ChoiceCards
+                options={CREATABLE}
+                info={KIND_CHOICES}
+                value={values.kind}
+                onChange={(kind) =>
+                  // settings differ per kind: start them fresh, keep the name
+                  setValues((v) => ({ ...emptySourceForm(kind), name: v.name }))
+                }
+                aria-labelledby={`${id}-kind`}
+              />
+            </FieldSet>
+          )}
+          <Field data-invalid={shownError("name") ? true : undefined}>
+            <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
+            <Input
+              id={`${id}-name`}
+              autoComplete="off"
+              placeholder={`e.g. My ${info.label}`}
+              value={values.name}
+              onChange={(e) => setValues((v) => ({ ...v, name: e.target.value }))}
+              onBlur={() => touch("name")}
+              aria-invalid={shownError("name") ? true : undefined}
+            />
+            <FieldError errors={shownError("name") ? [{ message: shownError("name") }] : []} />
+          </Field>
+          {info.secret !== "none" && (
+            <Field data-invalid={shownError("secret") ? true : undefined}>
+              <FieldLabel htmlFor={`${id}-secret`}>
+                {info.secretLabel}
+                {info.secret === "optional" && " (optional)"}
+              </FieldLabel>
+              <SecretInput
+                id={`${id}-secret`}
+                value={values.secret}
+                onChange={(secret) => setValues((v) => ({ ...v, secret }))}
+                onBlur={() => touch("secret")}
+                invalid={shownError("secret") !== undefined}
+                placeholder={existing?.hasSecret ? "Keep the saved one" : undefined}
+              />
+              <FieldDescription>
+                {secretHelp ? `${secretHelp} ` : ""}Stored encrypted; never shown again.
+              </FieldDescription>
+              <FieldError
+                errors={shownError("secret") ? [{ message: shownError("secret") }] : []}
+              />
+            </Field>
+          )}
+          {existing?.hasSecret && info.secret === "optional" && values.secret.trim() === "" && (
+            <Field orientation="horizontal">
+              <Checkbox
+                id={`${id}-clear`}
+                checked={values.clearSecret}
+                onCheckedChange={(clearSecret) => setValues((v) => ({ ...v, clearSecret }))}
+              />
+              <FieldLabel htmlFor={`${id}-clear`} className="font-normal">
+                Remove the saved {info.secretLabel}
+              </FieldLabel>
+            </Field>
+          )}
+          {fields.map((field) => (
+            <ConfigFieldInput
+              key={`${values.kind}-${field.key}`}
+              id={id}
+              field={field}
+              value={values.config[field.key] ?? null}
+              onChange={(value) =>
+                setValues((v) => ({ ...v, config: { ...v.config, [field.key]: value } }))
               }
-              aria-labelledby={`${id}-kind`}
+              onBlur={() => touch(`config.${field.key}`)}
+              error={shownError(`config.${field.key}`)}
             />
-          </FieldSet>
-        )}
-        <Field data-invalid={shownError("name") ? true : undefined}>
-          <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
-          <Input
-            id={`${id}-name`}
-            autoComplete="off"
-            placeholder={`e.g. My ${info.label}`}
-            value={values.name}
-            onChange={(e) => setValues((v) => ({ ...v, name: e.target.value }))}
-            onBlur={() => touch("name")}
-            aria-invalid={shownError("name") ? true : undefined}
-          />
-          <FieldError errors={shownError("name") ? [{ message: shownError("name") }] : []} />
-        </Field>
-        {info.secret !== "none" && (
-          <Field data-invalid={shownError("secret") ? true : undefined}>
-            <FieldLabel htmlFor={`${id}-secret`}>
-              {info.secretLabel}
-              {info.secret === "optional" && " (optional)"}
-            </FieldLabel>
-            <SecretInput
-              id={`${id}-secret`}
-              value={values.secret}
-              onChange={(secret) => setValues((v) => ({ ...v, secret }))}
-              onBlur={() => touch("secret")}
-              invalid={shownError("secret") !== undefined}
-              placeholder={existing?.hasSecret ? "Keep the saved one" : undefined}
-            />
-            <FieldDescription>
-              {secretHelp ? `${secretHelp} ` : ""}Stored encrypted; never shown again.
-            </FieldDescription>
-            <FieldError errors={shownError("secret") ? [{ message: shownError("secret") }] : []} />
-          </Field>
-        )}
-        {existing?.hasSecret && info.secret === "optional" && values.secret.trim() === "" && (
-          <Field orientation="horizontal">
-            <Checkbox
-              id={`${id}-clear`}
-              checked={values.clearSecret}
-              onCheckedChange={(clearSecret) => setValues((v) => ({ ...v, clearSecret }))}
-            />
-            <FieldLabel htmlFor={`${id}-clear`} className="font-normal">
-              Remove the saved {info.secretLabel}
-            </FieldLabel>
-          </Field>
-        )}
-        {fields.map((field) => (
-          <ConfigFieldInput
-            key={`${values.kind}-${field.key}`}
-            id={id}
-            field={field}
-            value={values.config[field.key] ?? null}
-            onChange={(value) =>
-              setValues((v) => ({ ...v, config: { ...v.config, [field.key]: value } }))
-            }
-            onBlur={() => touch(`config.${field.key}`)}
-            error={shownError(`config.${field.key}`)}
-          />
-        ))}
-        {mutation.isError && (
-          <Alert variant="destructive">
-            <CircleAlertIcon aria-hidden />
-            <AlertTitle>{existing ? "Couldn't save" : "Couldn't add the source"}</AlertTitle>
-            <AlertDescription>{errorMessage(mutation.error)}</AlertDescription>
-          </Alert>
-        )}
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onDone}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={mutation.isPending}>
-            {mutation.isPending && <Spinner data-icon="inline-start" />}
-            {existing ? "Save" : "Add source"}
-          </Button>
-        </DialogFooter>
-      </FieldGroup>
+          ))}
+          {mutation.isError && (
+            <Alert variant="destructive">
+              <CircleAlertIcon aria-hidden />
+              <AlertTitle>{existing ? "Couldn't save" : "Couldn't add the source"}</AlertTitle>
+              <AlertDescription>{errorMessage(mutation.error)}</AlertDescription>
+            </Alert>
+          )}
+        </FieldGroup>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={mutation.isPending}>
+          {mutation.isPending && <Spinner data-icon="inline-start" />}
+          {existing ? "Save" : "Add source"}
+        </Button>
+      </DialogFooter>
     </form>
   );
 }
@@ -208,7 +215,7 @@ interface SourceDialogProps {
 export function SourceDialog({ open, source, onOpenChange }: SourceDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className={cn(SCROLLING_DIALOG_CONTENT, "sm:max-w-lg")}>
         <DialogHeader>
           <DialogTitle className="break-words">
             {source ? `Edit ${source.name}` : "Add source"}

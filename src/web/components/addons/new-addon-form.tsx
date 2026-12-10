@@ -3,7 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlertIcon } from "lucide-react";
 import { useId } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { DIALOG_FORM, DialogBody } from "@/components/dialog-body";
 import { Button } from "@/components/ui/button";
+import { DialogFooter } from "@/components/ui/dialog";
 import {
   Field,
   FieldDescription,
@@ -79,6 +81,7 @@ export function NewAddonForm({ accounts, templates, onCreated, onCancel }: NewAd
 
   return (
     <form
+      className={DIALOG_FORM}
       noValidate
       autoComplete="off"
       onSubmit={(e) => {
@@ -86,94 +89,95 @@ export function NewAddonForm({ accounts, templates, onCreated, onCancel }: NewAd
         void form.handleSubmit().catch(() => undefined);
       }}
     >
-      <FieldGroup>
-        {TEXT_FIELDS.map((tf) => (
-          <form.Field key={tf.name} name={tf.name}>
-            {(field) => {
-              const errors = visibleErrors(field.state.meta);
-              return (
-                <Field data-invalid={errors.length > 0}>
-                  <FieldLabel htmlFor={`${id}-${tf.name}`}>{tf.label}</FieldLabel>
-                  <Input
-                    id={`${id}-${tf.name}`}
-                    autoFocus={tf.autoFocus}
-                    autoComplete="off"
-                    placeholder={tf.placeholder}
-                    value={field.state.value}
-                    onChange={(e) => field.handleChange(e.target.value)}
-                    onBlur={field.handleBlur}
-                    aria-invalid={errors.length > 0}
-                  />
-                  {tf.description && <FieldDescription>{tf.description}</FieldDescription>}
-                  <FieldError errors={errors} />
-                </Field>
-              );
-            }}
-          </form.Field>
-        ))}
-
-        <form.Subscribe selector={(s) => s.values.recipient}>
-          {(recipient) => (
-            <AccountChoiceFields
-              form={form}
-              fields={{
-                accountMode: "accountMode",
-                debridAccountId: "debridAccountId",
-                newProvider: "newProvider",
-                newApiKey: "newApiKey",
-                newAccountName: "newAccountName",
+      <DialogBody>
+        <FieldGroup>
+          {TEXT_FIELDS.map((tf) => (
+            <form.Field key={tf.name} name={tf.name}>
+              {(field) => {
+                const errors = visibleErrors(field.state.meta);
+                return (
+                  <Field data-invalid={errors.length > 0}>
+                    <FieldLabel htmlFor={`${id}-${tf.name}`}>{tf.label}</FieldLabel>
+                    <Input
+                      id={`${id}-${tf.name}`}
+                      autoFocus={tf.autoFocus}
+                      autoComplete="off"
+                      placeholder={tf.placeholder}
+                      value={field.state.value}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                      onBlur={field.handleBlur}
+                      aria-invalid={errors.length > 0}
+                    />
+                    {tf.description && <FieldDescription>{tf.description}</FieldDescription>}
+                    <FieldError errors={errors} />
+                  </Field>
+                );
               }}
-              accounts={accounts}
-              recipient={recipient}
-            />
-          )}
-        </form.Subscribe>
+            </form.Field>
+          ))}
 
-        {templates.length > 0 && (
-          <form.Field name="templateId">
-            {(field) => (
-              <FieldSet>
-                <FieldLegend variant="label" id={`${id}-template`}>
-                  Filters
-                </FieldLegend>
-                <FieldDescription>
-                  Start from a template; you can fine-tune this person's filters afterwards.
-                </FieldDescription>
-                <div className="scroll-gutter rounded-lg sm:max-h-72 sm:overflow-y-auto">
-                  <TemplatePicker
-                    templates={templates}
-                    value={field.state.value}
-                    onChange={field.handleChange}
-                    aria-labelledby={`${id}-template`}
-                  />
-                </div>
-              </FieldSet>
-            )}
-          </form.Field>
-        )}
-
-        {create.isError && (
-          <Alert variant="destructive">
-            <CircleAlertIcon aria-hidden />
-            <AlertTitle>Couldn't create the addon</AlertTitle>
-            <AlertDescription>{errorMessage(create.error)}</AlertDescription>
-          </Alert>
-        )}
-
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-          <form.Subscribe selector={(s) => s.isSubmitting}>
-            {(isSubmitting) => (
-              <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting && <Spinner data-icon="inline-start" />}
-                Create addon
-              </Button>
+          <form.Subscribe selector={(s) => s.values.recipient}>
+            {(recipient) => (
+              <AccountChoiceFields
+                form={form}
+                fields={{
+                  accountMode: "accountMode",
+                  debridAccountId: "debridAccountId",
+                  newProvider: "newProvider",
+                  newApiKey: "newApiKey",
+                  newAccountName: "newAccountName",
+                }}
+                accounts={accounts}
+                recipient={recipient}
+              />
             )}
           </form.Subscribe>
-        </div>
-      </FieldGroup>
+
+          {templates.length > 0 && (
+            <form.Field name="templateId">
+              {(field) => (
+                <FieldSet>
+                  <FieldLegend variant="label" id={`${id}-template`}>
+                    Filters
+                  </FieldLegend>
+                  <FieldDescription>
+                    Start from a template; you can fine-tune this person's filters afterwards.
+                  </FieldDescription>
+                  <div className="scroll-gutter rounded-lg sm:max-h-72 sm:overflow-y-auto">
+                    <TemplatePicker
+                      templates={templates}
+                      value={field.state.value}
+                      onChange={field.handleChange}
+                      aria-labelledby={`${id}-template`}
+                    />
+                  </div>
+                </FieldSet>
+              )}
+            </form.Field>
+          )}
+
+          {create.isError && (
+            <Alert variant="destructive">
+              <CircleAlertIcon aria-hidden />
+              <AlertTitle>Couldn't create the addon</AlertTitle>
+              <AlertDescription>{errorMessage(create.error)}</AlertDescription>
+            </Alert>
+          )}
+        </FieldGroup>
+      </DialogBody>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <form.Subscribe selector={(s) => s.isSubmitting}>
+          {(isSubmitting) => (
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting && <Spinner data-icon="inline-start" />}
+              Create addon
+            </Button>
+          )}
+        </form.Subscribe>
+      </DialogFooter>
     </form>
   );
 }
