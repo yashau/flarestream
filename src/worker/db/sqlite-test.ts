@@ -56,12 +56,22 @@ export const migrationFiles = () =>
     .filter((n) => n.endsWith(".sql"))
     .sort();
 
+/** Applies one migration file the way D1 does: as one transaction (rolled back on error). */
+export function applyMigration(db: NodeDb, file: string): void {
+  db.exec("BEGIN");
+  try {
+    db.exec(readFileSync(`${MIGRATIONS_DIR}/${file}`, "utf8"));
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
 export function freshDb(upTo = "~"): NodeDb {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
-  for (const f of migrationFiles().filter((n) => n < upTo)) {
-    db.exec(readFileSync(`${MIGRATIONS_DIR}/${f}`, "utf8"));
-  }
+  for (const f of migrationFiles().filter((n) => n < upTo)) applyMigration(db, f);
   return db;
 }
 
@@ -71,5 +81,5 @@ export function freshDb(upTo = "~"): NodeDb {
  */
 export const USERS_MIGRATION = "0016_users.sql";
 export function applyUsersMigration(db: NodeDb): void {
-  db.exec(readFileSync(`${MIGRATIONS_DIR}/${USERS_MIGRATION}`, "utf8"));
+  applyMigration(db, USERS_MIGRATION);
 }
