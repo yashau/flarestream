@@ -2,7 +2,7 @@
 // Regenerates the status videos in public/status/ (played instead of a stream when the
 // debrid service can't serve it; see src/worker/routes/play.ts).
 //
-//   mise run status-videos        (uses the ffmpeg pinned in mise.toml)
+//   mise run status-videos        (uses the ffmpeg pinned on that task in mise.toml)
 //
 // Reproducible: the text is drawn with the 5x7 bitmap font below into a raw PPM image (no
 // font files, no drawtext/freetype), then ffmpeg loops that still image into a short H.264

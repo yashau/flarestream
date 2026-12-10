@@ -4,7 +4,6 @@ node = "26.15.0" # LTS "Lithium"
 pnpm = "12.28.0"
 "npm:vite-plus" = "1.10.0" # provides `vp`
 "npm:cf" = "1.0.0" # Cloudflare CLI (also a devDependency for `cf/config`)
-"conda:ffmpeg" = "8.0.1" # conda-forge build with libx264; only for `mise run status-videos`
 
 [settings]
 experimental = true
@@ -24,6 +23,7 @@ run = "pnpm exec cf build"
 
 [tasks.status-videos]
 description = "Regenerate public/status/*.mp4 (bump the -vN suffix in the script when changing them)"
+tools = { "conda:ffmpeg" = "8.0.1" } # conda-forge build with libx264; installed only for this task
 run = "node scripts/make-status-videos.mjs"
 
 [tasks.deploy]
