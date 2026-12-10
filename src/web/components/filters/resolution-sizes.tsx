@@ -46,10 +46,8 @@ export function ResolutionSizes({ value, onChange, ...aria }: ResolutionSizesPro
         <ul className="flex flex-col divide-y rounded-lg border" {...aria}>
           {rows.map((res) => (
             <li key={res} className="flex flex-col gap-2 p-3">
-              <div className="flex items-start gap-2">
-                <span className="min-w-0 flex-1 py-1 text-sm font-medium">
-                  {RESOLUTION_LABELS[res]}
-                </span>
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 text-sm font-medium">{RESOLUTION_LABELS[res]}</span>
                 <Button
                   type="button"
                   variant="ghost"
