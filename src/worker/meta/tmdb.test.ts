@@ -29,6 +29,15 @@ const movieDetails = {
       { iso_3166_1: "GB", title: "shawshank", type: "" },
     ],
   },
+  translations: {
+    translations: [
+      { iso_3166_1: "RU", iso_639_1: "ru", data: { title: "Побег из Шоушенка" } },
+      { iso_3166_1: "BR", iso_639_1: "pt", data: { title: " Um Sonho de Liberdade " } },
+      { iso_3166_1: "US", iso_639_1: "en", data: { title: "The Shawshank Redemption" } },
+      { iso_3166_1: "DE", iso_639_1: "de", data: { title: "" } },
+      { iso_3166_1: "FR", iso_639_1: "fr", data: null },
+    ],
+  },
 };
 const findTv = { movie_results: [], tv_results: [{ id: 1396, name: "Breaking Bad" }] };
 const tvDetails = {
@@ -43,6 +52,9 @@ const tvDetails = {
   ],
   external_ids: { imdb_id: "tt0903747", tvdb_id: 81189 },
   alternative_titles: { results: [{ iso_3166_1: "US", title: "BB", type: "abbreviation" }] },
+  translations: {
+    translations: [{ iso_3166_1: "RU", iso_639_1: "ru", data: { name: "Во все тяжкие" } }],
+  },
 };
 
 describe("detectTmdbAuthMode", () => {
@@ -65,7 +77,7 @@ describe("TMDB client", () => {
     expect(calls[0]?.url.searchParams.get("external_source")).toBe("imdb_id");
     expect(calls[0]?.headers.get("authorization")).toBeNull();
     expect(calls[1]?.url.searchParams.get("append_to_response")).toBe(
-      "alternative_titles,external_ids",
+      "alternative_titles,external_ids,translations",
     );
     expect(f).toEqual({
       source: "tmdb",
@@ -76,6 +88,7 @@ describe("TMDB client", () => {
       title: "The Shawshank Redemption",
       aliases: ["Shawshank"],
       year: 1994,
+      localTitles: { "ru-RU": "Побег из Шоушенка", "pt-BR": "Um Sonho de Liberdade" },
     });
   });
 
@@ -98,6 +111,7 @@ describe("TMDB client", () => {
       aliases: ["BB"],
       year: 2008,
       seasonEpisodeCounts: { 0: 9, 1: 7, 2: 13 },
+      localTitles: { "ru-RU": "Во все тяжкие" },
     });
   });
 

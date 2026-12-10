@@ -59,6 +59,11 @@ export interface MediaMeta {
   malId?: number | null;
   kitsuId?: number | null;
   anidbId?: number | null;
+  /**
+   * localized titles by language-COUNTRY tag ("ru-RU", "pt-BR"), from TMDB translations, for
+   * sources whose release names use them; absent when unknown
+   */
+  localTitles?: Record<string, string>;
 }
 
 export interface MetaProvider {

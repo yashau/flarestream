@@ -159,9 +159,11 @@ only see a hint.
   every two seconds, so answers are cached for hours.
 - **Torrents-CSV**: films and TV by title (with the year, or the episode and its season),
   through the JSON search of Torrents-CSV, an open database of seeded public torrents.
-  Knaben, Torrents-CSV and the anime sites below are not retried: when one answers HTTP 429
-  or 403, it is paused for its Retry-After (one to fifteen minutes) and reported as failing
-  until then.
+- **Rutor**: Russian films and TV (mostly Russian audio, usually with English titles too),
+  searched by the Russian title (from TMDB's translations) and the English title.
+- **Comando**: Brazilian Portuguese dubbed films and TV through its WordPress API; only
+  magnets named for the requested title and year (or season) are kept. Its domain changes
+  often: point the source's URL at the current one.
 - **AnimeTosho** (anime): its JSON feed, an index of Nyaa, nekoBT and TokyoTosho releases
   tagged with AniDB ids. Looked up by AniDB id (Kitsu requests, or shows in the anime id
   index) and the episode number, else by title; only releases that can hold the episode are
@@ -171,11 +173,15 @@ only see a hint.
   and episode.
 - **TokyoTosho** (anime): its RSS search (anime and batch categories) by title and episode
   number. It reports no seeders.
+- Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho, nekoBT and TokyoTosho are not retried:
+  when one answers HTTP 429 or 403, it is paused for its Retry-After (one to fifteen minutes)
+  and reported as failing until then.
 - **DMM hash lists**: see below.
 
-YTS, EZTV, Knaben, Torrents-CSV, AnimeTosho, nekoBT and TokyoTosho are public sites that need
-no account. Each source's base URL can point at a mirror. **They may block datacenter IP
-addresses, including Cloudflare's**, so expect them to fail from a Worker at times.
+YTS, EZTV, Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho, nekoBT and TokyoTosho are public
+sites that need no account. Each source's base URL can point at a mirror. **They may block
+datacenter IP addresses, including Cloudflare's**, so expect them to fail from a Worker at
+times.
 
 Results are merged by info hash (also read from magnet links), keeping the most seeders, a
 known size and the most informative title. Releases with the same title and exact size under
