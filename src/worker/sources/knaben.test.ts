@@ -4,7 +4,6 @@ import { PUBLIC_SOURCE_USER_AGENT } from "./cooldown.ts";
 import { json, type RecordedRequest } from "./fetch-mock.ts";
 import {
   buildKnabenQueries,
-  isAnimeRequest,
   knabenCategories,
   KNABEN_MIN_INTERVAL_MS,
   KNABEN_PAGE_SIZE,
@@ -167,18 +166,6 @@ describe("knaben mapping", () => {
     expect(knabenCategories(seriesReq, false)).toEqual([2_000_000]);
     expect(knabenCategories(seriesReq, true)).toEqual([6_000_000, 2_000_000]);
     expect(knabenCategories(movieReq, true)).toEqual([6_000_000, 3_000_000]);
-  });
-
-  it("knows anime by its ids; plain IMDb requests are not anime", async () => {
-    const { ctx, calls } = testContext(() => json({}));
-    // a show with a TVDB id is looked up in the anime id index only if it is already built
-    expect(await isAnimeRequest(ctx, { ...seriesMeta, tvdbId: 81189 }, seriesReq)).toBe(false);
-    expect(calls).toHaveLength(0);
-    expect(await isAnimeRequest(ctx, ANIME_META, ANIME_REQ)).toBe(true);
-    expect(await isAnimeRequest(ctx, seriesMeta, { ...seriesReq, kitsuId: 46474 })).toBe(true);
-    expect(await isAnimeRequest(ctx, { ...seriesMeta, malId: 52991 }, seriesReq)).toBe(true);
-    expect(await isAnimeRequest(ctx, seriesMeta, seriesReq)).toBe(false);
-    expect(await isAnimeRequest(ctx, movieMeta, movieReq)).toBe(false);
   });
 
   it("asks for one seeder-ordered page; unsafe rows kept, adult rows hidden", () => {

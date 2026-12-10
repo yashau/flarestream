@@ -11,14 +11,14 @@
  * and an HTTP 429 or 403 pauses the source for a while instead of retrying (cooldown.ts).
  */
 import { KNABEN_DEFAULT_URL, SOURCE_TIMEOUT_DEFAULT_MS } from "@shared/sources.ts";
-import type { MediaMeta, MediaRequest, SourceContext, SourceResult } from "../core/types.ts";
+import type { MediaMeta, MediaRequest, SourceResult } from "../core/types.ts";
 import { fetchJson } from "../lib/http.ts";
 import { sha256Hex } from "../lib/kv-cache.ts";
+import { isAnimeRequest } from "./anime-gate.ts";
 import { PUBLIC_SOURCE_USER_AGENT, sourceCooldown } from "./cooldown.ts";
 import { infoHashFromMagnet, normalizeInfoHash } from "./infohash.ts";
 import { searchTitle } from "./source-helpers.ts";
 import type { SourceFactory } from "./registry.ts";
-import { anilistIdFor } from "./seadex.ts";
 import { uniqueByHash } from "./unique.ts";
 
 /** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
@@ -118,17 +118,6 @@ export function buildKnabenQueries(
 export function knabenCategories(req: MediaRequest, anime: boolean): number[] {
   const base = req.type === "series" ? KNABEN_TV_CATEGORIES : KNABEN_MOVIE_CATEGORIES;
   return anime ? [...KNABEN_ANIME_CATEGORIES, ...base] : [...base];
-}
-
-/** Whether the request is anime: anime ids on it, or its show is in the anime id index. */
-export async function isAnimeRequest(
-  ctx: Pick<SourceContext, "fetch" | "cache">,
-  meta: MediaMeta,
-  req: MediaRequest,
-): Promise<boolean> {
-  const ids = [meta.anilistId, meta.malId, meta.kitsuId, meta.anidbId, req.kitsuId];
-  if (ids.some((id) => id != null) || req.anime) return true;
-  return (await anilistIdFor(ctx, meta, req)) != null;
 }
 
 /**
