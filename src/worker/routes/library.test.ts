@@ -5,6 +5,7 @@ import type { EngineApi } from "../core/types.ts";
 import { engine } from "../engine/index.ts";
 import { MAP_SUBREQUESTS_PER_PAGE } from "../library/mapping.ts";
 import { memoParse, PARSE_MEMO_MAX } from "./library.ts";
+import { deployScoped } from "../lib/deploy-cache.ts";
 import { loadLibrary } from "../sources/debrid-library.ts";
 import { createConnectionPool, pooledCache } from "../sources/pool.ts";
 import { json, mockFetch, type RecordedRequest } from "../sources/fetch-mock.ts";
@@ -104,7 +105,7 @@ describe("library catalog route", () => {
   it("reads the listing the stream source cached (time-stamped entry), without a provider call", async () => {
     const calls = routes();
     const { h, base } = await setup();
-    const listing = pooledCache(h.env.CACHE, createConnectionPool(1));
+    const listing = pooledCache(deployScoped(h.env).CACHE, createConnectionPool(1));
     await loadLibrary({ provider: "torbox", apiKey: API_KEY }, listing, {});
     expect(calls.filter((c) => c.url.pathname.endsWith("/torrents/mylist"))).toHaveLength(1);
     const res = await h.call(`${base}/catalog/movie/fslib-library.json`, {}, O);

@@ -3,6 +3,7 @@
  */
 import type { Repo } from "./db/repo.ts";
 import type { SourceKind } from "@shared/sources.ts";
+import { deployScoped } from "./lib/deploy-cache.ts";
 import type { AppEnv } from "./lib/env.ts";
 import { runSourceImports, type SourceImporter } from "./sources/importers.ts";
 import { createLibraryAdmin, type LibraryAdmin } from "./debrid/library-admin.ts";
@@ -42,17 +43,19 @@ export const IMPORT_CRON = "*/15 * * * *";
 
 /**
  * Dispatches a cron event: the frequent one runs source imports, anything else the daily
- * retention and the opt-in library clean-up (library-cleanup.ts).
+ * retention and the opt-in library clean-up (library-cleanup.ts). The env is scoped to the
+ * deployed version first, like a request's (lib/deploy-cache.ts).
  */
 export async function runScheduled(
   cron: string,
-  env: AppEnv,
+  workerEnv: AppEnv,
   repo: Repo,
   nowMs: number,
   importers?: Partial<Record<SourceKind, SourceImporter>>,
   openLibrary: (accountId: string) => Promise<LibraryAdmin | null> = (id) =>
-    openLibraryAdmin(env, repo, id),
+    openLibraryAdmin(deployScoped(workerEnv), repo, id),
 ): Promise<void> {
+  const env = deployScoped(workerEnv);
   if (cron === IMPORT_CRON) {
     await runSourceImports({ env, repo, now: nowMs }, importers);
     return;

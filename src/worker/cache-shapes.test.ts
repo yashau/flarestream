@@ -1,14 +1,19 @@
 /**
- * Version enforcement for caches whose entries outlive a deploy. Each test stores a fixture
- * built with EVERY field of the cached type (Full<T>: optional fields required, nulls
- * excluded), so adding, removing, renaming or retyping a field forces the fixture to change,
- * which changes its shape fingerprint. A fingerprint is recorded per cache version below:
+ * Version enforcement for cached data. Each test stores a fixture built with EVERY field of
+ * the cached type (Full<T>: optional fields required, nulls excluded), so adding, removing,
+ * renaming or retyping a field forces the fixture to change, which changes its shape
+ * fingerprint. A fingerprint is recorded per cache version below:
  *
  *   the cached data shape changed  ->  bump that cache's version and ADD a line for it.
  *
  * Never edit an existing line: a recorded version stands for the data written under it,
  * still sitting in KV. A pure formatting change needs no bump: pools hold data and are
  * formatted per request (pipeline.ts), so it applies without a search.
+ *
+ * Every cache key also carries the deployed version (lib/deploy-cache.ts), so a deploy never
+ * reads what older code wrote. The shape versions still matter where one version meets data
+ * of another shape: the state keys kept across deploys (DEPLOY_SURVIVING_KV_PREFIXES), and
+ * local development, where every build runs as the one version "dev" over a persisted KV.
  */
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -77,6 +82,7 @@ import type { SearchCap, TorznabCaps } from "./sources/torznab-xml.ts";
 import { TORZNAB_CAPS_CACHE_PREFIX } from "./sources/torznab.ts";
 import { YTS_CACHE_PREFIX } from "./sources/yts.ts";
 import { LINK_CACHE_PREFIX, type CachedLink } from "./debrid/common.ts";
+import { BUDGET_KV_PREFIX } from "./debrid/budget.ts";
 import { TORBOX_AVAILABILITY_PREFIX } from "./debrid/torbox.ts";
 import { sha256Hex } from "./lib/crypto.ts";
 import { META_CACHE_VERSION, type MetaCacheEntry } from "./meta/provider.ts";
@@ -501,7 +507,7 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
     { "libmap:v3:": "99dd98f567070fcc" },
   ],
   [RD_FILES_CACHE_PREFIX, [[FILE]], { "rdfiles:v1:": "d509b69e25dff56b" }],
-  // browse: built metas in KV, catalog pages in the Cache API (an hour, but past a deploy)
+  // browse: built metas in KV, catalog pages in the Cache API
   [
     META_KV_PREFIX,
     [{ meta: BROWSE_META, ttlSeconds: 1 } satisfies Full<BrowseCachedMeta>],
@@ -534,6 +540,8 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
     { "browse:mdblist:v1:": "cbdfd9360459761b" },
   ],
   [PAUSE_KEY, [{ until: 1 }], { "browse:mdblist:pause": "2f737c338d7b513f" }],
+  // state kept across deploys (lib/deploy-cache.ts): TorBox uncached adds in the last hour
+  [BUDGET_KV_PREFIX, [[1]], { "budget:v1:": "ecbc77bc88d616cd" }],
   [
     FANART_CACHE_PREFIX,
     [

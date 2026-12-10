@@ -3,6 +3,7 @@ import { CATALOGS, catalogGenres, type BrowseSettings } from "@shared/browse.ts"
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import { harness, seedAddon, T0, TEST_ORIGIN } from "../routes/test-fakes.ts";
 import { ATTRIBUTION_LINKS } from "./attribution.ts";
+import { deployKvKey } from "../lib/deploy-cache.ts";
 import { META_KV_PREFIX } from "./cache.ts";
 import { providerTables, type ProviderTables } from "./providers.ts";
 import type { CatalogQuery, Enricher, MetaBuilder, MetaPreview } from "./types.ts";
@@ -239,9 +240,13 @@ describe("meta dispatch", () => {
       },
       cacheMaxAge: 7200,
     });
-    expect([...h.env.kv.store.keys()]).toContain(`${META_KV_PREFIX}dev:de-DE:series:tt0903747`);
+    expect([...h.env.kv.store.keys()]).toContain(
+      deployKvKey("dev", `${META_KV_PREFIX}dev:de-DE:series:tt0903747`),
+    );
     // the cached meta is stored before enrichment and attribution (its shape is unchanged)
-    const stored = h.env.kv.store.get(`${META_KV_PREFIX}dev:de-DE:series:tt0903747`)?.value ?? "";
+    const stored =
+      h.env.kv.store.get(deployKvKey("dev", `${META_KV_PREFIX}dev:de-DE:series:tt0903747`))
+        ?.value ?? "";
     expect(stored).not.toContain("logo");
     expect(stored).not.toContain("thetvdb.com");
     await get("/meta/series/tt0903747.json");
@@ -261,8 +266,8 @@ describe("meta dispatch", () => {
     expect(b.build).toHaveBeenCalledTimes(2);
     expect([...h.env.kv.store.keys()]).toEqual(
       expect.arrayContaining([
-        `${META_KV_PREFIX}version-1:en-US:series:tt0903747`,
-        `${META_KV_PREFIX}version-2:en-US:series:tt0903747`,
+        deployKvKey("version-1", `${META_KV_PREFIX}version-1:en-US:series:tt0903747`),
+        deployKvKey("version-2", `${META_KV_PREFIX}version-2:en-US:series:tt0903747`),
       ]),
     );
   });

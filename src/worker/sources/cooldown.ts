@@ -11,6 +11,7 @@ import { sha256Hex } from "../lib/kv-cache.ts";
 
 /** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
 export const COOLDOWN_CACHE_PREFIX = "cooldown:v1:";
+// a marker is state kept across deploys (lib/deploy-cache.ts): the site still refuses us
 
 /** shortest and longest pause (KV keeps nothing for less than 60 s) */
 export const COOLDOWN_MIN_S = 60;

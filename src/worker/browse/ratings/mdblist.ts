@@ -18,6 +18,7 @@ export const MDBLIST_TTL_S = 7 * 86_400;
 export const MDBLIST_MISS_TTL_S = 86_400;
 /** pause after a quota error that names no reset time */
 export const MDBLIST_PAUSE_S = 3600;
+/** state kept across deploys (lib/deploy-cache.ts): the quota stays spent */
 export const PAUSE_KEY = "browse:mdblist:pause";
 export const MDBLIST_CACHE_PREFIX = "browse:mdblist:v1:";
 /** how often an isolate re-reads the shared pause flag */

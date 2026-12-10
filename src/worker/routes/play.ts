@@ -125,7 +125,7 @@ export function playHandler(sc: ServerCtx, load: LoadAddon) {
     const key = [addon.id, target.infoHash, target.fileId ?? "", season, episode, clientIp].join(
       "|",
     );
-    const shared = edgeJson(sc.edgeCache(), origin, "play");
+    const shared = edgeJson(sc.edgeCache(c.env), origin, "play");
 
     const recordOutcome = (result: ResolveResult) => {
       defer(c, () => shared.put(key, result, PLAY_COALESCE_S));

@@ -6,6 +6,8 @@
  */
 import { createKvCache, type KvCache } from "../lib/kv-cache.ts";
 
+/** KV key prefix of the counters: state that survives a deploy (lib/deploy-cache.ts) */
+export const BUDGET_KV_PREFIX = "budget:v1:";
 const WINDOW_MS = 3600_000;
 const memory = new Map<string, number[]>();
 
@@ -22,7 +24,7 @@ export class UncachedAddBudget {
     limit: number;
     now?: () => number;
   }) {
-    this.kv = createKvCache(opts.ns, "budget:v1:");
+    this.kv = createKvCache(opts.ns, BUDGET_KV_PREFIX);
     this.key = opts.account.then((a) => `uncached:${a}`);
     this.limit = opts.limit;
     this.now = opts.now ?? Date.now;

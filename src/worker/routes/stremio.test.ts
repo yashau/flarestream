@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { deployKvKey } from "../lib/deploy-cache.ts";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import type { MediaRequest, StremioStream } from "../core/types.ts";
 import { parseMediaRequest } from "../meta/request.ts";
@@ -288,7 +289,8 @@ describe("stream route", () => {
     const addon = await seedAddon(h.repo);
     const path = `/u/${addon.token}/stream/series/tt0903747:1:2.json`;
     await h.call(path, {}, O);
-    const entry = () => [...h.env.kv.store.entries()].find(([k]) => k.startsWith("streams:"));
+    const entry = () =>
+      [...h.env.kv.store.entries()].find(([k]) => k.startsWith(deployKvKey("dev", "streams:")));
     expect(entry()?.[1].ttl).toBe(24 * 3600);
     const kvWrites = () => h.env.kv.puts;
     const writesAfterFirst = kvWrites();
@@ -362,7 +364,9 @@ describe("stream route", () => {
     const err = h.repo.events.find((e) => e.kind === "error");
     expect(err?.detail).toContain(`${INDEXER_LABEL} search failed`);
     expect(err?.detail).not.toContain("indexer-secret");
-    const entry = [...h.env.kv.store.entries()].find(([k]) => k.startsWith("streams:"));
+    const entry = [...h.env.kv.store.entries()].find(([k]) =>
+      k.startsWith(deployKvKey("dev", "streams:")),
+    );
     expect(entry?.[1].ttl).toBe(5 * 60);
     // the cached empty result is refreshed after a minute
     h.setNow(T0 + 30_000);

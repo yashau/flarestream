@@ -88,7 +88,7 @@ function browseCtx(c: C, sc: ServerCtx, addon: AddonRecord): BrowseCtx {
     keys: browseKeys(c.env),
     settings: resolveBrowse(addon.filters.browse),
     kv: c.env.CACHE,
-    edge: sc.edgeCache(),
+    edge: sc.edgeCache(c.env),
     origin: originOf(c),
     manifestUrl: addonUrls(originOf(c), addon.token).manifestUrl,
     fetch: (input, init) => fetch(input, init),
