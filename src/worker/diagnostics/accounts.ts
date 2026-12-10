@@ -1,13 +1,13 @@
 /**
- * Checks that need what the admin stored: each debrid account (an authenticated account
- * call: plan only, never the key) and every enabled source whose address the admin configured (Torznab, Zilean, Stremio
+ * Checks that need what the admin stored: each debrid account (its provider module's
+ * health check: one authenticated account call, plan only, never the key) and every enabled source whose address the admin configured (Torznab, Zilean, Stremio
  * addons, the shared torrent database, mirrors of public sources). A configured source runs
  * its own sample search with no cache; its URL never appears in the report.
  */
-import type { DebridProviderId } from "@shared/api.ts";
 import { SOURCE_KIND_INFO, type SourceKind } from "@shared/sources.ts";
 import type { IntegrationFactories, SourceContext } from "../core/types.ts";
 import type { AccountRecord } from "../db/repo.ts";
+import { debridHosts, debridModule } from "../debrid/registry.ts";
 import type { SourceRecord } from "../db/source-store.ts";
 import { decryptSecret } from "../lib/crypto.ts";
 import type { AppEnv } from "../lib/env.ts";
@@ -16,11 +16,8 @@ import { testSample } from "../routes/admin-sources.ts";
 import { loadSources } from "../sources/load.ts";
 import { BadData, expectMany, Skip, type Probe } from "./probe.ts";
 
-export const TORBOX_USER_URL = "https://api.torbox.app/v1/api/user/me";
-export const REAL_DEBRID_USER_URL = "https://api.real-debrid.com/rest/1.0/user";
-/** hosts the checks here cover (each account check uses one of them) */
-export const STORED_PROBE_HOSTS: readonly string[] = ["api.torbox.app", "api.real-debrid.com"];
-const TORBOX_PLANS: Record<number, string> = { 0: "free", 1: "essential", 2: "pro", 3: "standard" };
+/** hosts the checks here cover (each account check uses its provider module's hosts) */
+export const STORED_PROBE_HOSTS: readonly string[] = debridHosts();
 
 /** kinds whose address is always the admin's own (no public default to check instead) */
 const CONFIGURED_KINDS: ReadonlySet<SourceKind> = new Set([
@@ -41,35 +38,18 @@ async function open(env: AppEnv, accounts: readonly AccountRecord[]): Promise<Op
   );
 }
 
-const PROVIDER_LABEL: Record<DebridProviderId, string> = {
-  torbox: "TorBox",
-  realdebrid: "Real-Debrid",
-};
-
 function accountProbe({ account, key }: Opened, index: number): Probe {
-  const torbox = account.provider === "torbox";
+  const mod = debridModule(account.provider);
   return {
     name: `${account.provider}-${index + 1}`,
-    label: `${PROVIDER_LABEL[account.provider]}: ${account.name}`,
+    label: `${mod.descriptor.name}: ${account.name}`,
     group: "debrid",
     usedFor: "playing streams (cache checks, adding torrents, download links)",
-    hosts: [torbox ? "api.torbox.app" : "api.real-debrid.com"],
+    hosts: mod.health.hosts,
     key: true,
     async run(ctx) {
       if (!key) throw new Skip("its key could not be decrypted (re-enter it)");
-      const headers = { authorization: `Bearer ${key}` };
-      if (torbox) {
-        const body = await ctx.json<{ success?: unknown; data?: { plan?: unknown } | null }>(
-          TORBOX_USER_URL,
-          { headers },
-        );
-        if (body?.success !== true || !body.data) throw new BadData("no account in the answer");
-        const plan = typeof body.data.plan === "number" ? TORBOX_PLANS[body.data.plan] : undefined;
-        return `${plan ?? "unknown"} plan`;
-      }
-      const body = await ctx.json<{ type?: unknown }>(REAL_DEBRID_USER_URL, { headers });
-      if (typeof body?.type !== "string") throw new BadData("no account in the answer");
-      return body.type === "premium" ? "premium" : `${body.type} (premium needed)`;
+      return mod.health.check(ctx, key);
     },
   };
 }

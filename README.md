@@ -102,6 +102,9 @@ Add accounts under **Debrid accounts**, then pick one per addon.
 
 Check each provider's terms before sharing an account; that decision is yours.
 
+Each service is one descriptor and one Worker module; adding another is a checklist:
+[docs/adding-a-debrid-provider.md](docs/adding-a-debrid-provider.md).
+
 **Uncached playback (TorBox only).** With "Cached only" off (the built-in "Everything (TorBox
 downloads)" template), uncached results are listed after the cached ones and playing one queues
 the download. New downloads are limited to 5 per person per hour, a free TorBox download slot,

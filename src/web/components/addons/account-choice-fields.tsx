@@ -1,4 +1,4 @@
-import { DEBRID_PROVIDERS, type DebridProviderId } from "@shared/api.ts";
+import { DEBRID_PROVIDERS, DEFAULT_DEBRID_PROVIDER, type DebridProviderId } from "@shared/api.ts";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import {
@@ -18,15 +18,9 @@ import {
   type PickerAccount,
 } from "@/lib/accounts";
 import { visibleErrors, withFieldGroup } from "@/lib/form";
-import { PROVIDER_LABELS } from "@/lib/providers";
+import { keyHelp, PROVIDER_LABELS, raiseLimitHint } from "@/lib/providers";
 import { SecretInput } from "../secret-input.tsx";
 import { AccountPicker } from "./account-picker.tsx";
-
-const KEY_HELP: Record<DebridProviderId, string> = {
-  torbox: "TorBox: Settings → API key.",
-  realdebrid:
-    "Real-Debrid: real-debrid.com/apitoken. Real-Debrid streams to one person at a time, so each person needs their own key.",
-};
 
 interface AccountChoiceProps {
   accounts: PickerAccount[];
@@ -38,7 +32,7 @@ export const AccountChoiceFields = withFieldGroup({
   defaultValues: {
     accountMode: "existing" as AccountMode,
     debridAccountId: "",
-    newProvider: "torbox" as DebridProviderId,
+    newProvider: DEFAULT_DEBRID_PROVIDER as DebridProviderId,
     newApiKey: "",
     newAccountName: "",
   },
@@ -95,9 +89,7 @@ export const AccountChoiceFields = withFieldGroup({
                         aria-describedby={`${id}-account-desc`}
                       />
                       <FieldDescription id={`${id}-account-desc`} className="text-pretty!">
-                        {noneAvailable
-                          ? "Every account is full. Use their own key, or raise a TorBox account's limit on the "
-                          : "Full accounts can't take more people. Raise a TorBox account's limit on the "}
+                        {raiseLimitHint(noneAvailable)}
                         <Link to="/accounts">Debrid accounts</Link> page.
                       </FieldDescription>
                       <FieldError errors={errors} />
@@ -147,7 +139,7 @@ export const AccountChoiceFields = withFieldGroup({
                                 invalid={errors.length > 0}
                               />
                               <FieldDescription>
-                                {KEY_HELP[provider]} Stored encrypted as a separate account.
+                                {keyHelp(provider, true)} Stored encrypted as a separate account.
                               </FieldDescription>
                               <FieldError errors={errors} />
                             </Field>

@@ -3,6 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { InfoIcon, KeyRoundIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
+import {
+  ALL_SERVICES,
+  CACHE_CHECK_SERVICES,
+  NO_CACHE_CHECK_SERVICES,
+  ONE_PER_KEY_SERVICES,
+  SHAREABLE_SERVICES,
+} from "@/lib/providers";
 import { AccountItem } from "@/components/accounts/account-item";
 import { AddAccountDialog } from "@/components/accounts/add-account-dialog";
 import { DeleteAccountDialog } from "@/components/accounts/delete-account-dialog";
@@ -26,6 +33,10 @@ import { PersonSelect } from "@/components/person-select";
 import { accountsQuery } from "@/lib/api";
 import { useIsAdmin } from "@/lib/me";
 import { ownedAccountsQuery } from "@/lib/users-api";
+
+const ACCOUNTS_DESCRIPTION =
+  `The accounts addons stream through. A ${SHAREABLE_SERVICES} account can serve as many addons as you allow` +
+  (ONE_PER_KEY_SERVICES ? `; a ${ONE_PER_KEY_SERVICES} key serves one.` : ".");
 
 export const Route = createFileRoute("/accounts")({
   loader: ({ context: { queryClient } }) => {
@@ -53,7 +64,7 @@ function AccountsPage() {
     <>
       <PageHeader
         title="Debrid accounts"
-        description="The accounts addons stream through. A TorBox account can serve as many addons as you allow; a Real-Debrid key serves one."
+        description={ACCOUNTS_DESCRIPTION}
         actions={accounts.data?.length || owner ? addButton : undefined}
       />
       {admin && (
@@ -64,14 +75,17 @@ function AccountsPage() {
           onChange={setOwner}
         />
       )}
-      <Alert>
-        <InfoIcon aria-hidden />
-        <AlertTitle>Real-Debrid can't report cache status</AlertTitle>
-        <AlertDescription>
-          Real-Debrid no longer tells apps which torrents are cached, so results from Real-Debrid
-          accounts show cache status as "unknown". TorBox reports it.
-        </AlertDescription>
-      </Alert>
+      {NO_CACHE_CHECK_SERVICES && (
+        <Alert>
+          <InfoIcon aria-hidden />
+          <AlertTitle>{NO_CACHE_CHECK_SERVICES} can't report cache status</AlertTitle>
+          <AlertDescription>
+            {NO_CACHE_CHECK_SERVICES} doesn't tell apps which torrents are cached, so results from
+            its accounts show cache status as "unknown".
+            {CACHE_CHECK_SERVICES && ` ${CACHE_CHECK_SERVICES} reports it.`}
+          </AlertDescription>
+        </Alert>
+      )}
       {accounts.isPending ? (
         <div className="flex flex-col gap-3" aria-busy>
           <Skeleton className="h-16" />
@@ -87,7 +101,7 @@ function AccountsPage() {
             </EmptyMedia>
             <EmptyTitle>No accounts yet</EmptyTitle>
             <EmptyDescription>
-              Add your TorBox or Real-Debrid API key to start creating addons.
+              Add your {ALL_SERVICES} API key to start creating addons.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>{addButton}</EmptyContent>

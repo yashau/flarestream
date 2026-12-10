@@ -13,8 +13,9 @@ export * from "./sources.ts";
 export * from "./users.ts";
 import type { OwnerRef } from "./users.ts";
 
-export const DEBRID_PROVIDERS = ["torbox", "realdebrid"] as const;
-export type DebridProviderId = (typeof DEBRID_PROVIDERS)[number];
+// debrid services: ids, descriptors, capabilities (see debrid-providers.ts)
+export * from "./debrid-providers.ts";
+import { DEBRID_PROVIDERS, debridInfo, type DebridProviderId } from "./debrid-providers.ts";
 
 export const EVENT_KINDS = ["manifest", "search", "play", "error", "queued"] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
@@ -47,8 +48,8 @@ export interface DebridAccount {
   /** number of addons using this account */
   addonCount: number;
   /**
-   * How many addons may use this account. Always 1 for Real-Debrid (one stream at a time);
-   * for TorBox an owner-set number (default 1), editable via PATCH.
+   * How many addons may use this account: the service's fixed number per key when its
+   * descriptor has one (Real-Debrid: 1), else an owner-set number (default 1), editable via PATCH.
    */
   maxAddons: number;
   /** owning user's id (always sent by this Worker; optional only for older fixtures) */
@@ -65,10 +66,6 @@ export interface DebridAccount {
 }
 
 export const MAX_ADDONS_LIMIT = 100;
-/** Real-Debrid allows one stream at a time, so each of its keys serves exactly one addon. */
-export const REALDEBRID_MAX_ADDONS = 1;
-export const REALDEBRID_MAX_ADDONS_MESSAGE =
-  "Real-Debrid allows one stream at a time, so a Real-Debrid account serves exactly one addon";
 
 const accountNameSchema = z.string().trim().min(1).max(60);
 const apiKeySchema = z.string().trim().min(8).max(200);
@@ -79,17 +76,17 @@ export const createAccountSchema = z
     name: accountNameSchema,
     provider: z.enum(DEBRID_PROVIDERS),
     apiKey: apiKeySchema,
-    /** TorBox: owner-set, default 1. Real-Debrid accepts only 1 (400 otherwise). */
+    /** owner-set, default 1; a service with a fixed number per key (descriptor maxAddons) accepts only that (400 otherwise) */
     maxAddons: maxAddonsSchema.optional(),
     ownerUserId: ownerUserIdSchema,
   })
-  .refine(
-    (v) =>
-      v.provider !== "realdebrid" ||
-      v.maxAddons === undefined ||
-      v.maxAddons === REALDEBRID_MAX_ADDONS,
-    { path: ["maxAddons"], message: REALDEBRID_MAX_ADDONS_MESSAGE },
-  );
+  .superRefine((v, ctx) => {
+    // services whose keys serve a fixed number of addons accept only that number
+    const fixed = debridInfo(v.provider).maxAddons;
+    if (fixed && v.maxAddons !== undefined && v.maxAddons !== fixed.fixed) {
+      ctx.addIssue({ code: "custom", path: ["maxAddons"], message: fixed.reason });
+    }
+  });
 export type CreateAccountInput = z.infer<typeof createAccountSchema>;
 
 /** PATCH /api/accounts/:id body. */
@@ -98,7 +95,7 @@ export const updateAccountSchema = z
     name: accountNameSchema,
     /** replaces the stored (encrypted) key */
     apiKey: apiKeySchema,
-    /** 409 when below the account's addonCount; 400 for Real-Debrid unless it is 1 */
+    /** 409 when below the account's addonCount; 400 when the service fixes it per key (descriptor maxAddons) and this differs */
     maxAddons: maxAddonsSchema,
   })
   .partial();

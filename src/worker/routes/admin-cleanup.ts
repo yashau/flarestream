@@ -17,7 +17,9 @@ import {
   type CleanupSetting,
 } from "@shared/library-cleanup.ts";
 import { requireAdmin } from "../auth/users.ts";
+import { PROVIDER_NAMES } from "../debrid/common.ts";
 import { createLibraryAdmin } from "../debrid/library-admin.ts";
+import { debridCapabilities } from "../debrid/registry.ts";
 import { errorMessage, redact, type HonoEnv } from "../lib/env.ts";
 import type { CleanupInput } from "../library-cleanup.ts";
 import { planCleanup, runCleanup } from "../library-cleanup.ts";
@@ -53,6 +55,12 @@ export function cleanupRoutes(sc: ServerCtx) {
       return { ok: false, res: apiError(c, missing ? 404 : 500, opened.message) };
     }
     const { provider, apiKey } = opened.account;
+    if (!debridCapabilities(provider).libraryCleanup) {
+      return {
+        ok: false,
+        res: apiError(c, 400, `${PROVIDER_NAMES[provider]} accounts can't be cleaned up`),
+      };
+    }
     const admin = (sc.deps.libraryAdmin ?? createLibraryAdmin)(provider, apiKey);
     const setting = await repo.getCleanupSetting(id);
     return {

@@ -7,7 +7,7 @@ import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { D1Repo, FAILED_HASH_CHUNK, RETENTION_CHUNK } from "./d1-repo.ts";
 import type { AddonRecord } from "./repo.ts";
-import { adapter, freshDb, migrationFiles, MIGRATIONS_DIR, readFileSync } from "./sqlite-test.ts";
+import { adapter, applyMigration, freshDb, migrationFiles } from "./sqlite-test.ts";
 
 const T0 = "2026-12-01T10:00:00.000Z";
 
@@ -255,7 +255,7 @@ describe("D1Repo account capacity", () => {
         VALUES ('${id}', 't${id}', 'F', 'R', 'shared', '{}', '${T0}', '${T0}')`);
     }
     for (const f of migrationFiles().filter((n) => n >= "0003")) {
-      db.exec(readFileSync(`${MIGRATIONS_DIR}/${f}`, "utf8"));
+      applyMigration(db, f);
     }
     const migrated = new D1Repo(adapter(db));
     expect((await migrated.getAccount("shared"))?.maxAddons).toBe(3);
@@ -350,7 +350,7 @@ describe("D1Repo queued events", () => {
       db.exec(`INSERT INTO events (addon_id, kind, at) VALUES ('${addonId}', '${kind}', '${T0}')`);
     expect(insert("a", "queued")).toThrow(/CHECK/);
     for (const f of migrationFiles().filter((n) => n >= "0005")) {
-      db.exec(readFileSync(`${MIGRATIONS_DIR}/${f}`, "utf8"));
+      applyMigration(db, f);
     }
     const migrated = new D1Repo(adapter(db));
     await migrated.insertEvent({ addonId: "a", kind: "queued", at: T0 });

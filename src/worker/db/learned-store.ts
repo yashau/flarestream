@@ -4,6 +4,7 @@
  * hashes costs one D1 query and rows only change when they are new or stale.
  */
 import type { DebridProviderId } from "@shared/api.ts";
+import { debridModule } from "../debrid/registry.ts";
 import type { SqlDatabase } from "./d1-repo.ts";
 
 /** One release as stored; `matches` are the media ids it answered. */
@@ -53,7 +54,10 @@ export interface LearnedStore {
    * (its seeders/origins/last_seen stay), new matches are always added.
    */
   learnHashes(entries: LearnedEntry[], now: string, freshAfter: string): Promise<void>;
-  /** sets <provider>_cached_at for these hashes (rows that exist), unless set after `freshAfter` */
+  /**
+   * sets the provider's cached-at column for these hashes (rows that exist), unless set after
+   * `freshAfter`; no-op for a provider whose module records none
+   */
   markLearnedCached(
     provider: DebridProviderId,
     hashes: string[],
@@ -72,10 +76,18 @@ export interface LearnedStore {
 export const LEARNED_RETENTION_CHUNK = 2_000;
 const LEARNED_RETENTION_MAX_CHUNKS = 40;
 
-const CACHED_COLUMN: Record<DebridProviderId, string> = {
-  torbox: "torbox_cached_at",
-  realdebrid: "realdebrid_cached_at",
+/** learned_hashes columns recording when a hash was last seen cached on a service */
+export type LearnedCachedColumn = "torbox_cached_at" | "realdebrid_cached_at";
+
+/** LearnedHash field of each column */
+const CACHED_FIELD: Record<LearnedCachedColumn, "torboxCachedAt" | "realdebridCachedAt"> = {
+  torbox_cached_at: "torboxCachedAt",
+  realdebrid_cached_at: "realdebridCachedAt",
 };
+
+/** the service's column (its module's learnedCachedColumn); null: not recorded */
+const cachedColumn = (provider: DebridProviderId): LearnedCachedColumn | null =>
+  debridModule(provider).learnedCachedColumn;
 
 interface HashRow {
   info_hash: string;
@@ -161,8 +173,8 @@ export class D1LearnedStore implements LearnedStore {
     now: string,
     freshAfter: string,
   ) {
-    if (hashes.length === 0) return;
-    const col = CACHED_COLUMN[provider];
+    const col = cachedColumn(provider);
+    if (hashes.length === 0 || !col) return;
     await this.#db
       .prepare(
         `UPDATE learned_hashes SET ${col} = ?2
@@ -272,10 +284,12 @@ export class MemoryLearnedStore implements LearnedStore {
     now: string,
     freshAfter: string,
   ) {
+    const col = cachedColumn(provider);
+    if (!col) return;
+    const key = CACHED_FIELD[col];
     for (const h of hashes) {
       const row = this.hashes.get(h);
       if (!row) continue;
-      const key = provider === "torbox" ? "torboxCachedAt" : "realdebridCachedAt";
       if (row[key] === null || (row[key] ?? "") < freshAfter) row[key] = now;
     }
   }

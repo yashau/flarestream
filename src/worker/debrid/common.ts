@@ -1,4 +1,4 @@
-import type { DebridProviderId } from "@shared/api.ts";
+import { DEBRID_PROVIDERS, debridName, type DebridProviderId } from "@shared/debrid-providers.ts";
 import type {
   DebridFile,
   EngineApi,
@@ -9,10 +9,10 @@ import type {
 import { HttpError, redactSecrets } from "../lib/http.ts";
 import { createKvCache, sha256Hex, type KvCache } from "../lib/kv-cache.ts";
 
-export const PROVIDER_NAMES: Record<DebridProviderId, string> = {
-  torbox: "TorBox",
-  realdebrid: "Real-Debrid",
-};
+/** display names by provider id (from the descriptors, src/shared/debrid-providers.ts) */
+export const PROVIDER_NAMES = Object.fromEntries(
+  DEBRID_PROVIDERS.map((id) => [id, debridName(id)]),
+) as Record<DebridProviderId, string>;
 
 const VIDEO_EXT = /\.(mkv|mp4|m4v|avi|mov|wmv|ts|m2ts|mpg|mpeg|webm|flv|vob|iso)$/i;
 

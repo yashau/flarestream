@@ -2,17 +2,16 @@
  * Debrid account records and their addon capacity (maxAddons), shared by the account and
  * addon routes.
  */
-import { REALDEBRID_MAX_ADDONS, type DebridProviderId } from "@shared/api.ts";
+import { fixedMaxAddons, type DebridProviderId } from "@shared/api.ts";
 import type { AccountRecord, Repo } from "../db/repo.ts";
 import { PROVIDER_NAMES } from "../debrid/common.ts";
 import { encryptSecret, newId } from "../lib/crypto.ts";
 
-/** maxAddons for a new account when none is given (TorBox; Real-Debrid is always 1). */
+/** maxAddons for a new account when none is given (services with a fixed number per key use theirs). */
 export const DEFAULT_MAX_ADDONS = 1;
 
 export function initialMaxAddons(provider: DebridProviderId, requested?: number): number {
-  if (provider === "realdebrid") return REALDEBRID_MAX_ADDONS;
-  return requested ?? DEFAULT_MAX_ADDONS;
+  return fixedMaxAddons(provider) ?? requested ?? DEFAULT_MAX_ADDONS;
 }
 
 /** e.g. "Alice · TorBox" */

@@ -21,6 +21,7 @@ import { NO_USABLE_ACCOUNT, ADDON_LABELS } from "@/lib/addon-labels";
 import { queryKeys, useUpdateAddon } from "@/lib/api";
 import { errorMessage, isAccountFull } from "@/lib/api-client";
 import { useAppForm, visibleErrors } from "@/lib/form";
+import { RAISE_LIMIT_SETTINGS_HINT } from "@/lib/providers";
 import { AccountPicker } from "../addons/account-picker.tsx";
 import { SwitchRow } from "../switch-row.tsx";
 
@@ -141,8 +142,7 @@ export function SettingsForm({ addon, accounts }: { addon: Addon; accounts: Pick
                 aria-describedby={`${id}-account-desc`}
               />
               <FieldDescription id={`${id}-account-desc`} className="text-pretty!">
-                Full accounts can't take another person. Raise a TorBox account's limit on the{" "}
-                <Link to="/accounts">Debrid accounts</Link> page.
+                {RAISE_LIMIT_SETTINGS_HINT} <Link to="/accounts">Debrid accounts</Link> page.
               </FieldDescription>
             </Field>
           )}

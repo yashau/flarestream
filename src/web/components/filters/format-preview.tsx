@@ -1,4 +1,4 @@
-import { DEBRID_PROVIDERS, type DebridProviderId } from "@shared/api.ts";
+import { DEBRID_PROVIDERS, DEFAULT_DEBRID_PROVIDER, type DebridProviderId } from "@shared/api.ts";
 import type { FilterProfile } from "@shared/filters.ts";
 import { EyeOffIcon, PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { useId, useMemo, useState } from "react";
@@ -56,7 +56,7 @@ export function FormatPreview({
   }));
   const list = samples[type];
   const [unreleased, setUnreleased] = useState(false);
-  const [debrid, setDebrid] = useState<DebridProviderId>("torbox");
+  const [debrid, setDebrid] = useState<DebridProviderId>(DEFAULT_DEBRID_PROVIDER);
   const outcomes = useMemo(
     () => previewSamples(list, profile, type, addonName, original, unreleased, debrid),
     [list, profile, type, addonName, original, unreleased, debrid],

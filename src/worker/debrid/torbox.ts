@@ -68,7 +68,12 @@ export const TORBOX_AVAILABILITY_PREFIX = "tb:avail:v2:";
 export const TORBOX_SEED_PREFERENCE = "3";
 const CHECK_CONCURRENCY = 3;
 const FAILED_STATES = /^(failed|error|missingfiles)/i;
-const PLAN_NAMES: Record<number, string> = { 0: "free", 1: "essential", 2: "pro", 3: "standard" };
+export const TORBOX_PLAN_NAMES: Record<number, string> = {
+  0: "free",
+  1: "essential",
+  2: "pro",
+  3: "standard",
+};
 const RACE_CODES = new Set(["DUPLICATE_ITEM", "DIFF_ISSUE"]);
 /** errors about the account itself: no point treating them as "unknown availability" */
 const ACCOUNT_CODES: ReadonlySet<ResolveErrorCode> = new Set(["auth", "subscription"]);
@@ -480,7 +485,7 @@ export function createTorboxProvider(
           premium_expires_at?: string | null;
           is_subscribed?: boolean;
         }>("/user/me");
-        const plan = PLAN_NAMES[me?.plan ?? -1] ?? "unknown";
+        const plan = TORBOX_PLAN_NAMES[me?.plan ?? -1] ?? "unknown";
         const expires = me?.premium_expires_at
           ? `, expires ${me.premium_expires_at.slice(0, 10)}`
           : "";
