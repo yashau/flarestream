@@ -33,6 +33,8 @@ export type SourceKind = (typeof SOURCE_KINDS)[number];
 export const SOURCE_TIMEOUT_MIN_MS = 1_000;
 export const SOURCE_TIMEOUT_MAX_MS = 15_000;
 export const SOURCE_TIMEOUT_DEFAULT_MS = 8_000;
+/** a show's whole list from the shared torrent database can be ~10 MB */
+export const TORRENT_DB_TIMEOUT_DEFAULT_MS = SOURCE_TIMEOUT_MAX_MS;
 
 const httpUrl = z
   .string()
@@ -161,7 +163,10 @@ export const SOURCE_CONFIG_SCHEMAS = {
   /** a shared torrent hash database server, looked up by IMDb id (url required, no default) */
   "torrent-db": z.object({
     url: httpUrl.describe("Torrent database server URL, e.g. https://hashdb.example.com"),
-    timeoutMs,
+    timeoutMs: timeoutMs
+      .unwrap()
+      .optional()
+      .describe(`Timeout in milliseconds (default ${TORRENT_DB_TIMEOUT_DEFAULT_MS})`),
   }),
 } satisfies Record<SourceKind, z.ZodType>;
 
@@ -187,6 +192,16 @@ export const NEKOBT_DEFAULT_URL = "https://nekobt.to";
 export const TOKYOTOSHO_DEFAULT_URL = "https://www.tokyotosho.info";
 /** TokyoTosho categories searched by default: 1 anime, 11 batch */
 export const TOKYOTOSHO_DEFAULT_CATEGORIES: readonly number[] = [1, 11];
+
+/** kinds whose default timeout differs from SOURCE_TIMEOUT_DEFAULT_MS */
+export const SOURCE_TIMEOUT_DEFAULTS: Partial<Record<SourceKind, number>> = {
+  "torrent-db": TORRENT_DB_TIMEOUT_DEFAULT_MS,
+};
+
+/** a source's timeout when its config sets none */
+export function defaultSourceTimeoutMs(kind: SourceKind): number {
+  return SOURCE_TIMEOUT_DEFAULTS[kind] ?? SOURCE_TIMEOUT_DEFAULT_MS;
+}
 
 export type SourceConfigOf<K extends SourceKind> = z.infer<(typeof SOURCE_CONFIG_SCHEMAS)[K]>;
 export type SourceConfig = SourceConfigOf<SourceKind>;

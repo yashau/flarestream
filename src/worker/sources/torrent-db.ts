@@ -14,7 +14,7 @@
  * those whose files name no episode and whose titles may hold it; torrents known to hold
  * only other episodes are dropped. One request per search, none while cached.
  */
-import { SOURCE_TIMEOUT_DEFAULT_MS } from "@shared/sources.ts";
+import { defaultSourceTimeoutMs } from "@shared/sources.ts";
 import type { MediaMeta, SourceResult } from "../core/types.ts";
 import { coversEpisode, isSeriesRelease } from "../engine/match.ts";
 import { parseRelease } from "../engine/title.ts";
@@ -174,7 +174,8 @@ export function selectTorrentDbEpisode(
 export const createTorrentDbSource: SourceFactory<"torrent-db"> = (config, _secret, ctx, spec) => {
   const base = config.url.trim().replace(/\/+$/, "");
   const host = new URL(base).host;
-  const timeoutMs = config.timeoutMs ?? SOURCE_TIMEOUT_DEFAULT_MS;
+  // a show's whole list is large: the default is the longest allowed
+  const timeoutMs = config.timeoutMs ?? defaultSourceTimeoutMs("torrent-db");
   const cooldown = sourceCooldown(ctx, spec.name, host);
 
   /** the entries for an IMDb id (a film, or a whole show), cached */

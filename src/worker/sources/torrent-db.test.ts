@@ -1,5 +1,7 @@
+import { SOURCE_CONFIG_SCHEMAS } from "@shared/sources.ts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { json } from "./fetch-mock.ts";
+import { sourceTimeoutMs } from "./load.ts";
 import { createSource } from "./registry.ts";
 import {
   movieMeta,
@@ -221,6 +223,15 @@ describe("torrent-db source", () => {
     const before = calls.length;
     expect(await message()).toContain("paused");
     expect(calls).toHaveLength(before);
+  });
+
+  it("waits up to 15 s by default (a show's list is large), or the configured timeout", () => {
+    expect(sourceTimeoutMs({ kind: "torrent-db", config: URL_CONFIG })).toBe(15_000);
+    expect(sourceTimeoutMs({ kind: "torrent-db", config: { timeoutMs: 3_000 } })).toBe(3_000);
+    expect(sourceTimeoutMs({ kind: "yts", config: {} })).toBe(8_000);
+    const schema = SOURCE_CONFIG_SCHEMAS["torrent-db"];
+    expect(schema.shape.timeoutMs.description).toContain("default 15000");
+    expect(schema.safeParse({ url: URL_CONFIG.url, timeoutMs: 20_000 }).success).toBe(false);
   });
 
   it("rejects an odd answer and settings without a URL", async () => {
