@@ -56,6 +56,21 @@ describe("anime catalogs", () => {
     noRetiredHosts(f);
   });
 
+  it("starts finished pages fresh on every deploy (never older code's pages)", async () => {
+    let rows = [malNode(1001, { alternative_titles: { en: "Old Code's Pick" } })];
+    const f = fakeCtx((u) => route(rows)(u, null), { keys: MAL_KEY });
+    const names = async () =>
+      (await animeCatalogs.list(query("fs.anime.trending"), f.ctx)).metas.map((m) => m.name);
+    f.ctx.deployVersion = "version-1";
+    expect(await names()).toEqual(["Old Code's Pick"]);
+    rows = [malNode(1002, { alternative_titles: { en: "New Code's Pick" } })];
+    expect(await names()).toEqual(["Old Code's Pick"]);
+    expect(malCalls(f)).toHaveLength(1);
+    f.ctx.deployVersion = "version-2";
+    expect(await names()).toEqual(["New Code's Pick"]);
+    expect(malCalls(f)).toHaveLength(2);
+  });
+
   it("falls back to Kitsu's airing shows since last year for Trending (no long runners)", async () => {
     for (const keys of [MAL_KEY, {}]) {
       resetAnimeStore();
