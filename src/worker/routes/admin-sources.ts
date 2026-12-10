@@ -73,10 +73,34 @@ const ANIME_TEST_SAMPLE: SourceTestSample = {
   },
 };
 
+/**
+ * a TV episode for the series-only kinds (EZTV lists this show under its IMDb id, and the
+ * episode sits on the second page of its list)
+ */
+const SERIES_TEST_SAMPLE: SourceTestSample = {
+  meta: {
+    type: "series",
+    imdbId: "tt11280740",
+    tmdbId: 95396,
+    title: "Severance",
+    aliases: [],
+    year: 2022,
+  },
+  req: {
+    type: "series",
+    rawId: "tt11280740:1:1",
+    imdbId: "tt11280740",
+    tmdbId: null,
+    season: 1,
+    episode: 1,
+  },
+};
+
 /** per-kind sample search for /test; kinds not listed search SOURCE_TEST_META (a film) */
 export const SOURCE_TEST_SAMPLES: Partial<Record<SourceKind, SourceTestSample>> = {
   nyaa: ANIME_TEST_SAMPLE,
   seadex: ANIME_TEST_SAMPLE,
+  eztv: SERIES_TEST_SAMPLE,
 };
 
 function testSample(kind: SourceKind): SourceTestSample {
