@@ -245,13 +245,14 @@ describe("animetosho source", () => {
     const src = createSource(spec("animetosho"), ctx);
     const out = await src.search({ ...meta, anidbId: 18886 }, req, signal());
     expect(out.map((r) => r.infoHash)).toEqual([H2]);
-    // no id index here, so the entry's own episode number is unknown: absolute, then TVDB
-    expect(calls.map((c) => c.url.searchParams.get("q"))).toEqual([
-      "33",
-      "05",
+    // no id index here, so the entry's own episode number is unknown: absolute, then TVDB.
+    // Each stage's queries run in parallel, so only the stages are ordered, not the queries.
+    const qs = calls.map((c) => c.url.searchParams.get("q"));
+    expect(qs.slice(0, 2).sort()).toEqual(["05", "33"]);
+    expect(qs.slice(2).sort()).toEqual([
+      "Frieren Beyond Journey s End 33",
       "Sousou no Frieren 33",
       "Sousou no Frieren S02E05",
-      "Frieren Beyond Journey s End 33",
     ]);
   });
 
