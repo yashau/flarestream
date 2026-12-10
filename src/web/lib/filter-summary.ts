@@ -5,6 +5,7 @@ import {
   RESOLUTION_LABELS,
   TRASH_SOURCES,
 } from "./filter-labels.ts";
+import { summarizeBrowse } from "./browse-settings.ts";
 import { languageChipLabel } from "./language-choices.ts";
 
 const KNOWN_RESOLUTIONS = RESOLUTIONS.filter((r) => r !== "unknown");
@@ -88,6 +89,7 @@ export function summarizeFilters(f: FilterProfile): string[] {
   if (rules > 0) parts.push(rules === 1 ? "1 language rule" : `${rules} language rules`);
 
   if (f.libraryCatalog === false) parts.push("No library catalog");
+  parts.push(...summarizeBrowse(f.browse));
   parts.push(`Top ${f.maxResults}`);
   if ((f.maxPerLanguage ?? 0) > 0) parts.push(`${f.maxPerLanguage} per language`);
   return parts;

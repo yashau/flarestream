@@ -54,7 +54,7 @@ export function FiltersTab({ addon }: { addon: Addon }) {
           </Button>
         </div>
 
-        <FilterEditor form={form} fields="filters" />
+        <FilterEditor form={form} fields="filters" addonId={addon.id} />
 
         <form.Subscribe
           selector={(s) => ({
