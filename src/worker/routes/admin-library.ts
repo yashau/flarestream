@@ -20,6 +20,7 @@ import { apiError, isoNow, parseBody, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
 import { accountDto } from "./dto.ts";
 import { loadOwnership, ownerRef, usableAccounts, visibleAccount } from "./ownership.ts";
+import { guardRootAccount } from "./root-accounts.ts";
 
 export { templateRoutes } from "./admin-templates.ts";
 
@@ -59,6 +60,8 @@ export function accountRoutes(sc: ServerCtx) {
     const repo = sc.repo(c.env);
     const owner = await ownerForCreate(c, repo, body.data.ownerUserId);
     if (!owner.ok) return apiError(c, owner.status, owner.error);
+    const forRoot = guardRootAccount(c, owner, "add");
+    if (forRoot) return forRoot;
     let rec: AccountRecord;
     try {
       rec = await sealNewAccount(
@@ -85,6 +88,8 @@ export function accountRoutes(sc: ServerCtx) {
     const repo = sc.repo(c.env);
     const cur = await visibleAccount(c, repo, c.req.param("id"));
     if (!cur) return apiError(c, 404, "account not found");
+    const locked = guardRootAccount(c, cur, "edit");
+    if (locked) return locked;
     const body = await parseBody(c, updateAccountSchema);
     if (!body.ok) return body.res;
     const patch = body.data;
@@ -129,7 +134,10 @@ export function accountRoutes(sc: ServerCtx) {
   r.delete("/:id", async (c) => {
     const repo = sc.repo(c.env);
     const id = c.req.param("id");
-    if (!(await visibleAccount(c, repo, id))) return apiError(c, 404, "account not found");
+    const cur = await visibleAccount(c, repo, id);
+    if (!cur) return apiError(c, 404, "account not found");
+    const locked = guardRootAccount(c, cur, "delete");
+    if (locked) return locked;
     const used = await repo.countAddonsUsingAccount(id);
     if (used > 0) {
       return apiError(c, 409, `account is used by ${used} addon${used === 1 ? "" : "s"}`);
@@ -140,9 +148,10 @@ export function accountRoutes(sc: ServerCtx) {
 
   r.post("/:id/test", async (c) => {
     const repo = sc.repo(c.env);
-    if (!(await visibleAccount(c, repo, c.req.param("id")))) {
-      return apiError(c, 404, "account not found");
-    }
+    const cur = await visibleAccount(c, repo, c.req.param("id"));
+    if (!cur) return apiError(c, 404, "account not found");
+    const locked = guardRootAccount(c, cur, "test");
+    if (locked) return locked;
     const opened = await openAccount(c.env, repo, c.req.param("id"));
     if (!opened.ok) {
       if (opened.message === "debrid account not found")

@@ -343,10 +343,10 @@ export class D1Repo implements Repo {
         .prepare(
           `SELECT a.* FROM debrid_accounts a
            JOIN users u ON u.id = ?1 AND u.disabled = 0
-           WHERE a.id = ?2 AND (a.owner_user_id = ?1 OR EXISTS (
+           WHERE a.id = ?2 AND (a.owner_user_id = ?1 OR ?1 = ?3 OR EXISTS (
              SELECT 1 FROM user_debrid_grants g WHERE g.user_id = ?1 AND g.account_id = ?2))`,
         )
-        .bind(userId, accountId)
+        .bind(userId, accountId, BOOTSTRAP_USER_ID)
         .first<AccountRow>();
     } catch (err) {
       // a deploy ahead of migration 0016 must not fail every stream request

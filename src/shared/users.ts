@@ -86,7 +86,9 @@ export interface User {
    * true for the root admin: the bootstrap user (id "bootstrap", claimed by
    * BOOTSTRAP_ADMIN_EMAIL or the first sign-in). It cannot be deleted, disabled or demoted,
    * other admins cannot change its nickname (409 ROOT_PROTECTED_CODE), and it always stays in
-   * the Access policy. Hide those controls for it. Absent or false for everyone else.
+   * the Access policy. It may use every debrid account without grants, so its grants cannot be
+   * edited (409 ROOT_PROTECTED_CODE). Its debrid accounts are managed by it alone
+   * (DebridAccount.rootOwned). Hide those controls for it. Absent or false for everyone else.
    */
   root?: boolean;
 }
@@ -140,7 +142,10 @@ export interface UsableAccount {
   id: string;
   name: string;
   provider: DebridProviderId;
-  /** "own": the user's account; "granted": an admin's account they may use */
+  /**
+   * "own": the user's account; "granted": someone else's account they may use (a grant; for
+   * the root admin, who may use every account without grants, any other account)
+   */
   access: "own" | "granted";
   /** addonCount >= maxAddons: a new addon cannot go on it */
   full: boolean;

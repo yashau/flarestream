@@ -236,7 +236,9 @@ export class MemoryRepo implements Repo {
     const acc = this.accounts.get(accountId);
     if (!user || user.disabled || !acc) return null;
     const granted = this.grants.some((g) => g.userId === userId && g.accountId === accountId);
-    return acc.ownerUserId === userId || granted ? { ...acc } : null;
+    // the root admin may use every account (owner decision)
+    const root = userId === BOOTSTRAP_USER_ID;
+    return acc.ownerUserId === userId || root || granted ? { ...acc } : null;
   }
   async setDefaultTemplate(id: string | null) {
     for (const t of this.templates.values()) t.isDefault = t.id === id;

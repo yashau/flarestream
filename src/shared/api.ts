@@ -56,6 +56,12 @@ export interface DebridAccount {
   owner?: OwnerRef;
   /** admins: ids of the users this account is granted to; [] when the caller is a user */
   grantedTo?: string[];
+  /**
+   * Owned by the root admin (User.root). Only the root may edit, re-key, test, clean up or
+   * delete it, or grant / revoke it for anyone (PATCH /api/users/:id grants included); anyone
+   * else gets 409 ROOT_PROTECTED_CODE. Lock those controls unless the caller is the root.
+   */
+  rootOwned?: boolean;
 }
 
 export const MAX_ADDONS_LIMIT = 100;
