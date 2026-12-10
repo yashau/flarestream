@@ -305,6 +305,7 @@ const BROWSE_META: Full<MetaDetail> = {
     writers: [PERSON],
     certification: "TV-MA",
     certificationLocal: "16",
+    certifications: { US: "TV-MA", DE: "16" },
     seasonPosters: ["s"],
     ratings: { imdb: "9.5" },
   },
@@ -446,7 +447,7 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
   [
     META_KV_PREFIX,
     [{ meta: BROWSE_META, ttlSeconds: 1 } satisfies Full<BrowseCachedMeta>],
-    { "browse:meta:v1:": "debe7ec17dd62578" },
+    { "browse:meta:v1:": "debe7ec17dd62578", "browse:meta:v2:": "48366d4a3c08ec81" },
   ],
   [
     BROWSE_CATALOG_EDGE_NS,
