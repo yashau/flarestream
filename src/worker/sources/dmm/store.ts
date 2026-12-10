@@ -136,14 +136,18 @@ export class DmmStore {
       .run();
   }
 
-  /** Torrents whose title key is one of `keys` (at most `limit`, largest first). */
+  /**
+   * Torrents whose title key is one of `keys` (at most `limit`, largest first, ties by hash).
+   * One arm per key, each read from dmm_torrents_title_size already in (size DESC, hash)
+   * order, so SQLite merges the arms and stops at the limit: at most about `limit` index
+   * entries are read however many rows a title has (an IN list would read them all and sort).
+   */
   async searchKeys(keys: string[], limit: number): Promise<DmmRow[]> {
     const unique = [...new Set(keys.filter(Boolean))].slice(0, MAX_PARAMS - 1);
     if (unique.length === 0) return [];
+    const arm = "SELECT hash, title, size, year FROM dmm_torrents WHERE title_key = ?";
     const { results } = await this.db
-      .prepare(
-        `SELECT hash, title, size, year FROM dmm_torrents WHERE title_key IN (${unique.map(() => "?").join(",")}) ORDER BY size DESC LIMIT ?`,
-      )
+      .prepare(`${unique.map(() => arm).join(" UNION ALL ")} ORDER BY size DESC, hash LIMIT ?`)
       .bind(...unique, limit)
       .all<DmmRow>();
     return results;
