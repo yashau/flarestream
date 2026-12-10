@@ -2,7 +2,8 @@
  * TorBox (https://api.torbox.app/v1/api, Authorization: Bearer <key>). See torbox-api.ts
  * for the API facts this relies on.
  *
- * Resolve flow: link cache → mylist (bypass_cache) → queued list → createtorrent with
+ * Resolve flow: link cache → mylist (bypass_cache, files=false; the one matching torrent
+ * is then read by id for its files) → queued list → createtorrent with
  * add_only_if_cached (free of the hourly budget) → only if the caller allows uncached
  * playback and our budget has room: a real (uncached) add. Ready means
  * download_finished && download_present. requestdl is called server-side with
@@ -202,9 +203,15 @@ export function createTorboxProvider(
     return files;
   }
 
+  /**
+   * The account's torrents WITHOUT their files: with files, season packs make this body
+   * large and slow enough to time out. Files come from getTorrent(id) when needed.
+   */
   async function myList(): Promise<TorboxTorrent[]> {
     const list = await orNotFound(
-      call<TorboxTorrent[] | null>("/torrents/mylist", { query: { bypass_cache: "true" } }),
+      call<TorboxTorrent[] | null>("/torrents/mylist", {
+        query: { bypass_cache: "true", files: "false" },
+      }),
     );
     return Array.isArray(list) ? list : [];
   }
@@ -359,6 +366,10 @@ export function createTorboxProvider(
         progress: typeof p === "number" ? Math.round(p * 1000) / 10 : null,
         ...(queued ? { queued: true } : {}),
       };
+    }
+    if (!torrent.files?.length) {
+      // found in the file-less list: read just this torrent, with its files
+      torrent = (await getTorrent(torrent.id)) ?? torrent;
     }
     const files = torrentFiles(torrent);
     // TorBox ids are TorBox's own: never use the hint as an id, map it by name/size.

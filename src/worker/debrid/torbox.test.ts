@@ -259,6 +259,27 @@ describe("TorBox resolve: links", () => {
     }
   });
 
+  it("scans mylist without files, then reads only the matching torrent by id for its files", async () => {
+    const calls = mockFetch(
+      route({
+        [MYLIST]: (req) =>
+          req.url.searchParams.get("id") === "42"
+            ? ok(torrent())
+            : ok([torrent({ hash: H2, id: 7, files: null }), torrent({ files: null })]),
+        [REQUESTDL]: (req) => ok(`https://cdn.example/${req.url.searchParams.get("file_id")}`),
+      }),
+    );
+    expect(await createTorboxProvider(KEY, { selectFile }).resolve(target())).toEqual({
+      status: "ok",
+      url: "https://cdn.example/9",
+      filename: "Show.S01E02.mkv",
+    });
+    const lists = calls.filter((c) => c.url.pathname.endsWith("/mylist"));
+    expect(lists.map((c) => c.url.searchParams.get("id"))).toEqual([null, "42"]);
+    expect(lists[0]?.url.searchParams.get("files")).toBe("false");
+    expect(mylistBypass(calls)).toBe(true);
+  });
+
   it("finds a torrent already in the account under one of its alternative hashes", async () => {
     const calls = mockFetch(
       route({
