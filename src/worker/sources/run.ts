@@ -2,7 +2,8 @@
  * Runs every loaded source of one search in parallel over one connection pool, each with
  * its own time limit inside the overall budget, then merges the results across sources
  * (merge.ts). A failing or slow source only costs its own results: the search answers by
- * the budget with what the others found.
+ * the budget with what the others found. startSources also lets the caller read what the
+ * finished sources found while the others still run (the stream route's deadline).
  *
  * Two kinds of source are not asked at all: an anime-only one when the request is not anime
  * (anime-gate.ts; left out of the runs), and one whose site stopped answering in an earlier
