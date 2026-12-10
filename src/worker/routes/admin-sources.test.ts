@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { Source, SourceTestResult } from "@shared/sources.ts";
 import { decryptSecret } from "../lib/crypto.ts";
-import { secretHint } from "./admin-sources.ts";
+import { secretHint, SOURCE_TEST_META, SOURCE_TEST_SAMPLES } from "./admin-sources.ts";
 import { harness, INDEXER_SOURCE_ID, seedAddon, TEST_ENCRYPTION_KEY } from "./test-fakes.ts";
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 
@@ -77,6 +77,17 @@ describe("/api/sources: last test and deletion", () => {
     expect(t?.updatedAt).not.toBe(at);
     const [addon] = await h.repo.listAddons();
     expect(addon?.filters.sources).toEqual(["kept"]);
+  });
+});
+
+describe("/test film sample", () => {
+  it("carries the film's Russian and Brazilian titles for the localized sources", () => {
+    expect(SOURCE_TEST_SAMPLES.rutor).toBeUndefined();
+    expect(SOURCE_TEST_SAMPLES.comando).toBeUndefined();
+    expect(SOURCE_TEST_META.localTitles).toEqual({
+      "ru-RU": "Побег из Шоушенка",
+      "pt-BR": "Um Sonho de Liberdade",
+    });
   });
 });
 
