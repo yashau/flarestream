@@ -248,12 +248,15 @@ describe("animetosho source", () => {
     // no id index here, so the entry's own episode number is unknown: absolute, then TVDB.
     // Each stage's queries run in parallel, so only the stages are ordered, not the queries.
     const qs = calls.map((c) => c.url.searchParams.get("q"));
-    expect(qs.slice(0, 2).sort()).toEqual(["05", "33"]);
-    expect(qs.slice(2).sort()).toEqual([
-      "Frieren Beyond Journey s End 33",
-      "Sousou no Frieren 33",
-      "Sousou no Frieren S02E05",
-    ]);
+    expect(qs).toHaveLength(5);
+    expect(new Set(qs.slice(0, 2))).toEqual(new Set(["05", "33"]));
+    expect(new Set(qs.slice(2))).toEqual(
+      new Set([
+        "Frieren Beyond Journey s End 33",
+        "Sousou no Frieren 33",
+        "Sousou no Frieren S02E05",
+      ]),
+    );
   });
 
   it("reads a second page only after a full one, and caches pages", async () => {
