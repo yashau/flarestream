@@ -221,6 +221,66 @@ export async function kitsuAnime(ctx: FetchCtx, kitsuId: number): Promise<KitsuA
   };
 }
 
+/** most characters a meta lists */
+export const MAX_CAST = 12;
+
+/** One character of an anime with its Japanese voice actor (the cast of an anime meta). */
+export interface AnimeCredit {
+  /** the voice actor, else the character */
+  name: string;
+  character: string;
+  photo?: string;
+}
+
+interface CastingRow {
+  relationships?: {
+    character?: { data?: { id?: string } | null };
+    person?: { data?: { id?: string } | null };
+  };
+}
+
+interface CastIncluded {
+  id?: string;
+  type?: string;
+  attributes?: {
+    canonicalName?: string | null;
+    name?: string | null;
+    image?: { original?: string; large?: string } | null;
+  };
+}
+
+/**
+ * The featured characters with their Japanese voice actors (GET /castings, one request).
+ * Kitsu stopped adding characters around 2018: newer shows have none ([]).
+ */
+export async function kitsuCast(ctx: FetchCtx, kitsuId: number): Promise<AnimeCredit[]> {
+  const body = await get<{ data?: CastingRow[]; included?: CastIncluded[] }>(ctx, "/castings", {
+    "filter[media_type]": "Anime",
+    "filter[media_id]": String(kitsuId),
+    "filter[is_character]": "true",
+    "filter[language]": "Japanese",
+    sort: "-featured",
+    "page[limit]": String(MAX_CAST),
+    include: "character,person",
+    "fields[castings]": "featured,character,person",
+    "fields[characters]": "canonicalName,image",
+    "fields[people]": "name",
+  });
+  const byKey = new Map((body?.included ?? []).map((i) => [`${i.type}:${i.id}`, i]));
+  const out: AnimeCredit[] = [];
+  const seen = new Set<string>();
+  for (const row of body?.data ?? []) {
+    const c = byKey.get(`characters:${row.relationships?.character?.data?.id}`)?.attributes;
+    const character = c?.canonicalName?.trim();
+    if (!character || seen.has(character)) continue;
+    seen.add(character);
+    const actor = byKey.get(`people:${row.relationships?.person?.data?.id}`)?.attributes?.name;
+    const photo = c?.image?.large ?? c?.image?.original;
+    out.push({ name: actor?.trim() || character, character, ...(photo ? { photo } : {}) });
+  }
+  return out;
+}
+
 interface EpisodeRow {
   attributes?: {
     number?: number | null;

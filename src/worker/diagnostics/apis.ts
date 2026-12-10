@@ -165,24 +165,10 @@ export function apiProbes(env: AppEnv, nowMs: number): Probe[] {
       },
     },
     {
-      name: "jikan",
-      label: "Jikan",
-      group: "catalogs",
-      usedFor: "anime catalogs without a MAL client id",
-      hosts: ["api.jikan.moe"],
-      key: null,
-      async run(ctx) {
-        const body = await ctx.json<{ data?: { title?: unknown } }>(
-          `https://api.jikan.moe/v4/anime/${COWBOY_BEBOP.mal}`,
-        );
-        return expectTitle(body?.data?.title, COWBOY_BEBOP.title);
-      },
-    },
-    {
       name: "kitsu",
       label: "Kitsu",
       group: "catalogs",
-      usedFor: "anime catalogs, episodes and anime id mapping",
+      usedFor: "anime catalogs, details, characters, episodes and anime id mapping",
       hosts: ["kitsu.io"],
       key: null,
       async run(ctx) {

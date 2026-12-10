@@ -24,7 +24,8 @@ import {
   type CachedPage as BrowseCachedPage,
 } from "./browse/cache.ts";
 import type { KitsuAnime, KitsuEpisode } from "./browse/anime/kitsu.ts";
-import type { AnimeCredit } from "./browse/anime/mal.ts";
+import type { AnimeCredit } from "./browse/anime/kitsu.ts";
+import type { MalDetails } from "./browse/anime/mal.ts";
 import type { AnimePage } from "./browse/anime/catalogs.ts";
 import { ANIME_KV_PREFIX, type DownMarker, type StoredEntry } from "./browse/anime/store.ts";
 import { RATING_SOURCES } from "@shared/browse.ts";
@@ -621,17 +622,22 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
       { at: 1, fresh: 1, v: [{ name: "n", character: "c", photo: "p" }] } satisfies Full<
         StoredEntry<AnimeCredit[]>
       >,
+      {
+        at: 1,
+        fresh: 1,
+        v: { title: "t", genres: ["g"], status: "s", episodes: 1, rating: "r" },
+      } satisfies Full<StoredEntry<MalDetails>>,
       { until: 1 } satisfies Full<DownMarker>,
     ],
     // v2: entries carry their own freshness, pages a "partial" flag; hosts marked down
     // v3: Kitsu entries carry genres; MyAnimeList characters (Jikan)
-    // v4: no AniList answers; Kitsu entries carry age rating, next release, MyAnimeList id;
-    // MyAnimeList aired counts
+    // v4: no AniList or Jikan answers; Kitsu entries carry age rating, next release,
+    // MyAnimeList id; Kitsu characters; MyAnimeList details; TMDB aired counts
     {
       "browse:anime:v1:": "32bb0d3d0e6778b2",
       "browse:anime:v2:": "56835f188076ab71",
       "browse:anime:v3:": "2f244332dd204220",
-      "browse:anime:v4:": "c4a3af1a731e8bbe",
+      "browse:anime:v4:": "69e36c057d6bc7f9",
     },
   ],
   [
