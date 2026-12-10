@@ -8,3 +8,8 @@ allowBuilds:
   "@tanstack/react-router": false
   "@tanstack/router-plugin": false
   workerd: true
+permissions:
+  "@tanstack/react-router":
+    skills: false
+  "@tanstack/router-plugin":
+    skills: false
