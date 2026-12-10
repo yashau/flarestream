@@ -1,6 +1,6 @@
 /**
  * Internal contracts between the Worker modules:
- *   meta (TMDB/IMDb)  ->  sources (Prowlarr)  ->  engine (parse/filter/sort)  ->  debrid  ->  routes
+ *   meta (TMDB/IMDb)  ->  sources (Torznab, …)  ->  engine (parse/filter/sort)  ->  debrid  ->  routes
  * Extend additively; agents working in parallel depend on these shapes.
  */
 import type { AudioTag, Codec, Resolution, Source, VisualTag } from "@shared/filters.ts";
@@ -93,7 +93,7 @@ export interface ParsedRelease {
   airDate?: string | null;
 }
 
-/** A raw torrent result from a source (Prowlarr, ...). */
+/** A raw torrent result from a source (Torznab, Stremio addon, ...). */
 export interface SourceResult {
   /** 40-char lowercase hex info hash; null when it must still be resolved (see sources). */
   infoHash: string | null;
@@ -124,7 +124,7 @@ export interface SourceProvider {
 
 /** A configured source, loaded and decrypted for one search (see src/worker/sources/registry.ts). */
 export interface SourceSpec {
-  /** D1 id, or "env:prowlarr" / "builtin:learned" */
+  /** D1 id, or "builtin:learned" */
   id: string;
   kind: SourceKind;
   /** owner-chosen display name, shown in warnings and stream descriptions */
@@ -323,14 +323,6 @@ export interface EngineApi {
   formatStream(candidate: Candidate, ctx: FormatContext): StremioStream;
 }
 
-export interface ProwlarrConfig {
-  url: string;
-  apiKey: string;
-  /** optional Cloudflare Access service token for a tunnelled Prowlarr */
-  accessClientId?: string;
-  accessClientSecret?: string;
-}
-
 /**
  * Integration factories (implemented in src/worker/meta, sources, debrid).
  * The server wires these through AppDeps; keep signatures stable.
@@ -347,11 +339,6 @@ export interface IntegrationFactories {
     tvdbPin?: string;
     cache?: KVNamespace;
   }): MetaProvider;
-  createProwlarrSource(
-    cfg: ProwlarrConfig,
-    /** id: provider id; fetch: the search's pooled fetch; timeoutMs per request */
-    opts?: { id?: string; fetch?: typeof fetch; timeoutMs?: number },
-  ): SourceProvider;
   /** any configured source, through the registry (src/worker/sources/registry.ts); throws on bad config */
   createSource(spec: SourceSpec, ctx: SourceContext): SourceProvider;
   /**
@@ -369,7 +356,7 @@ export interface IntegrationFactories {
   /** fill infoHash from magnet / downloadUrl (.torrent or magnet redirect); drops unresolvable; bounded concurrency */
   resolveInfoHashes(
     results: SourceResult[],
-    opts: { limit: number; signal: AbortSignal; prowlarr?: ProwlarrConfig },
+    opts: { limit: number; signal: AbortSignal },
   ): Promise<SourceResult[]>;
   createDebridProvider(
     provider: DebridProviderId,

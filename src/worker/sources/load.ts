@@ -1,11 +1,9 @@
 /**
- * Which sources one search uses: the built-in learned database (always, first), the
- * Prowlarr from Worker secrets (when configured) and every enabled D1 source, narrowed to
- * the addon's FilterProfile.sources when it names any. Secrets are decrypted here, for
+ * Which sources one search uses: the built-in learned database (always, first) and every
+ * enabled D1 source, narrowed to the addon's FilterProfile.sources when it names any. Secrets are decrypted here, for
  * this search only, and never logged.
  */
 import {
-  ENV_PROWLARR_SOURCE_ID,
   LEARNED_SOURCE_ID,
   SOURCE_TIMEOUT_DEFAULT_MS,
   type Source,
@@ -19,26 +17,23 @@ import type {
 } from "../core/types.ts";
 import type { SourceRecord } from "../db/source-store.ts";
 import { decryptSecret } from "../lib/crypto.ts";
-import { prowlarrConfig, type AppEnv } from "../lib/env.ts";
+import type { AppEnv } from "../lib/env.ts";
 import { LEARNED_ORIGIN } from "./learned.ts";
 
 export interface LoadedSource {
   spec: SourceSpec;
-  /** short label for warnings / counts: "learned", "Prowlarr", "torznab:Jackett" */
+  /** short label for warnings / counts: "learned", "torznab:Jackett" */
   label: string;
   /** per-source time limit inside the overall search budget */
   timeoutMs: number;
   create(ctx: SourceContext): SourceProvider;
 }
 
-/** the Prowlarr from Worker secrets keeps its old name in messages */
-export const ENV_PROWLARR_NAME = "Prowlarr";
 /** display name of the built-in learned source (its short label stays "learned") */
 export const LEARNED_SOURCE_NAME = "Learned hashes";
 
-export function sourceLabel(spec: Pick<SourceSpec, "id" | "kind" | "name">): string {
+export function sourceLabel(spec: Pick<SourceSpec, "kind" | "name">): string {
   if (spec.kind === "learned") return LEARNED_ORIGIN;
-  if (spec.id === ENV_PROWLARR_SOURCE_ID) return ENV_PROWLARR_NAME;
   return `${spec.kind}:${spec.name}`;
 }
 
@@ -84,24 +79,6 @@ export async function loadSources(opts: {
 
   if (opts.learned) out.push(registered(LEARNED_SPEC));
 
-  const prowlarr = prowlarrConfig(env);
-  if (prowlarr && pick(ENV_PROWLARR_SOURCE_ID)) {
-    const spec: SourceSpec = {
-      id: ENV_PROWLARR_SOURCE_ID,
-      kind: "prowlarr",
-      name: ENV_PROWLARR_NAME,
-      config: { url: prowlarr.url },
-      secret: null,
-    };
-    out.push({
-      spec,
-      label: sourceLabel(spec),
-      timeoutMs: SOURCE_TIMEOUT_DEFAULT_MS,
-      create: (ctx) =>
-        integrations.createProwlarrSource(prowlarr, { id: spec.id, fetch: ctx.fetch }),
-    });
-  }
-
   for (const rec of opts.records ?? []) {
     if (!rec.enabled || !pick(rec.id) || rec.kind === "learned") continue;
     let secret: string | null = null;
@@ -122,7 +99,6 @@ export async function loadSources(opts: {
 
 /** The admin list: implicit sources first (read-only), then the stored ones. */
 export function sourceDtos(
-  env: AppEnv,
   records: SourceRecord[],
   /** last tests of the implicit sources (they have no D1 row), by id */
   implicitTests: Record<string, SourceLastTest | null> = {},
@@ -144,24 +120,6 @@ export function sourceDtos(
       lastTest: null,
     },
   ];
-  const prowlarr = prowlarrConfig(env);
-  if (prowlarr) {
-    implicit.push({
-      id: ENV_PROWLARR_SOURCE_ID,
-      kind: "prowlarr",
-      name: `${ENV_PROWLARR_NAME} (from Worker secrets)`,
-      enabled: true,
-      position: -1,
-      config: { url: prowlarr.url },
-      keyHint: prowlarr.apiKey.slice(-4),
-      hasSecret: true,
-      origin: "env",
-      readOnly: true,
-      createdAt: null,
-      updatedAt: null,
-      lastTest: null,
-    });
-  }
   for (const s of implicit) s.lastTest = implicitTests[s.id] ?? null;
   return [...implicit, ...records.map(sourceDto)];
 }

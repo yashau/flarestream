@@ -4,7 +4,7 @@
  * - `t=caps` tells which search modes and parameters the endpoint supports; it is cached in
  *   KV (TORZNAB_CAPS_TTL_S). Without caps we assume plain `t=search` only.
  * - ID searches (`t=movie` / `t=tvsearch` with imdbid, tvdbid, season, ep) when supported,
- *   plus free-text `t=search` queries like the Prowlarr ones (title + year / SxxEyy / Sxx).
+ *   plus free-text `t=search` queries (title + year / SxxEyy / Sxx).
  * - Items: title, size, seeders / infohash / magneturl from torznab:attr, else the magnet or
  *   .torrent link (resolved later by the pipeline's hash resolution).
  * The API key travels in the query string, so it never appears in errors (lib/http.ts).
@@ -13,7 +13,7 @@ import type { MediaMeta, MediaRequest, SourceResult } from "../core/types.ts";
 import { fetchText, HttpError } from "../lib/http.ts";
 import { sha256Hex } from "../lib/kv-cache.ts";
 import { infoHashFromMagnet, normalizeInfoHash } from "./infohash.ts";
-import { searchTitle } from "./prowlarr.ts";
+import { searchTitle } from "./source-helpers.ts";
 import type { SourceFactory } from "./registry.ts";
 import {
   parseTorznabCaps,
@@ -28,8 +28,8 @@ export const TORZNAB_DEFAULT_TIMEOUT_MS = 8_000;
 /** result cap asked of the endpoint per query */
 export const TORZNAB_LIMIT = 100;
 /**
- * Send IMDb ids with their "tt" prefix. The Newznab spec uses bare digits, but Jackett,
- * Prowlarr and BitMagnet accept the prefixed form and some only that one.
+ * Send IMDb ids with their "tt" prefix. The Newznab spec uses bare digits, but Jackett
+ * and BitMagnet accept the prefixed form and some only that one.
  */
 export const TORZNAB_IMDB_WITH_TT = true;
 

@@ -98,7 +98,7 @@ export function parseTorznabItems(xml: string): TorznabItem[] {
       if (name && value !== undefined && !attrs.has(name)) attrs.set(name, value);
     }
     const enclosure = tagAttrs(body, "enclosure");
-    const indexerAttrs = tagAttrs(body, "jackettindexer") ?? tagAttrs(body, "prowlarrindexer");
+    const indexerAttrs = tagAttrs(body, "jackettindexer");
     items.push({
       title,
       guid: tagText(body, "guid"),
@@ -109,11 +109,7 @@ export function parseTorznabItems(xml: string): TorznabItem[] {
         toNumber(enclosure?.get("length")),
       enclosureUrl: enclosure?.get("url") ?? null,
       attrs,
-      indexer:
-        tagText(body, "jackettindexer") ??
-        tagText(body, "prowlarrindexer") ??
-        indexerAttrs?.get("id") ??
-        null,
+      indexer: tagText(body, "jackettindexer") ?? indexerAttrs?.get("id") ?? null,
     });
   }
   return items;

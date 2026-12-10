@@ -1,6 +1,6 @@
 /**
- * Source registry: kind → factory. Every configured source (D1 `sources` rows, the Prowlarr
- * from Worker secrets, the built-in learned database) becomes a SourceProvider here.
+ * Source registry: kind → factory. Every configured source (D1 `sources` rows and the built-in
+ * learned database) becomes a SourceProvider here.
  *
  * Adding a kind: extend SOURCE_KINDS / SOURCE_CONFIG_SCHEMAS / SOURCE_KIND_INFO in
  * src/shared/sources.ts, export `const createXxxSource: SourceFactory<"xxx"> = (config, secret,
@@ -21,7 +21,6 @@ import { createDebridLibrarySource } from "./debrid-library.ts";
 import { createDmmSource } from "./dmm/source.ts";
 import { createLearnedSource } from "./learned.ts";
 import { createNyaaSource } from "./nyaa.ts";
-import { createConfiguredProwlarrSource } from "./prowlarr.ts";
 import { createSeadexSource } from "./seadex.ts";
 import { createStremioAddonSource } from "./stremio-addon.ts";
 import { createTorboxSearchSource } from "./torbox-search.ts";
@@ -52,7 +51,6 @@ export const SOURCE_FACTORIES: Record<SourceKind, AnyFactory> = {
   dmm: defineSource("dmm", createDmmSource),
   learned: defineSource("learned", createLearnedSource),
   nyaa: defineSource("nyaa", createNyaaSource),
-  prowlarr: defineSource("prowlarr", createConfiguredProwlarrSource),
   seadex: defineSource("seadex", createSeadexSource),
   "stremio-addon": defineSource("stremio-addon", createStremioAddonSource),
   "torbox-search": defineSource("torbox-search", createTorboxSearchSource),

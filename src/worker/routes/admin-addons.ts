@@ -245,7 +245,7 @@ export function addonRoutes(sc: ServerCtx) {
       tookMs: Math.max(0, sc.now() - started),
       totalFound: out.totalFound,
       streams: out.previewRows,
-      // per-source counts first ("learned 12, Prowlarr 30, …"), then the problems
+      // per-source counts first ("learned 12, torznab:Jackett 30, …"), then the problems
       warnings: [
         ...(out.sourceRuns?.length ? [`sources: ${sourceSummary(out.sourceRuns)}`] : []),
         ...out.warnings,

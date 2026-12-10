@@ -262,31 +262,35 @@ describe("addons", () => {
 
 describe("instance", () => {
   it("reports user and configured integrations", async () => {
-    const h = harness({ env: { PROWLARR_URL: "" } });
+    const h = harness();
     const info = (await (await h.call("/api/instance")).json()) as InstanceInfo;
     expect(info.user).toBe("dev@localhost");
+    expect(Object.keys(info.integrations)).toEqual(["tmdb", "imdb", "tvdb"]);
     expect(info.integrations.tmdb).toEqual({ configured: true, ok: null, detail: "configured" });
     expect(info.integrations.imdb.configured).toBe(true);
     expect(info.integrations.tvdb.configured).toBe(false);
-    expect(info.integrations.prowlarr.configured).toBe(false);
   });
 
   it("probes integrations without leaking secrets", async () => {
     const h = harness();
-    h.integ.search.mockRejectedValueOnce(new Error("401 for apikey prowlarr-secret"));
-    const info = (await (
+    const ok = (await (
       await h.call("/api/instance/test", { method: "POST" })
     ).json()) as InstanceInfo;
-    expect(info.integrations.tmdb).toEqual({
+    expect(ok.integrations.tmdb).toEqual({
       configured: true,
       ok: true,
       detail: 'resolved "Breaking Bad"',
     });
-    expect(info.integrations.imdb.ok).toBe(true);
-    expect(info.integrations.prowlarr).toEqual({
+    expect(ok.integrations.imdb.ok).toBe(true);
+    expect(Object.keys(ok.integrations)).toEqual(["tmdb", "imdb", "tvdb"]);
+    h.integ.resolveMeta.mockRejectedValueOnce(new Error("401 for api_key tmdb-secret"));
+    const failed = (await (
+      await h.call("/api/instance/test", { method: "POST" })
+    ).json()) as InstanceInfo;
+    expect(failed.integrations.tmdb).toEqual({
       configured: true,
       ok: false,
-      detail: "401 for apikey ***",
+      detail: "401 for api_key ***",
     });
   });
 });

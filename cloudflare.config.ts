@@ -60,11 +60,6 @@ export default defineConfig(({ mode }) => ({
       TVDB_API_KEY: bindings.secret(),
       // Set to an empty string when your TVDB key has no subscriber PIN.
       TVDB_PIN: bindings.secret(),
-      PROWLARR_URL: bindings.secret(),
-      PROWLARR_API_KEY: bindings.secret(),
-      // Access service token if Prowlarr sits behind a Cloudflare Tunnel + Access; empty strings otherwise.
-      PROWLARR_ACCESS_CLIENT_ID: bindings.secret(),
-      PROWLARR_ACCESS_CLIENT_SECRET: bindings.secret(),
       // Optional GitHub token for source imports that read GitHub; set an empty string when unused.
       GITHUB_TOKEN: bindings.secret(),
     },
