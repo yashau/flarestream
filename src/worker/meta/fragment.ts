@@ -1,0 +1,96 @@
+import type { MediaMeta, MediaType } from "../core/types.ts";
+
+/** What one metadata source knows about a title. Merged in precedence order. */
+export interface MetaFragment {
+  source: "tmdb" | "tvdb" | "cinemeta" | "imdb";
+  type: MediaType;
+  imdbId: string | null;
+  tmdbId: number | null;
+  tvdbId: number | null;
+  title: string;
+  aliases: string[];
+  year: number | null;
+  seasonEpisodeCounts?: Record<number, number>;
+  /** "season:episode" → absolute episode number (TVDB aired order) */
+  absoluteByEpisode?: Record<string, number>;
+}
+
+/** Cached, request-independent meta (absolute numbers are resolved per request). */
+export interface ResolvedMeta {
+  meta: MediaMeta;
+  absoluteByEpisode?: Record<string, number>;
+  sources: MetaFragment["source"][];
+}
+
+export function parseYear(value: unknown): number | null {
+  if (typeof value === "number" && Number.isInteger(value) && value > 1800) return value;
+  if (typeof value !== "string") return null;
+  const m = /(\d{4})/.exec(value);
+  if (!m) return null;
+  const y = Number(m[1]);
+  return y > 1800 ? y : null;
+}
+
+function norm(s: string): string {
+  return s.trim().toLowerCase();
+}
+
+/** Dedupes case-insensitively, drops empties and anything equal to `exclude`. */
+export function uniqueTitles(titles: Iterable<string>, exclude?: string): string[] {
+  const seen = new Set<string>(exclude ? [norm(exclude)] : []);
+  const out: string[] = [];
+  for (const raw of titles) {
+    const t = raw.trim();
+    if (!t) continue;
+    const k = norm(t);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+  }
+  return out;
+}
+
+/**
+ * Merges fragments, first wins for scalar fields (title, year, episode counts);
+ * ids are filled from whichever source knows them; aliases are the union, with
+ * every non-primary title added as an alias.
+ */
+export function mergeFragments(fragments: MetaFragment[]): ResolvedMeta | null {
+  const [primary, ...rest] = fragments;
+  if (!primary) return null;
+  const all = [primary, ...rest];
+  const pick = <K extends keyof MetaFragment>(key: K): MetaFragment[K] | undefined => {
+    for (const f of all) {
+      const v = f[key];
+      if (v !== null && v !== undefined) return v;
+    }
+    return undefined;
+  };
+  const aliases = uniqueTitles(
+    all.flatMap((f) => (f === primary ? f.aliases : [f.title, ...f.aliases])),
+    primary.title,
+  );
+  const meta: MediaMeta = {
+    type: primary.type,
+    imdbId: pick("imdbId") ?? null,
+    tmdbId: pick("tmdbId") ?? null,
+    tvdbId: pick("tvdbId") ?? null,
+    title: primary.title,
+    aliases,
+    year: pick("year") ?? null,
+  };
+  if (primary.type === "series") {
+    const counts = all.find(
+      (f) => f.seasonEpisodeCounts && Object.keys(f.seasonEpisodeCounts).length > 0,
+    )?.seasonEpisodeCounts;
+    if (counts) meta.seasonEpisodeCounts = counts;
+  }
+  const abs = all.find(
+    (f) => f.absoluteByEpisode && Object.keys(f.absoluteByEpisode).length > 0,
+  )?.absoluteByEpisode;
+  return {
+    meta,
+    ...(abs ? { absoluteByEpisode: abs } : {}),
+    sources: all.map((f) => f.source),
+  };
+}
