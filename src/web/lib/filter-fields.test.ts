@@ -1,11 +1,14 @@
-import { DEFAULT_FILTERS, type FilterProfile } from "@shared/filters.ts";
+import { DEFAULT_FILTERS, filterProfileSchema, type FilterProfile } from "@shared/filters.ts";
 import { FieldGroupApi, FormApi } from "@tanstack/react-form";
 import { describe, expect, it } from "vite-plus/test";
 import { FILTER_FIELDS } from "./filter-fields.ts";
 
 describe("FILTER_FIELDS", () => {
   it("maps every filter key to itself", () => {
-    expect(Object.keys(FILTER_FIELDS).sort()).toEqual(Object.keys(DEFAULT_FILTERS).sort());
+    // every profile key, including optional ones DEFAULT_FILTERS leaves out (e.g. sources)
+    expect(Object.keys(FILTER_FIELDS).sort()).toEqual(
+      Object.keys(filterProfileSchema.shape).sort(),
+    );
     for (const [key, path] of Object.entries(FILTER_FIELDS)) expect(path).toBe(key);
   });
 

@@ -6,6 +6,9 @@
 import { z } from "zod";
 import { filterProfileSchema, type FilterProfile } from "./filters.ts";
 
+// torrent sources (/api/sources): kinds, per-kind config schemas, DTOs
+export * from "./sources.ts";
+
 export const DEBRID_PROVIDERS = ["torbox", "realdebrid"] as const;
 export type DebridProviderId = (typeof DEBRID_PROVIDERS)[number];
 
@@ -282,6 +285,11 @@ export interface PreviewResult {
  *   POST   /api/addons/:id/rotate-token       -> Addon  (old install links stop working)
  *   GET    /api/addons/:id/stats?days=30      -> AddonStats
  *   GET    /api/addons/:id/preview?type=series&id=tt0903747:1:2 -> PreviewResult
+ *   GET    /api/sources                       -> Source[]  (implicit env/builtin ones included, readOnly)
+ *   POST   /api/sources         SourceInput   -> Source
+ *   PATCH  /api/sources/:id     SourcePatch   -> Source    (403 for readOnly sources)
+ *   DELETE /api/sources/:id                   -> { ok: true } (403 for readOnly sources)
+ *   POST   /api/sources/:id/test              -> SourceTestResult
  *
  * Public (Access bypass, token is the secret):
  *   GET    /u/:token                          -> HTML install page for the recipient

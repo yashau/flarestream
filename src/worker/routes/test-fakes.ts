@@ -197,6 +197,7 @@ export function fakeIntegrations(): FakeIntegrations {
       return { resolve: resolveMeta };
     },
     createProwlarrSource: () => ({ id: "prowlarr", search }),
+    createSource: (spec) => ({ id: spec.id, search }),
     resolveInfoHashes: async (results) =>
       results.map((r) => (r.infoHash ? r : { ...r, infoHash: HASH_B })),
     createDebridProvider: (provider, apiKey): DebridProvider => {

@@ -64,6 +64,8 @@ export interface HttpOptions {
   fetch?: typeof fetch;
   /** extra strings scrubbed from any message we build (defence in depth) */
   secrets?: string[];
+  /** fetch implementation, e.g. a source's pool-limited fetch; default: global fetch */
+  fetch?: typeof fetch;
 }
 
 /**
