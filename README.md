@@ -162,18 +162,30 @@ only see a hint.
 - **Rutor**: Russian films and TV (mostly Russian audio, usually with English titles too),
   searched by the Russian title (from TMDB's translations) and the English title.
 - **Comando**: Brazilian Portuguese dubbed films and TV through its WordPress API; only
-  magnets named for the requested title and year (or season) are kept. Its domain changes
-  often: point the source's URL at the current one.
+  magnets named for the requested title and year (or season) are kept, using the Portuguese
+  title from TMDB or the IMDb link on the site's own post. Its domain changes often: point the
+  source's URL at the current one.
+- **AnimeTosho** (anime): its JSON feed, an index of Nyaa, nekoBT and TokyoTosho releases
+  tagged with AniDB ids. Looked up by AniDB id (Kitsu requests, or shows in the anime id
+  index) and the episode number, else by title; only releases that can hold the episode are
+  kept. The original site stopped updating in 2026; the default feed is its successor at
+  `feed.animetosho.net`.
+- **nekoBT** (anime): its JSON search by title, then the show it recognises, read by season
+  and episode.
+- **TokyoTosho** (anime): its RSS search (anime and batch categories) by title and episode
+  number. It reports no seeders.
 - **Shared torrent database**: a public server (its URL is required) that collects torrent
   hashes seen by other addon instances, looked up by IMDb id; a show's whole list is fetched
   once and cached for 15 minutes. A third-party service that may change or disappear.
-- Knaben, Torrents-CSV, Rutor, Comando and the shared torrent database are not retried: when one answers HTTP 429 or 403,
-  it is paused for its Retry-After (one to fifteen minutes) and reported as failing until then.
+- Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho, nekoBT, TokyoTosho and the shared torrent
+  database are not retried: when one answers HTTP 429 or 403, it is paused for its
+  Retry-After (one to fifteen minutes) and reported as failing until then.
 - **DMM hash lists**: see below.
 
-YTS, EZTV, Knaben, Torrents-CSV, Rutor and Comando are public sites that need no account.
-Each source's base URL can point at a mirror. **They may block datacenter IP addresses,
-including Cloudflare's**, so expect them to fail from a Worker at times.
+YTS, EZTV, Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho, nekoBT and TokyoTosho are public
+sites that need no account. Each source's base URL can point at a mirror. **They may block
+datacenter IP addresses, including Cloudflare's**, so expect them to fail from a Worker at
+times.
 
 Results are merged by info hash (also read from magnet links), keeping the most seeders, a
 known size and the most informative title. Releases with the same title and exact size under
