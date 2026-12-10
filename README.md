@@ -1,23 +1,97 @@
-# FlareStream
+<h1 align="center">
+  <img src="public/favicon.svg" alt="FlareStream: an orange lightning bolt" width="96"><br>
+  FlareStream
+</h1>
 
-A private Stremio / Nuvio addon for several people, running as one Cloudflare Worker.
+<p align="center">
+  <strong>A private Stremio / Nuvio addon for several people, with no infrastructure to run.</strong><br>
+  The addons, the admin UI, the database, the caches and the schedules all live in one Cloudflare Worker.
+</p>
 
-The owner manages everything in an admin web UI behind Cloudflare Access. Each person gets their
-own addon, with its own filters and debrid account, installed from a personal link. Streams come
-from the torrent sources the owner configures, titles and catalogs from TMDB, TVDB, IMDb and the
-anime services, and playback from TorBox or Real-Debrid.
+<p align="center">
+  <a href="https://github.com/yashau/flarestream/actions/workflows/ci.yml"><img src="https://github.com/yashau/flarestream/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://workers.cloudflare.com"><img src="https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-f97316.svg?logo=cloudflare&logoColor=white" alt="Runs on Cloudflare Workers"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/TypeScript-7-3178c6.svg?logo=typescript&logoColor=white" alt="TypeScript 7"></a>
+</p>
 
-- One Worker: the admin UI (React SPA), the admin API (`/api/*`) and the addons
-  (`/u/<token>/…`).
-- Storage: D1 (accounts, addons, templates, sources, usage, learned hashes) and KV (caches).
-- Debrid API keys and source secrets are encrypted at rest (AES-256-GCM with `ENCRYPTION_KEY`)
-  and never returned by the API.
+<p align="center">
+  ☁️ <b>one Worker, nothing to host</b> &nbsp;·&nbsp; 👥 <b>an addon per person</b> &nbsp;·&nbsp; ⚡ <b>TorBox and Real-Debrid</b><br>
+  🔎 <b>many torrent sources at once</b> &nbsp;·&nbsp; 🎯 <b>filters and templates</b> &nbsp;·&nbsp; 🎬 <b>TMDB / TVDB catalogs</b>
+</p>
 
-## Features
+<p align="center">
+  <a href="#-quick-start">Quick start</a> ·
+  <a href="#-features">Features</a> ·
+  <a href="#-screenshots">Screenshots</a> ·
+  <a href="#-requirements">Requirements</a> ·
+  <a href="#-cloudflare-access">Access</a> ·
+  <a href="#-users-and-sign-in">Users</a> ·
+  <a href="#-development">Development</a> ·
+  <a href="#-attribution-and-data-sources">Attribution</a>
+</p>
 
-### Debrid accounts
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/addons-dark.webp">
+  <img src="docs/images/addons.webp" alt="The admin UI's Addons page: five addons, one per person, each with its debrid account, status, last seen time and 30-day installs, searches, plays and errors">
+</picture>
 
-Add accounts under **Accounts**, then pick one per addon.
+---
+
+**No servers.** FlareStream is a single Cloudflare Worker: the addon endpoints, the admin web UI
+and its API, the database (D1), the caches (KV and the Cache API) and the scheduled jobs (cron
+triggers). There is no VPS, Docker image, container or database server to host, patch or keep
+running. One `cf deploy` creates the database and the KV namespace and ships everything.
+
+What it does need: a Cloudflare account with a hostname, the Workers plan described under
+[Requirements](#-requirements) (the Paid plan for some sources), a TMDB API key (the other API keys are optional), and a TorBox or Real-Debrid account.
+
+**One addon per person.** The owner manages everything in an admin web UI behind Cloudflare
+Access. Each person gets their own addon, with its own filters and debrid account, installed from
+a personal link. Streams come from the torrent sources the owner configures, titles and catalogs
+from TMDB, TVDB, IMDb and the anime services, and playback from TorBox or Real-Debrid.
+
+|     | At a glance                                                                                     |
+| --- | ----------------------------------------------------------------------------------------------- |
+| ☁️  | One Worker: the admin UI (React SPA), the admin API (`/api/*`) and the addons (`/u/<token>/…`)  |
+| 🗄️  | D1 for accounts, addons, templates, sources, usage and learned hashes; KV for caches            |
+| 🔐  | Debrid API keys and source secrets encrypted at rest (AES-256-GCM), never returned by the API   |
+| 🛡️  | Admin UI and API behind Cloudflare Access; each addon's link is its own secret                  |
+| 👥  | People sign in to manage their own addons; admins manage everyone's                             |
+| 📦  | The manifest never depends on settings, so changing an addon's settings never needs a reinstall |
+
+## 🚀 Quick start
+
+You need [mise](https://mise.jdx.dev), a Cloudflare account with a zone for your hostname, the
+[Cloudflare Access](#-cloudflare-access) applications (their AUD tag is a secret) and the
+[secrets](#secrets) below. The full walkthrough is under [Deploy](#-deploy).
+
+```sh
+mise install && mise run install
+mise exec -- pnpm exec cf auth login
+# set FLARESTREAM_DOMAIN in mise.local.toml, put the secrets in .dev.vars.production, then:
+mise exec -- pnpm exec cf deploy --secrets-file .dev.vars.production
+mise run db-migrate
+```
+
+Then open your hostname, add a debrid account, pick a template and create an addon. Send the
+person its install link.
+
+## ✨ Features
+
+|     | Feature                                                           | Where                                          |
+| --- | ----------------------------------------------------------------- | ---------------------------------------------- |
+| ⚡  | TorBox (shared by several addons) and Real-Debrid (one per addon) | [Debrid](#-debrid-accounts)                    |
+| ⬇️  | Uncached playback that queues the TorBox download                 | [Debrid](#-debrid-accounts)                    |
+| 📺  | Status videos that tell the player why a stream can't play        | [Debrid](#-debrid-accounts)                    |
+| 🔎  | Torznab, Zilean, other addons and public sites, all at once       | [Sources](#-torrent-sources)                   |
+| 🎯  | Filters, templates, language rules and stream label styles        | [Filters](#-filters-templates-and-stream-text) |
+| 🎬  | Home rows, Discover, search and title pages from TMDB and more    | [Catalogs](#-catalogs-and-metadata)            |
+| 📊  | Installs, plays, errors and devices per addon                     | [Usage](#-instance-usage-and-devices)          |
+| 👥  | Users with their own addons, templates and accounts               | [Users](#-users-and-sign-in)                   |
+
+### ⚡ Debrid accounts
+
+Add accounts under **Debrid accounts**, then pick one per addon.
 
 - **TorBox**: one account can be shared by several addons; you set how many. Cache status is
   checked before playing. TorBox's concurrent slots limit uncached downloads, not viewers.
@@ -42,18 +116,23 @@ labelled row instead. The videos are in `public/status/`; regenerate them with
 playback (unwatched for N days, everything it added, or downloads stuck for 24 hours), with an
 optional daily run. Nothing else in the account is touched.
 
-### Torrent sources
+### 🔎 Torrent sources
 
 Every search asks all enabled sources at once (at most five connections, a timeout per source
 inside an overall budget). A failing source is a warning, never a failed search. Results are
 merged by info hash, and releases with the same title and size are collapsed. Manage sources
 under **Sources**; a template or addon can limit which ones it uses.
 
-Built in, always on:
+| Kind                    | Sources                                                                                                                                                                                                        |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 🧠 Built in, always on  | **Learned hashes** (releases matched in earlier searches and plays, kept in D1, forgotten after 180 days unseen); **Debrid library** (what is already in the playing addon's own debrid account, listed first) |
+| 🏠 Self-hosted or yours | **Torznab**, **Stremio addon**, **Zilean**, **Shared torrent database**                                                                                                                                        |
+| 🌐 Public, no account   | **YTS**, **EZTV**, **Knaben**, **Torrents-CSV**, **Rutor**                                                                                                                                                     |
+| 🎌 Anime                | **AnimeTosho**, **nekoBT**, **TokyoTosho**, **SeaDex**                                                                                                                                                         |
+| 📋 Hash lists           | **DMM hash lists** (needs the Workers Paid plan)                                                                                                                                                               |
 
-- **Learned hashes**: releases this instance matched in earlier searches and plays, kept in D1
-  (forgotten after 180 days unseen).
-- **Debrid library**: what is already in the playing addon's own debrid account; listed first.
+<details>
+<summary><b>Source details</b>: what each one reads, and what it needs</summary>
 
 Self-hosted or your own:
 
@@ -79,7 +158,9 @@ Public sites, no account needed, each with a changeable base URL for mirrors:
 Public sites may rate-limit or block Cloudflare's addresses. When one answers 429 or 403, it is
 paused for its Retry-After (one to fifteen minutes).
 
-### Filters, templates and stream text
+</details>
+
+### 🎯 Filters, templates and stream text
 
 - **Templates** are reusable filter profiles. Presets: Balanced, Home theater 4K, 4K HDR10 TV
   (no DV), 1080p SDR, Mobile / data saver, Everything (TorBox downloads). An addon starts from a
@@ -99,7 +180,7 @@ paused for its Retry-After (one to fifteen minutes).
   `{size}`, `{languages}`, …). The style is applied when serving, so changing it never
   re-searches.
 
-### Catalogs and metadata
+### 🎬 Catalogs and metadata
 
 The manifest is the same for every addon and never depends on settings, so changing an addon's
 settings never needs a reinstall: a switched-off row just answers an empty list.
@@ -119,7 +200,7 @@ settings never needs a reinstall: a switched-off row just answers an empty list.
 - Per addon: language, region, certification cap, adult titles, hidden unreleased titles,
   anime search engine, cast count.
 
-### Instance, usage and devices
+### 📊 Instance, usage and devices
 
 - **Instance** page: which integrations are configured, **Test all** (one real request per
   integration), and **Provider health**: one small live request to every outside service, made
@@ -129,7 +210,7 @@ settings never needs a reinstall: a switched-off row just answers an empty list.
   request counts.
 - **Replace install link** in an addon's settings stops the old link at once.
 
-### Caches and warm-up
+### 🧊 Caches and warm-up
 
 Every cache lives for one deployed Worker version: KV keys and Cache API entries carry the
 version id (`CF_VERSION_METADATA`), so a deploy never serves what older code built. Only a few
@@ -141,7 +222,28 @@ Two crons run: daily at 03:17 UTC (delete usage events older than 180 days, stal
 hashes, pack pins and devices; the optional library clean-up) and every 15 minutes (imports for
 sources that need one, such as DMM, only while one is enabled).
 
-## Requirements
+## 📸 Screenshots
+
+All data in these is made up.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/overview.webp" alt="An addon's overview: installs, searches, plays, errors and queued downloads for 30 days, a daily chart and recent plays"></td>
+    <td width="50%"><img src="docs/images/users.webp" alt="The Users page: five people with their role, status and counts of addons, templates and accounts, and the sign-in list in sync"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>An addon's overview</sub></td>
+    <td align="center"><sub>Users and the synced sign-in list</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/preview-dark.webp" alt="An addon's Preview tab in the dark theme: four cached streams for a film, with their labels, descriptions and sizes"></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><sub>Preview: exactly what one person gets for a title, after their filters (dark theme)</sub></td>
+  </tr>
+</table>
+
+## 📋 Requirements
 
 - **Cloudflare account** with a zone for a custom hostname (e.g. `stream.example.com`). The
   Worker caches with the Cache API, which does nothing on `*.workers.dev`.
@@ -161,6 +263,9 @@ sources that need one, such as DMM, only while one is enabled).
 Every secret below is declared in `cloudflare.config.ts` and must be set; set unused optional
 ones to an empty string.
 
+<details>
+<summary><b>The secrets table</b>: 4 required, 7 optional</summary>
+
 | Secret                     | Required | What for                                                                          |
 | -------------------------- | -------- | --------------------------------------------------------------------------------- |
 | `ACCESS_TEAM_DOMAIN`       | yes      | Access team domain, e.g. `myteam.cloudflareaccess.com` (empty locally)            |
@@ -174,18 +279,24 @@ ones to an empty string.
 | `GITHUB_TOKEN`             | optional | GitHub token (no scopes) for the DMM hash list import                             |
 | `CF_ACCESS_API_TOKEN`      | optional | Cloudflare API token that keeps the Access policy in step with the users (below)  |
 
+</details>
+
 IMDb needs no key. Make an `ENCRYPTION_KEY` with
 `mise exec -- node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`, and
 keep it: losing it makes every stored debrid key unreadable.
 
-## Cloudflare Access
+## 🔒 Cloudflare Access
 
 The admin UI and `/api/*` must be private; the addon URLs (`/u/*`) must stay public, because
-Stremio and Nuvio can't sign in. In Cloudflare One, under **Access → Applications**, create two
-self-hosted applications:
+Stremio and Nuvio can't sign in.
+
+<details>
+<summary><b>Setting up the two Access applications</b> and a service token</summary>
+
+In Cloudflare One, under **Access → Applications**, create two self-hosted applications:
 
 1. **Admin**: your hostname (e.g. `stream.example.com`), no path. A reusable **Allow** policy
-   including your own email (see [Users and sign-in](#users-and-sign-in)). Its AUD tag is
+   including your own email (see [Users and sign-in](#-users-and-sign-in)). Its AUD tag is
    `ACCESS_AUD`.
 2. **Addons**: the same hostname, path `u/*`. Policy **Bypass**, including **Everyone**.
 
@@ -196,15 +307,22 @@ For scripts (such as the warm-up call after a deploy), create a **service token*
 **Access → Service credentials** and add a **Service Auth** policy that includes it to the admin
 application. Requests then send `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers.
 
+</details>
+
 Each addon lives at `/u/<token>/`, where the token is 32 random bytes. Anyone with the link can
 use that addon, so share it like a password, and replace it if it leaks.
 
-## Users and sign-in
+## 👥 Users and sign-in
 
-Add people under **Users**; only they can sign in. Use any Access login method for the admin
-application (an identity provider, or a one-time PIN by email) with a reusable Allow policy
-(**Access → Policies**). The login method proves an email; the policy decides who gets in, and
-FlareStream also turns away any signed-in email that has no enabled user.
+Add people under **Users**; only they can sign in. Each person manages their own addons,
+templates and debrid accounts; admins manage everyone's, and can let a person use one of their
+debrid accounts. Use any Access login method for the admin application (an identity provider,
+or a one-time PIN by email) with a reusable Allow policy (**Access → Policies**). The login
+method proves an email; the policy decides who gets in, and FlareStream also turns away any
+signed-in email that has no enabled user.
+
+<details>
+<summary><b>Keeping the Access policy in sync</b> automatically</summary>
 
 When configured, FlareStream manages that policy: after every user is added, disabled,
 enabled or deleted it rewrites the policy's include list to exactly the enabled users' emails
@@ -222,13 +340,15 @@ plain-text variables `CF_ACCOUNT_ID` and `ACCESS_POLICY_ID`. Without all three (
 `CF_ACCESS_API_TOKEN` to an empty string when unused), add each person's email to the
 policy by hand when you add them under **Users**, and remove it when you remove them.
 
+</details>
+
 The root admin (the first admin, claimed by `FLARESTREAM_BOOTSTRAP_ADMIN_EMAIL` or the first
 sign-in) can't be deleted, disabled or demoted, and only it may change its own nickname. It
 always has all access: its addons may use every debrid account, whoever owns it, without
 grants. Its own debrid accounts are managed by it alone: other admins can't edit, test, clean
 up, delete, grant or revoke them, but may use one the root grants them.
 
-## Deploy
+## 🚢 Deploy
 
 1. Install the toolchain and dependencies, and log in:
 
@@ -279,7 +399,8 @@ Then open the hostname, add a debrid account, pick or build a template, and crea
 Send the person its install link (`/u/<token>`): the install page has **Install in Stremio**,
 **Open in Stremio Web**, **Copy manifest URL** and steps for Nuvio.
 
-### Check that Real-Debrid accepts your Worker
+<details>
+<summary><b>Check that Real-Debrid accepts your Worker</b></summary>
 
 Real-Debrid refuses some datacenter addresses. In the
 [Workers playground](https://workers.cloudflare.com/playground), run
@@ -291,7 +412,9 @@ export default { fetch: () => fetch("https://api.real-debrid.com/rest/1.0/time")
 A plain timestamp means it is reachable. After adding an account, its **Test** button checks the
 key from your own Worker.
 
-## Development
+</details>
+
+## 🧰 Development
 
 ```sh
 mise install
@@ -310,7 +433,8 @@ Local D1 and KV state lives in `.cloudflare/state`.
 - `mise run build` builds the Worker; `mise exec -- pnpm exec cf workers types` regenerates
   binding types.
 
-Layout:
+<details>
+<summary><b>Repository layout</b></summary>
 
 - `src/shared/`: contracts shared by the Worker and the admin UI (filters, browse, sources,
   API).
@@ -319,10 +443,13 @@ Layout:
   filtering, ranking and stream text, `routes/` the addon and admin API.
 - `src/web/`: the admin SPA (React, TanStack Router / Query / Form, shadcn `base-nova`).
 - `migrations/`: D1 migrations. `scripts/`: the line-count gate, D1 migrate and status videos.
+- `docs/images/`: the README screenshots.
+
+</details>
 
 Conventions (toolchain, tests, Worker runtime rules, secrets) are in [AGENTS.md](AGENTS.md).
 
-## Attribution and data sources
+## 🙏 Attribution and data sources
 
 <a href="https://thetvdb.com/subscribe"><img src="https://thetvdb.com/images/attribution/logo1.png" alt="TheTVDB" height="40"></a>
 &nbsp;
