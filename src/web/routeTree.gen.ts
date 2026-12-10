@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountsRouteImport } from './routes/accounts'
 import { Route as InstanceRouteImport } from './routes/instance'
 import { Route as SourcesRouteImport } from './routes/sources'
+import { Route as UsersRouteImport } from './routes/users'
 import { Route as AddonsIndexRouteImport } from './routes/addons/index'
 import { Route as AddonsAddonIdRouteImport } from './routes/addons/$addonId'
 import { Route as TemplatesIndexRouteImport } from './routes/templates/index'
@@ -37,6 +38,11 @@ const InstanceRoute = InstanceRouteImport.update({
 const SourcesRoute = SourcesRouteImport.update({
   id: '/sources',
   path: '/sources',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UsersRoute = UsersRouteImport.update({
+  id: '/users',
+  path: '/users',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AddonsIndexRoute = AddonsIndexRouteImport.update({
@@ -70,6 +76,7 @@ export interface FileRoutesByFullPath {
   '/accounts': typeof AccountsRoute
   '/instance': typeof InstanceRoute
   '/sources': typeof SourcesRoute
+  '/users': typeof UsersRoute
   '/addons/$addonId': typeof AddonsAddonIdRoute
   '/templates/$templateId': typeof TemplatesTemplateIdRoute
   '/templates/new': typeof TemplatesNewRoute
@@ -81,6 +88,7 @@ export interface FileRoutesByTo {
   '/accounts': typeof AccountsRoute
   '/instance': typeof InstanceRoute
   '/sources': typeof SourcesRoute
+  '/users': typeof UsersRoute
   '/addons/$addonId': typeof AddonsAddonIdRoute
   '/templates/$templateId': typeof TemplatesTemplateIdRoute
   '/templates/new': typeof TemplatesNewRoute
@@ -93,6 +101,7 @@ export interface FileRoutesById {
   '/accounts': typeof AccountsRoute
   '/instance': typeof InstanceRoute
   '/sources': typeof SourcesRoute
+  '/users': typeof UsersRoute
   '/addons/$addonId': typeof AddonsAddonIdRoute
   '/templates/$templateId': typeof TemplatesTemplateIdRoute
   '/templates/new': typeof TemplatesNewRoute
@@ -106,6 +115,7 @@ export interface FileRouteTypes {
     | '/accounts'
     | '/instance'
     | '/sources'
+    | '/users'
     | '/addons/$addonId'
     | '/templates/$templateId'
     | '/templates/new'
@@ -117,6 +127,7 @@ export interface FileRouteTypes {
     | '/accounts'
     | '/instance'
     | '/sources'
+    | '/users'
     | '/addons/$addonId'
     | '/templates/$templateId'
     | '/templates/new'
@@ -128,6 +139,7 @@ export interface FileRouteTypes {
     | '/accounts'
     | '/instance'
     | '/sources'
+    | '/users'
     | '/addons/$addonId'
     | '/templates/$templateId'
     | '/templates/new'
@@ -140,6 +152,7 @@ export interface RootRouteChildren {
   AccountsRoute: typeof AccountsRoute
   InstanceRoute: typeof InstanceRoute
   SourcesRoute: typeof SourcesRoute
+  UsersRoute: typeof UsersRoute
   AddonsAddonIdRoute: typeof AddonsAddonIdRoute
   TemplatesTemplateIdRoute: typeof TemplatesTemplateIdRoute
   TemplatesNewRoute: typeof TemplatesNewRoute
@@ -175,6 +188,13 @@ declare module '@tanstack/react-router' {
       path: '/sources'
       fullPath: '/sources'
       preLoaderRoute: typeof SourcesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/users': {
+      id: '/users'
+      path: '/users'
+      fullPath: '/users'
+      preLoaderRoute: typeof UsersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/addons/': {
@@ -220,6 +240,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccountsRoute: AccountsRoute,
   InstanceRoute: InstanceRoute,
   SourcesRoute: SourcesRoute,
+  UsersRoute: UsersRoute,
   AddonsAddonIdRoute: AddonsAddonIdRoute,
   TemplatesTemplateIdRoute: TemplatesTemplateIdRoute,
   TemplatesNewRoute: TemplatesNewRoute,

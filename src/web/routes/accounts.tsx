@@ -21,7 +21,11 @@ import {
 } from "@/components/ui/empty";
 import { ItemGroup } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SharedAccounts } from "@/components/accounts/shared-accounts";
+import { PersonSelect } from "@/components/person-select";
 import { accountsQuery } from "@/lib/api";
+import { useIsAdmin } from "@/lib/me";
+import { ownedAccountsQuery } from "@/lib/users-api";
 
 export const Route = createFileRoute("/accounts")({
   loader: ({ context: { queryClient } }) => {
@@ -31,7 +35,9 @@ export const Route = createFileRoute("/accounts")({
 });
 
 function AccountsPage() {
-  const accounts = useQuery(accountsQuery);
+  const admin = useIsAdmin();
+  const [owner, setOwner] = useState("");
+  const accounts = useQuery(ownedAccountsQuery(owner));
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<DebridAccount | null>(null);
   const [deleting, setDeleting] = useState<DebridAccount | null>(null);
@@ -47,9 +53,17 @@ function AccountsPage() {
     <>
       <PageHeader
         title="Debrid accounts"
-        description="The accounts your addons stream through. A TorBox account can be shared by as many people as you allow; a Real-Debrid key serves one person."
-        actions={accounts.data?.length ? addButton : undefined}
+        description="The accounts addons stream through. A TorBox account can serve as many addons as you allow; a Real-Debrid key serves one."
+        actions={accounts.data?.length || owner ? addButton : undefined}
       />
+      {admin && (
+        <PersonSelect
+          allowEveryone
+          aria-label="Filter by person"
+          value={owner}
+          onChange={setOwner}
+        />
+      )}
       <Alert>
         <InfoIcon aria-hidden />
         <AlertTitle>Real-Debrid can't report cache status</AlertTitle>
@@ -90,6 +104,7 @@ function AccountsPage() {
           ))}
         </ItemGroup>
       )}
+      {!admin && <SharedAccounts />}
       <AddAccountDialog open={adding} onOpenChange={setAdding} />
       <EditAccountDialog
         account={editing}

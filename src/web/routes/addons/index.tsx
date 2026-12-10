@@ -5,6 +5,7 @@ import { useState } from "react";
 import { AddonsTable } from "@/components/addons/addons-table";
 import { NewAddonDialog } from "@/components/addons/new-addon-dialog";
 import { PageHeader } from "@/components/page-header";
+import { PersonSelect } from "@/components/person-select";
 import { QueryError } from "@/components/query-error";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +18,8 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { accountsQuery, addonsQuery, templatesQuery } from "@/lib/api";
+import { useIsAdmin } from "@/lib/me";
+import { ownedAddonsQuery, usableAccountsQuery } from "@/lib/users-api";
 
 export const Route = createFileRoute("/addons/")({
   loader: ({ context: { queryClient } }) => {
@@ -29,9 +32,14 @@ export const Route = createFileRoute("/addons/")({
 });
 
 function AddonsPage() {
-  const addons = useQuery(addonsQuery);
+  const admin = useIsAdmin();
+  const [owner, setOwner] = useState("");
+  const addons = useQuery(ownedAddonsQuery(owner));
   const accounts = useQuery(accountsQuery);
+  // a user's addons may sit on accounts an admin shared with them (not in their list)
+  const usable = useQuery({ ...usableAccountsQuery(), enabled: !admin });
   const [creating, setCreating] = useState(false);
+  const names = [...(accounts.data ?? []), ...(usable.data ?? [])];
 
   const newButton = (
     <Button onClick={() => setCreating(true)}>
@@ -39,14 +47,27 @@ function AddonsPage() {
       New addon
     </Button>
   );
+  const filtered = owner !== "";
 
   return (
     <>
       <PageHeader
         title="Addons"
-        description="One addon per person. Send each person their install link."
-        actions={addons.data?.length ? newButton : undefined}
+        description={
+          admin
+            ? "Everyone's addons. Each has its own install link, filters and stats."
+            : "Your addons. Each has its own install link, filters and stats."
+        }
+        actions={addons.data?.length || filtered ? newButton : undefined}
       />
+      {admin && (
+        <PersonSelect
+          allowEveryone
+          aria-label="Filter by person"
+          value={owner}
+          onChange={setOwner}
+        />
+      )}
       {addons.isPending || accounts.isPending ? (
         <div className="flex flex-col gap-2" aria-busy>
           {Array.from({ length: 4 }, (_, i) => (
@@ -67,23 +88,23 @@ function AddonsPage() {
             <EmptyMedia variant="icon">
               <TvIcon aria-hidden />
             </EmptyMedia>
-            <EmptyTitle>No addons yet</EmptyTitle>
+            <EmptyTitle>{filtered ? "No addons for this person" : "No addons yet"}</EmptyTitle>
             <EmptyDescription>
-              Create one addon per person you share with. They get their own install link, filters
-              and stats. Use their own TorBox or Real-Debrid key, or a TorBox account you share.
+              Create one addon per person or screen. Each gets its own install link, filters and
+              stats. Use a TorBox or Real-Debrid key, or a TorBox account shared with you.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent className="flex-row flex-wrap justify-center">
             {newButton}
             {accounts.data.length === 0 && (
               <Button variant="outline" nativeButton={false} render={<Link to="/accounts" />}>
-                Add a shared account
+                Add a debrid account
               </Button>
             )}
           </EmptyContent>
         </Empty>
       ) : (
-        <AddonsTable addons={addons.data} accounts={accounts.data} />
+        <AddonsTable addons={addons.data} accounts={names} showPerson={admin} />
       )}
       <NewAddonDialog open={creating} onOpenChange={setCreating} />
     </>

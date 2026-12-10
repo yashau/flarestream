@@ -1,4 +1,4 @@
-import { updateAddonSchema, type Addon, type DebridAccount } from "@shared/api.ts";
+import { updateAddonSchema, type Addon } from "@shared/api.ts";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleAlertIcon } from "lucide-react";
@@ -16,6 +16,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import type { PickerAccount } from "@/lib/accounts";
+import { NO_USABLE_ACCOUNT, ADDON_LABELS } from "@/lib/addon-labels";
 import { queryKeys, useUpdateAddon } from "@/lib/api";
 import { errorMessage, isAccountFull } from "@/lib/api-client";
 import { useAppForm, visibleErrors } from "@/lib/form";
@@ -27,15 +29,11 @@ const settingsSchema = updateAddonSchema
   .pick({ recipient: true, name: true, note: true, debridAccountId: true, enabled: true });
 
 const TEXT_FIELDS = [
-  {
-    name: "recipient",
-    label: "Recipient",
-    description: "Who this addon is for. Only you see this.",
-  },
+  { name: "recipient", label: ADDON_LABELS.recipient, description: ADDON_LABELS.recipientHelp },
   { name: "name", label: "Addon name", description: "Shown in their Stremio / Nuvio addon list." },
 ] as const;
 
-export function SettingsForm({ addon, accounts }: { addon: Addon; accounts: DebridAccount[] }) {
+export function SettingsForm({ addon, accounts }: { addon: Addon; accounts: PickerAccount[] }) {
   const id = useId();
   const qc = useQueryClient();
   // errors are shown inline below (a 409 means the chosen account filled up meanwhile)
@@ -122,6 +120,16 @@ export function SettingsForm({ addon, accounts }: { addon: Addon; accounts: Debr
           {(field) => (
             <Field>
               <FieldTitle id={`${id}-account-label`}>Debrid account</FieldTitle>
+              {addon.accountUsable === false && (
+                <Alert variant="destructive">
+                  <CircleAlertIcon aria-hidden />
+                  <AlertTitle>{NO_USABLE_ACCOUNT}</AlertTitle>
+                  <AlertDescription>
+                    This addon's person may no longer use its account (no longer shared with them,
+                    or they are disabled), so it returns no streams. Pick another account.
+                  </AlertDescription>
+                </Alert>
+              )}
               <AccountPicker
                 aria-labelledby={`${id}-account-label`}
                 id={`${id}-account`}

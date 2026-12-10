@@ -99,7 +99,7 @@ describe("toCreateAddonInput", () => {
 describe("defaultAccountName", () => {
   it("mirrors the server default", () => {
     expect(defaultAccountName("Alice", "torbox")).toBe("Alice · TorBox");
-    expect(defaultAccountName(" ", "realdebrid")).toBe("Recipient · Real-Debrid");
+    expect(defaultAccountName(" ", "realdebrid")).toBe("Name · Real-Debrid");
   });
 });
 

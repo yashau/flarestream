@@ -25,7 +25,10 @@ import {
 } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { pickerAccounts } from "@/lib/accounts";
 import { accountsQuery, useRotateToken } from "@/lib/api";
+import { isAdmin, useMe } from "@/lib/me";
+import { usableAccountsQuery } from "@/lib/users-api";
 import { DeleteAddonDialog } from "../addons/delete-addon-dialog.tsx";
 import { QueryError } from "../query-error.tsx";
 import { SettingsForm } from "./settings-form.tsx";
@@ -63,8 +66,25 @@ function RotateTokenButton({ addon }: { addon: Addon }) {
   );
 }
 
-export function SettingsTab({ addon }: { addon: Addon }) {
+/** The accounts this addon's owner may use (admins viewing someone else's addon ask for theirs). */
+function useOwnerAccounts(addon: Addon) {
+  const me = useMe();
+  const other = isAdmin(me) && addon.ownerUserId && addon.ownerUserId !== me?.id;
+  const usable = useQuery(usableAccountsQuery(other ? addon.ownerUserId : undefined));
   const accounts = useQuery(accountsQuery);
+  return {
+    isPending: usable.isPending || accounts.isPending,
+    error: usable.error ?? accounts.error,
+    data: usable.data && accounts.data ? pickerAccounts(usable.data, accounts.data) : undefined,
+    refetch: () => {
+      void usable.refetch();
+      void accounts.refetch();
+    },
+  };
+}
+
+export function SettingsTab({ addon }: { addon: Addon }) {
+  const accounts = useOwnerAccounts(addon);
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState<Addon | null>(null);
 
@@ -81,8 +101,8 @@ export function SettingsTab({ addon }: { addon: Addon }) {
               <Skeleton className="h-14" />
               <Skeleton className="h-20" />
             </div>
-          ) : accounts.isError ? (
-            <QueryError error={accounts.error} onRetry={() => void accounts.refetch()} />
+          ) : accounts.error || !accounts.data ? (
+            <QueryError error={accounts.error} onRetry={accounts.refetch} />
           ) : (
             <SettingsForm addon={addon} accounts={accounts.data} />
           )}

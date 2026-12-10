@@ -12,10 +12,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { instanceQuery, useTestInstance } from "@/lib/api";
 import { INTEGRATIONS, type IntegrationInfo } from "@/lib/integrations";
+import { cachedIsAdmin } from "@/lib/me";
 
 export const Route = createFileRoute("/instance")({
   loader: ({ context: { queryClient } }) => {
-    void queryClient.prefetchQuery(instanceQuery);
+    // admins only: users see the "admins only" notice instead (root route)
+    if (cachedIsAdmin(queryClient)) void queryClient.prefetchQuery(instanceQuery);
   },
   component: InstancePage,
 });

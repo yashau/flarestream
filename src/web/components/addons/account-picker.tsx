@@ -1,12 +1,12 @@
-import type { DebridAccount } from "@shared/api.ts";
 import { Badge } from "@/components/ui/badge";
 import { Field, FieldContent, FieldLabel, FieldTitle } from "@/components/ui/field";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { accountChoice } from "@/lib/accounts";
+import { pickerChoice, type PickerAccount } from "@/lib/accounts";
 
 interface AccountPickerProps {
   id: string;
-  accounts: DebridAccount[];
+  /** the accounts the addon's owner may use (their own and those shared with them) */
+  accounts: PickerAccount[];
   value: string;
   onChange: (id: string) => void;
   onBlur?: () => void;
@@ -43,7 +43,7 @@ export function AccountPicker({
       {...aria}
     >
       {accounts.map((account) => {
-        const choice = accountChoice(account, currentAccountId);
+        const choice = pickerChoice(account, currentAccountId);
         const itemId = `${id}-${account.id}`;
         return (
           <FieldLabel key={account.id} htmlFor={itemId}>
@@ -52,6 +52,7 @@ export function AccountPicker({
                 <FieldTitle className="w-full break-words">{choice.title}</FieldTitle>
                 <span className="flex flex-wrap gap-1.5">
                   {choice.provider && <Badge variant="outline">{choice.provider}</Badge>}
+                  {choice.shared && <Badge variant="outline">Shared by an admin</Badge>}
                   <Badge variant={choice.disabled ? "outline" : "secondary"}>{choice.usage}</Badge>
                 </span>
               </FieldContent>

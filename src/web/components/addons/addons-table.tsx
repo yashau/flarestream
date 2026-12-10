@@ -9,7 +9,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ADDON_LABELS, addonColumns, type AddonColumn } from "@/lib/addon-labels";
 import { formatCount, formatDateTime, formatRelativeTime } from "@/lib/format";
+import { ownerLabel } from "@/lib/users";
 import { cn } from "@/lib/utils";
 import { CopyButton } from "../copy-button.tsx";
 import { AddonActionsMenu } from "./addon-actions-menu.tsx";
@@ -18,7 +20,10 @@ import { DeleteAddonDialog } from "./delete-addon-dialog.tsx";
 
 interface AddonsTableProps {
   addons: Addon[];
-  accounts: DebridAccount[];
+  /** for account names: the caller's accounts plus any shared with them */
+  accounts: Pick<DebridAccount, "id" | "name">[];
+  /** admins: a Person column (each addon's owner) */
+  showPerson?: boolean;
 }
 
 const STAT_COLUMNS = [
@@ -28,7 +33,15 @@ const STAT_COLUMNS = [
   ["errors", "Errors"],
 ] as const;
 
-export function AddonsTable({ addons, accounts }: AddonsTableProps) {
+const HEAD_CLASS: Record<AddonColumn, string> = {
+  recipient: "pl-4",
+  person: "hidden md:table-cell",
+  account: "hidden md:table-cell",
+  status: "hidden sm:table-cell",
+  lastSeen: "hidden md:table-cell",
+};
+
+export function AddonsTable({ addons, accounts, showPerson = false }: AddonsTableProps) {
   const [deleting, setDeleting] = useState<Addon | null>(null);
   const accountName = (id: string) => accounts.find((a) => a.id === id)?.name ?? "Unknown account";
   const now = new Date();
@@ -55,10 +68,11 @@ export function AddonsTable({ addons, accounts }: AddonsTableProps) {
                   {addon.recipient}
                 </Link>
                 <p className="text-sm break-words text-muted-foreground">
+                  {showPerson && addon.owner && `${ownerLabel(addon.owner)} · `}
                   {addon.name} · {accountName(addon.debridAccountId)}
                 </p>
               </div>
-              <AddonStatusBadge enabled={addon.enabled} />
+              <AddonStatusBadge enabled={addon.enabled} accountUsable={addon.accountUsable} />
             </div>
             <dl className="grid grid-cols-4 gap-2 text-center">
               {STAT_COLUMNS.map(([key, label]) => (
@@ -94,10 +108,11 @@ export function AddonsTable({ addons, accounts }: AddonsTableProps) {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="pl-4">Recipient</TableHead>
-              <TableHead className="hidden md:table-cell">Account</TableHead>
-              <TableHead className="hidden sm:table-cell">Status</TableHead>
-              <TableHead className="hidden md:table-cell">Last seen</TableHead>
+              {addonColumns(showPerson).map((col) => (
+                <TableHead key={col} className={HEAD_CLASS[col]}>
+                  {ADDON_LABELS[col]}
+                </TableHead>
+              ))}
               {STAT_COLUMNS.map(([key, label]) => (
                 <TableHead key={key} className="hidden text-right lg:table-cell">
                   {label}
@@ -131,11 +146,16 @@ export function AddonsTable({ addons, accounts }: AddonsTableProps) {
                     </span>
                   </div>
                 </TableCell>
+                {showPerson && (
+                  <TableCell className="hidden max-w-40 truncate md:table-cell">
+                    {ownerLabel(addon.owner)}
+                  </TableCell>
+                )}
                 <TableCell className="hidden max-w-40 truncate md:table-cell">
                   {accountName(addon.debridAccountId)}
                 </TableCell>
                 <TableCell className="hidden sm:table-cell">
-                  <AddonStatusBadge enabled={addon.enabled} />
+                  <AddonStatusBadge enabled={addon.enabled} accountUsable={addon.accountUsable} />
                 </TableCell>
                 <TableCell
                   className="hidden text-muted-foreground md:table-cell"

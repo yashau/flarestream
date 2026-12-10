@@ -23,6 +23,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { isFull, usageLabel } from "@/lib/accounts";
 import { useTestAccount } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { useIsAdmin } from "@/lib/me";
+import { ownerLabel } from "@/lib/users";
 import { PROVIDER_LABELS } from "@/lib/providers";
 import { LibraryCleanupDialog } from "./library-cleanup-dialog.tsx";
 
@@ -52,6 +54,10 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
   const [result, setResult] = useState<AccountTestResult | null>(null);
   const full = isFull(account);
   const [cleanup, setCleanup] = useState(false);
+  // library clean-up is admin-only; admins also see whose account it is and who it's shared with
+  const admin = useIsAdmin();
+  const owner = ownerLabel(account.owner);
+  const sharedWith = account.grantedTo?.length ?? 0;
 
   return (
     <Item variant="outline" className={ITEM_ROW}>
@@ -70,10 +76,12 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
           )}
           Test
         </Button>
-        <Button variant="outline" size="sm" onClick={() => setCleanup(true)}>
-          <BrushCleaningIcon data-icon="inline-start" aria-hidden />
-          Clean up
-        </Button>
+        {admin && (
+          <Button variant="outline" size="sm" onClick={() => setCleanup(true)}>
+            <BrushCleaningIcon data-icon="inline-start" aria-hidden />
+            Clean up
+          </Button>
+        )}
         <Button variant="outline" size="sm" onClick={() => onEdit(account)}>
           <PencilIcon data-icon="inline-start" aria-hidden />
           Edit
@@ -95,6 +103,12 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
             {usageLabel(account)}
             {full && account.provider === "torbox" && " · full"}
           </Badge>
+          {admin && owner && <Badge variant="outline">Person: {owner}</Badge>}
+          {admin && sharedWith > 0 && (
+            <Badge variant="outline">
+              Shared with {sharedWith} {sharedWith === 1 ? "person" : "people"}
+            </Badge>
+          )}
         </div>
         <ItemDescription>
           Key ••••{account.keyHint} ·{" "}
@@ -108,7 +122,7 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
           <TestResult result={result} />
         </ItemFooter>
       )}
-      <LibraryCleanupDialog account={account} open={cleanup} onOpenChange={setCleanup} />
+      {admin && <LibraryCleanupDialog account={account} open={cleanup} onOpenChange={setCleanup} />}
     </Item>
   );
 }
