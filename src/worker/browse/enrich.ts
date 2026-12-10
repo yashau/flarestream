@@ -191,8 +191,9 @@ export async function cachedLookup<T>(ctx: BrowseCtx, l: CachedLookup<T>): Promi
 }
 
 /**
- * The enriched meta if it is ready within the budget, else the meta unchanged (the work goes
- * on in the background and fills the caches). Errors also give the meta unchanged.
+ * The enriched meta if it is ready within the budget (and before the request's shared
+ * `ctx.enrichBudget.until`), else the meta unchanged, flagging the shared budget late (the work
+ * goes on in the background and fills the caches). Errors also give the meta unchanged.
  */
 export async function withinBudget(
   meta: MetaDetail,
@@ -202,12 +203,17 @@ export async function withinBudget(
 ): Promise<MetaDetail> {
   const settled = work.catch(() => meta);
   ctx.background(() => settled);
+  const shared = ctx.enrichBudget;
+  const waitMs = Math.max(0, Math.min(budgetMs, shared ? shared.until - Date.now() : budgetMs));
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const late = new Promise<MetaDetail>((resolve) => {
-    timer = setTimeout(() => resolve(meta), budgetMs);
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), waitMs);
   });
   try {
-    return await Promise.race([settled, late]);
+    const out = await Promise.race([settled, late]);
+    if (out) return out;
+    if (shared) shared.late = true;
+    return meta;
   } finally {
     if (timer) clearTimeout(timer);
   }

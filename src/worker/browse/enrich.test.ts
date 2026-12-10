@@ -78,6 +78,20 @@ describe("cached lookups", () => {
     const meta: MetaDetail = { id: "tt1", type: "movie", name: "x" };
     expect(await withinBudget(meta, f.ctx, Promise.reject(new Error("boom")))).toBe(meta);
   });
+
+  it("stop at the request's shared deadline and say they were cut short", async () => {
+    const f = fakeCtx();
+    const meta: MetaDetail = { id: "tt1", type: "movie", name: "x" };
+    const never = new Promise<MetaDetail>(() => {});
+    const past = { until: Date.now() - 1, late: false };
+    expect(await withinBudget(meta, { ...f.ctx, enrichBudget: past }, never, 60_000)).toBe(meta);
+    expect(past.late).toBe(true);
+    const ahead = { until: Date.now() + 60_000, late: false };
+    const ready = Promise.resolve({ ...meta, logo: "https://img.example.com/l.png" });
+    const out = await withinBudget(meta, { ...f.ctx, enrichBudget: ahead }, ready);
+    expect(out.logo).toBe("https://img.example.com/l.png");
+    expect(ahead.late).toBe(false);
+  });
 });
 
 describe("catalog previews", () => {

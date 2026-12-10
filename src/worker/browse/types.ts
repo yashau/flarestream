@@ -104,6 +104,14 @@ export interface MetaDetail extends MetaPreview {
   };
 }
 
+/** The enrichment deadline of one meta request. */
+export interface EnrichBudget {
+  /** Date.now() by which every enricher answers */
+  until: number;
+  /** an enricher gave up waiting: the meta goes out without some of its art or ratings */
+  late: boolean;
+}
+
 /** What every provider call gets: keys, settings, caches and the request's limits. */
 export interface BrowseCtx {
   keys: BrowseKeys;
@@ -120,6 +128,11 @@ export interface BrowseCtx {
   now: number;
   /** work that may outlive the response */
   background(work: () => Promise<unknown>): void;
+  /**
+   * The time the enrichers of one meta request share (set by the dispatcher for the enrich
+   * pass): none waits past `until`, and one that is cut short sets `late`.
+   */
+  enrichBudget?: EnrichBudget;
   /**
    * The deployed Worker version (lib/env.ts deployVersion): part of the catalog page and built
    * meta cache keys, so a deploy never serves what older code built. Absent: "dev".

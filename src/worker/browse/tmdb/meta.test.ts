@@ -22,7 +22,8 @@ function ctx(data: FakeTmdb, over: Partial<BrowseCtx> = {}) {
     fetch,
     signal: new AbortController().signal,
     now: T0,
-    background: () => {},
+    // cache writes run at once (the memory KV stores synchronously)
+    background: (work) => void work(),
     ...over,
   };
   return { c, kv, calls };
