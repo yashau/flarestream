@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+# Full gate on every commit: format, lint (incl. 1000-line max), typecheck, all-files LOC check.
+mise exec -- pnpm run check

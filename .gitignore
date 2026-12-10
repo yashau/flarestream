@@ -1,0 +1,13 @@
+node_modules
+dist
+.cloudflare/
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+*.local
+*.log
+.DS_Store
+.idea
+.vscode/*
+!.vscode/extensions.json

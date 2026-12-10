@@ -1,0 +1,25 @@
+# Every tool is pinned to an exact version. Run `mise install` once, then `mise run <task>`.
+[tools]
+node = "26.15.0" # LTS "Lithium"
+pnpm = "12.28.0"
+"npm:vite-plus" = "1.10.0" # provides `vp`
+"npm:cf" = "1.0.0" # Cloudflare CLI (also a devDependency for `cf/config`)
+
+[settings]
+experimental = true
+
+[tasks.install]
+run = "pnpm install --frozen-lockfile"
+
+[tasks.dev]
+run = "pnpm exec cf dev"
+
+[tasks.check]
+description = "Format check, lint (incl. 1000-line gate) and typecheck"
+run = "pnpm run check"
+
+[tasks.build]
+run = "pnpm exec cf build"
+
+[tasks.deploy]
+run = "pnpm exec cf deploy"

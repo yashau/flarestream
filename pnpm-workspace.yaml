@@ -1,0 +1,10 @@
+savePrefix: ""
+catalog:
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite-plus: 1.10.0
+overrides:
+  vite@*: "catalog:"
+allowBuilds:
+  "@tanstack/react-router": false
+  "@tanstack/router-plugin": false
+  workerd: true
