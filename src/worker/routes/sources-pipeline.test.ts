@@ -136,7 +136,7 @@ describe("multi-source search", () => {
       await h.call(`/api/addons/${addon.id}/preview?type=series&id=tt0903747:1:2`)
     ).json()) as PreviewResult;
     expect(res.warnings?.[0]).toBe(
-      `sources: learned 0, ${INDEXER_LABEL} 1, torznab:Jackett failed`,
+      `sources: learned 0, library 0, ${INDEXER_LABEL} 1, torznab:Jackett failed`,
     );
     expect(res.warnings).toContain("torznab:Jackett search failed: timeout");
     expect(res.streams).toHaveLength(1);

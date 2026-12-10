@@ -196,9 +196,14 @@ export function fakeIntegrations(): FakeIntegrations {
       metaConfigs.push(cfg);
       return { resolve: resolveMeta };
     },
-    // the learned source runs for real (over the memory repo); every other source is `search`
+    // the learned source runs for real (over the memory repo); the built-in debrid library is
+    // empty (no network); every other source is `search`
     createSource: (spec, ctx) =>
-      spec.kind === "learned" ? createSource(spec, ctx) : { id: spec.id, search },
+      spec.kind === "learned"
+        ? createSource(spec, ctx)
+        : spec.kind === "debrid-library"
+          ? { id: spec.id, search: async () => [] }
+          : { id: spec.id, search },
     resolveInfoHashes: async (results) =>
       results.map((r) => (r.infoHash ? r : { ...r, infoHash: HASH_B })),
     createDebridProvider: (provider, apiKey): DebridProvider => {

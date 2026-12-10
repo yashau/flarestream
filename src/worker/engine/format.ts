@@ -10,7 +10,10 @@ import { BYTES_PER_GB } from "./rank.ts";
 import { releaseLanguages } from "./release-languages.ts";
 import { basename } from "./text.ts";
 
-export const CACHE_GLYPH = { cached: "⚡", uncached: "⏳", unknown: "⏳" } as const;
+export const CACHE_GLYPH = { library: "📚", cached: "⚡", uncached: "⏳", unknown: "⏳" } as const;
+
+/** description line of a torrent already in the person's debrid account */
+export const LIBRARY_NOTE = "📚 In your library";
 
 const RESOLUTION_LABEL: Record<Resolution, string> = {
   "2160p": "2160p",
@@ -95,9 +98,10 @@ function packNote(c: Candidate): string | null {
   return null;
 }
 
-function cacheGlyph(cached: boolean | null): string {
-  if (cached === true) return CACHE_GLYPH.cached;
-  return cached === false ? CACHE_GLYPH.uncached : CACHE_GLYPH.unknown;
+function cacheGlyph(c: Pick<Candidate, "cached" | "inLibrary">): string {
+  if (c.inLibrary) return CACHE_GLYPH.library;
+  if (c.cached === true) return CACHE_GLYPH.cached;
+  return c.cached === false ? CACHE_GLYPH.uncached : CACHE_GLYPH.unknown;
 }
 
 /** Strongest HDR marker for the short name: DV, else HDR10+, else HDR (HDR10/HDR/HLG). */
@@ -109,12 +113,12 @@ function hdrMarker(visual: readonly VisualTag[]): string {
 }
 
 /**
- * Left column in Stremio: "FlareStream ⚡\n2160p DV". ⚡ = cached; ⏳ = not cached or unknown
- * (Real-Debrid can't tell before playing).
+ * Left column in Stremio: "FlareStream ⚡\n2160p DV". 📚 = already in the person's debrid
+ * account; ⚡ = cached; ⏳ = not cached or unknown (Real-Debrid can't tell before playing).
  */
 export function shortName(c: Candidate, addonName: string): string {
   const quality = [RESOLUTION_LABEL[c.parsed.resolution], hdrMarker(c.parsed.visual)];
-  return `${addonName} ${cacheGlyph(c.cached)}\n${quality.filter(Boolean).join(" ")}`;
+  return `${addonName} ${cacheGlyph(c)}\n${quality.filter(Boolean).join(" ")}`;
 }
 
 /**
@@ -205,6 +209,7 @@ export function formatStream(candidate: Candidate, ctx: FormatContext): StremioS
     audioLine.join(" • "),
     stats.join(" • "),
     packNote(candidate) ?? "",
+    candidate.inLibrary ? LIBRARY_NOTE : "",
   ].filter(Boolean);
 
   const filename = file ? basename(file.name) : candidate.result.title;

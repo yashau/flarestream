@@ -144,8 +144,9 @@ only see a hint.
 - **Stremio addon**: the torrent streams of another Stremio addon (its manifest URL is the
   secret). Streams without an info hash are ignored. **Public addons may rate-limit or block
   Cloudflare IP addresses**, so expect some to fail from a Worker.
-- **Debrid library**: what is already in the playing addon's TorBox or Real-Debrid account,
-  matched by title.
+- **Debrid library** (built in, always on): what is already in the playing addon's own
+  TorBox or Real-Debrid account, matched by title (one listing request per account, cached
+  for two minutes). Any result whose hash is in the account is listed first, marked 📚.
 - **Zilean**: your own Zilean instance (its URL, plus an API key if it has one).
 - **TorBox search**: TorBox's search API. It uses the addon's TorBox key, so it needs a paid
   TorBox plan. Give the source its own TorBox key if some addons use Real-Debrid.
@@ -162,8 +163,9 @@ only see a hint.
 - **Rutor**: Russian films and TV (mostly Russian audio, usually with English titles too),
   searched by the Russian title (from TMDB's translations) and the English title.
 - **Comando**: Brazilian Portuguese dubbed films and TV through its WordPress API; only
-  magnets named for the requested title and year (or season) are kept. Its domain changes
-  often: point the source's URL at the current one.
+  magnets named for the requested title and year (or season) are kept, using the Portuguese
+  title from TMDB or the IMDb link on the site's own post. Its domain changes often: point the
+  source's URL at the current one.
 - **AnimeTosho** (anime): its JSON feed, an index of Nyaa, nekoBT and TokyoTosho releases
   tagged with AniDB ids. Looked up by AniDB id (Kitsu requests, or shows in the anime id
   index) and the episode number, else by title; only releases that can hold the episode are
@@ -173,9 +175,12 @@ only see a hint.
   and episode.
 - **TokyoTosho** (anime): its RSS search (anime and batch categories) by title and episode
   number. It reports no seeders.
-- Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho, nekoBT and TokyoTosho are not retried:
-  when one answers HTTP 429 or 403, it is paused for its Retry-After (one to fifteen minutes)
-  and reported as failing until then.
+- **Shared torrent database**: a public server (its URL is required) that collects torrent
+  hashes seen by other addon instances, looked up by IMDb id; a show's whole list is fetched
+  once and cached for 15 minutes. A third-party service that may change or disappear.
+- Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho, nekoBT, TokyoTosho and the shared torrent
+  database are not retried: when one answers HTTP 429 or 403, it is paused for its
+  Retry-After (one to fifteen minutes) and reported as failing until then.
 - **DMM hash lists**: see below.
 
 YTS, EZTV, Knaben, Torrents-CSV, Rutor, Comando, AnimeTosho, nekoBT and TokyoTosho are public
@@ -185,10 +190,16 @@ times.
 
 Results are merged by info hash (also read from magnet links), keeping the most seeders, a
 known size and the most informative title. Releases with the same title and exact size under
-different hashes are collapsed into one, keeping the cached or best-seeded copy. Stream
-descriptions list the sources that found each release (📡), and the admin preview shows a
-count per source. An addon or template can limit which sources it uses (`filters.sources`);
-learned hashes are always included.
+different hashes are collapsed into one, keeping the copy already in the debrid account,
+else the cached, else the best-seeded one. Stream descriptions list the sources that found
+each release (📡), and the admin preview shows a count per source. An addon or template
+can limit which sources it uses (`filters.sources`); learned hashes and the debrid library
+are always included.
+
+Whatever an addon's sort order, what its debrid account can play now comes first: torrents
+already in the TorBox / Real-Debrid account (📚, known from the built-in Debrid library's
+listing), then cached ones (⚡), then the rest (⏳). The addon's sort orders each of those
+groups.
 
 ### Debrid Media Manager hash lists
 

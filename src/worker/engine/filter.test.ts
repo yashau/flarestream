@@ -218,10 +218,11 @@ describe("applyFilters: rules", () => {
       candidate(`${M}.1080p.BluRay-D`, { seeders: 50, cached: false }),
     ];
     const p = profile({ minSeeders: 5, sort: ["seeders"] });
+    // debrid tier first (cached, unknown, not cached), then seeders
     expect(titles(applyFilters(pool, p, movieReq, movieMeta))).toEqual([
-      `${M}.1080p.BluRay-D`,
       `${M}.1080p.BluRay-B`,
       `${M}.1080p.BluRay-C`,
+      `${M}.1080p.BluRay-D`,
     ]);
   });
   it("dedupes by info hash (case-insensitive), keeping the best-seeded copy", () => {

@@ -245,16 +245,18 @@ describe("animetosho source", () => {
     const src = createSource(spec("animetosho"), ctx);
     const out = await src.search({ ...meta, anidbId: 18886 }, req, signal());
     expect(out.map((r) => r.infoHash)).toEqual([H2]);
-    // no id index here, so the entry's own episode number is unknown: absolute and TVDB numbers.
-    // A stage's queries start together and each hashes its cache key first, so the order the
-    // requests reach fetch depends on when those digests finish: compare each stage as a set.
-    const queries = calls.map((c) => c.url.searchParams.get("q") ?? "");
-    expect(queries.slice(0, 2).sort()).toEqual(["05", "33"]);
-    expect(queries.slice(2).sort()).toEqual([
-      "Frieren Beyond Journey s End 33",
-      "Sousou no Frieren 33",
-      "Sousou no Frieren S02E05",
-    ]);
+    // no id index here, so the entry's own episode number is unknown: absolute, then TVDB.
+    // Each stage's queries run in parallel, so only the stages are ordered, not the queries.
+    const qs = calls.map((c) => c.url.searchParams.get("q"));
+    expect(qs).toHaveLength(5);
+    expect(new Set(qs.slice(0, 2))).toEqual(new Set(["05", "33"]));
+    expect(new Set(qs.slice(2))).toEqual(
+      new Set([
+        "Frieren Beyond Journey s End 33",
+        "Sousou no Frieren 33",
+        "Sousou no Frieren S02E05",
+      ]),
+    );
   });
 
   it("reads a second page only after a full one, and caches pages", async () => {
