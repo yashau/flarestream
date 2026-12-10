@@ -57,6 +57,9 @@ describe("englishTitle", () => {
     ).toBe("The Lord of the Rings The Rings of Power");
     expect(englishTitle("侠探杰克")).toBe("侠探杰克");
     expect(englishTitle("The Matrix")).toBe("The Matrix");
+    // accented Latin is not another script
+    expect(englishTitle("Le Bureau des Légendes")).toBe("Le Bureau des Légendes");
+    expect(englishTitle("Amélie Poulain 侠探")).toBe("Amélie Poulain");
   });
 });
 

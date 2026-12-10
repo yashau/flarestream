@@ -27,6 +27,9 @@ import { readDisplaySize, sizeFields, type DisplaySize } from "./size.ts";
 import { dedupeResults, searchTitle } from "./source-helpers.ts";
 import { fulfilledOrThrow } from "./unique.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const COMANDO_CACHE_PREFIX = "comando:v2:";
+
 /** most searches one request makes (Portuguese title, English title) */
 export const COMANDO_MAX_QUERIES = 2;
 /** posts read per search (WordPress ranks title matches first) */
@@ -207,7 +210,7 @@ export const createComandoSource: SourceFactory<"comando"> = (config, _secret, c
   const cooldown = sourceCooldown(ctx, spec.name, new URL(base).host);
 
   async function search(q: string, signal: AbortSignal): Promise<ComandoMagnet[]> {
-    const key = `comando:v2:${(await sha256Hex(`${base}|${q}`)).slice(0, 32)}`;
+    const key = `${COMANDO_CACHE_PREFIX}${(await sha256Hex(`${base}|${q}`)).slice(0, 32)}`;
     const cached = await ctx.cache.get<ComandoMagnet[]>(key, { results: true });
     if (cached) return cached;
     const url = new URL(`${base}/wp-json/wp/v2/posts`);

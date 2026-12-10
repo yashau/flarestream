@@ -15,6 +15,9 @@ import { normalizeInfoHash } from "./infohash.ts";
 import type { SourceFactory } from "./registry.ts";
 import { uniqueByHash } from "./unique.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const YTS_CACHE_PREFIX = "yts:v1:";
+
 /** answers are cached this long (the API asks clients to cache) */
 export const YTS_CACHE_TTL_S = 60 * 60;
 /** a query_term with an IMDb id names one film; a few rows cover odd duplicates */
@@ -114,7 +117,7 @@ export const createYtsSource: SourceFactory<"yts"> = (config, _secret, ctx, spec
       if (req.type !== "movie") return [];
       const imdb = (req.imdbId ?? meta.imdbId)?.trim().toLowerCase();
       if (!imdb || !/^tt\d+$/.test(imdb)) return [];
-      const key = `yts:v1:${(await sha256Hex(`${base}|${imdb}`)).slice(0, 32)}`;
+      const key = `${YTS_CACHE_PREFIX}${(await sha256Hex(`${base}|${imdb}`)).slice(0, 32)}`;
       const cached = await ctx.cache.get<SourceResult[]>(key, { results: true });
       if (cached) return cached;
       const url = new URL(`${base}/api/v2/list_movies.json`);

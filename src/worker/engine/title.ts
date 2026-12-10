@@ -21,8 +21,14 @@ import {
 } from "./tags.ts";
 import { stripExtension } from "./text.ts";
 
-/** Latest plausible release year (titles like "Blade Runner 2049" are not years). */
-export const MAX_YEAR = new Date().getUTCFullYear() + 2;
+/**
+ * Latest plausible release year (titles like "Blade Runner 2049" are not years). Read per
+ * call, never at module load: on Workers the clock reads the Unix epoch during startup, which
+ * made every year after 1972 part of the title ("Braveheart 1995").
+ */
+export function maxYear(): number {
+  return new Date().getUTCFullYear() + 2;
+}
 const MIN_YEAR = 1900;
 
 /** Tokens that can only belong to the tag region; the first one ends the title. */
@@ -154,11 +160,12 @@ interface YearPick {
 function pickYear(norm: string, start: number, limit: number): YearPick {
   const before: { year: number; index: number }[] = [];
   let after: number | null = null;
+  const max = maxYear();
   YEAR_RE.lastIndex = start;
   for (const m of norm.matchAll(YEAR_RE)) {
     if (m.index < start) continue;
     const year = Number(m[1]);
-    if (year < MIN_YEAR || year > MAX_YEAR) continue;
+    if (year < MIN_YEAR || year > max) continue;
     const firstToken = norm.slice(start, m.index).trim() === "";
     if (limit >= 0 && m.index >= limit) {
       after ??= year;

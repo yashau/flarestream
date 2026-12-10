@@ -7,7 +7,7 @@
  * bumped (which re-runs every search once, so bump only for a real shape change).
  *
  * Key: version + addon id + a fingerprint of every setting that changes the pool (the addon's
- * filters except the per-list limits applied when serving, the debrid account and its key,
+ * "search" filters, FILTER_FIELD_USE; the debrid account and its key,
  * the configured sources' stamp) + the request. A settings change therefore misses the old
  * entry at once; the addon's name, token and the origin only shape formatting and are not
  * part of it.
@@ -55,10 +55,74 @@ export interface PoolSettings {
   req: { type: string; rawId: string };
 }
 
+/**
+ * What each filter setting changes, which decides whether it is part of the pool key:
+ *   search   - what a search finds, keeps or ranks: in the key;
+ *   serve    - applied per request on the cached pool (stream-pool.ts withLimits, and the
+ *              stream text formatted in pipeline.ts formatPool): not in it;
+ *   catalog  - catalogs only, never stream lists: not in it.
+ * A new FilterProfile field fails to compile until it is classified here.
+ */
+export const FILTER_FIELD_USE: Record<keyof FilterProfile, "search" | "serve" | "catalog"> = {
+  resolutions: "search",
+  excludeSources: "search",
+  excludeCodecs: "search",
+  excludeVisual: "search",
+  excludeAudio: "search",
+  hdrMode: "search",
+  preferHdr: "search",
+  movieSizeGb: "search",
+  episodeSizeGb: "search",
+  seasonPacks: "search",
+  cachedOnly: "search",
+  preferredLanguages: "search",
+  requiredLanguages: "search",
+  excludedLanguages: "search",
+  strictLanguageExclusion: "search",
+  originalLanguageRules: "search",
+  requireKeywords: "search",
+  excludeKeywords: "search",
+  minSeeders: "search",
+  sort: "search",
+  maxResults: "serve",
+  maxPerResolution: "serve",
+  sources: "search",
+  requireRegex: "search",
+  excludeRegex: "search",
+  preferRegex: "search",
+  regexCaseSensitive: "search",
+  preferGroups: "search",
+  excludeGroups: "search",
+  sizeByResolution: "search",
+  bitrateMbps: "search",
+  excludeChannels: "search",
+  preferSources: "search",
+  preferCodecs: "search",
+  preferVisual: "search",
+  preferAudio: "search",
+  preferChannels: "search",
+  // capped while ranking the pool (engine applyFilters), not when serving
+  maxPerLanguage: "search",
+  hideUnreleased: "search",
+  libraryCatalog: "catalog",
+  // catalogs and meta pages (browse/dispatch.ts)
+  browse: "catalog",
+  // the stream style: formatted when serving (pipeline.ts formatPool), never re-searches
+  format: "serve",
+};
+
+/** the filters a search depends on, in their stored order (unknown keys count, to be safe) */
+function searchedFilters(filters: FilterProfile): Record<string, unknown> {
+  const use: Partial<Record<string, string>> = FILTER_FIELD_USE;
+  return Object.fromEntries(
+    Object.entries(filters).filter(([k]) => (use[k] ?? "search") === "search"),
+  );
+}
+
 export async function poolCacheKey(s: PoolSettings): Promise<string> {
-  // applied per request on the cached pool (stream-pool.ts withLimits, and the stream text
-  // formatted when serving): not part of the key
-  const { maxResults: _max, maxPerResolution: _perRes, format: _format, ...searched } = s.filters;
+  // same JSON as before the classification for filters without catalog-only settings, so
+  // keys of existing entries are unchanged
+  const searched = searchedFilters(s.filters);
   const fingerprint = await sha256Hex(
     JSON.stringify([
       searched,
