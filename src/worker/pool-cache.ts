@@ -58,10 +58,10 @@ export interface PoolSettings {
 /**
  * What each filter setting changes, which decides whether it is part of the pool key:
  *   search   - what a search finds, keeps or ranks: in the key;
- *   serve    - applied per request on the cached pool (stream-pool.ts withLimits): not in it;
+ *   serve    - applied per request on the cached pool (stream-pool.ts withLimits, and the
+ *              stream text formatted in pipeline.ts formatPool): not in it;
  *   catalog  - catalogs only, never stream lists: not in it.
- * Formatting reads no filter setting today (pipeline.ts formatPool); one that does would be
- * "serve". A new FilterProfile field fails to compile until it is classified here.
+ * A new FilterProfile field fails to compile until it is classified here.
  */
 export const FILTER_FIELD_USE: Record<keyof FilterProfile, "search" | "serve" | "catalog"> = {
   resolutions: "search",
@@ -107,6 +107,8 @@ export const FILTER_FIELD_USE: Record<keyof FilterProfile, "search" | "serve" | 
   libraryCatalog: "catalog",
   // catalogs and meta pages (browse/dispatch.ts)
   browse: "catalog",
+  // the stream style: formatted when serving (pipeline.ts formatPool), never re-searches
+  format: "serve",
 };
 
 /** the filters a search depends on, in their stored order (unknown keys count, to be safe) */

@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { browseSettingsSchema } from "./browse.ts";
 import { MAX_PATTERN_LENGTH, MAX_PATTERNS, patternProblem } from "./regex-rules.ts";
+import { streamFormatSchema } from "./stream-format.ts";
 
 export const RESOLUTIONS = ["2160p", "1440p", "1080p", "720p", "576p", "480p", "unknown"] as const;
 export type Resolution = (typeof RESOLUTIONS)[number];
@@ -266,6 +267,11 @@ export const filterProfileSchema = z.object({
    * Settings never change the manifest: a switched-off catalog answers an empty list.
    */
   browse: browseSettingsSchema.optional(),
+  /**
+   * How streams read in Stremio/Nuvio: a ready-made style or custom templates
+   * (src/shared/stream-format.ts). Absent = Default. Applied when serving: never re-searches.
+   */
+  format: streamFormatSchema.optional(),
 });
 export type FilterProfile = z.infer<typeof filterProfileSchema>;
 

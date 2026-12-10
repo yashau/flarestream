@@ -228,6 +228,7 @@ function formatPool(
       meta,
       req,
       debrid: account.provider,
+      format: addon.filters.format,
     });
     streams.push(stream);
     hashes.push(c.infoHash);
