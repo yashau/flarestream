@@ -13,6 +13,7 @@ import type { LearnedStore } from "./learned-store.ts";
 import type { LibraryStore } from "./library-store.ts";
 import type { PackPinStore } from "./pack-pin-store.ts";
 import type { SourceStore } from "./source-store.ts";
+import { upgradeStoredBrowse } from "@shared/browse.ts";
 import { DEFAULT_FILTERS, filterProfileSchema, type FilterProfile } from "@shared/filters.ts";
 
 export interface AccountRecord {
@@ -149,13 +150,16 @@ export const EMPTY_SUMMARY: AddonSummaryStats = { installs: 0, searches: 0, play
 
 /**
  * Parse a stored FilterProfile. Missing keys (profiles saved before a field was added to the
- * contract) fall back to DEFAULT_FILTERS; an unreadable profile becomes DEFAULT_FILTERS.
+ * contract) fall back to DEFAULT_FILTERS; retired values read as today's (upgradeStoredBrowse); an
+ * unreadable profile becomes DEFAULT_FILTERS.
  */
 export function parseFilters(json: string): FilterProfile {
   try {
     const raw: unknown = JSON.parse(json);
     if (typeof raw !== "object" || raw === null) return DEFAULT_FILTERS;
-    const parsed = filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, ...raw });
+    const stored = raw as Record<string, unknown>;
+    const browse = "browse" in stored ? { browse: upgradeStoredBrowse(stored.browse) } : {};
+    const parsed = filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, ...stored, ...browse });
     return parsed.success ? parsed.data : DEFAULT_FILTERS;
   } catch {
     return DEFAULT_FILTERS;

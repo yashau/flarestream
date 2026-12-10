@@ -1,7 +1,7 @@
 /**
  * Kitsu (keyless JSON:API, https://kitsu.io/api/edge): fallback catalogs and search, episode
- * lists for meta, and the MyAnimeList / AniList → Kitsu id lookup (GET /mappings filtered by
- * site and a comma list of ids: up to KITSU_PAGE ids per request).
+ * lists and details for meta, and the MyAnimeList / AniList → Kitsu id lookup (GET /mappings
+ * filtered by site and a comma list of ids: up to KITSU_PAGE ids per request).
  */
 import { ANIME_GENRES, type BrowseType } from "@shared/browse.ts";
 import { KITSU_API } from "../../anime/ids.ts";
@@ -29,9 +29,18 @@ export interface KitsuAnime {
   id?: string;
   /** genres from its categories (kitsuAnime) */
   genres?: string[];
+  /** its MyAnimeList id, from its mappings (kitsuAnime) */
+  malId?: number | null;
   attributes?: {
     canonicalTitle?: string | null;
     titles?: Record<string, string | null | undefined>;
+    abbreviatedTitles?: string[] | null;
+    /** G, PG, R, R18 */
+    ageRating?: string | null;
+    /** e.g. "Teens 13 or older", "Violence, Profanity" */
+    ageRatingGuide?: string | null;
+    /** the next episode's air time (ISO), for airing shows */
+    nextRelease?: string | null;
     synopsis?: string | null;
     subtype?: string | null;
     status?: string | null;
@@ -82,8 +91,16 @@ export function fromKitsu(a: KitsuAnime): AnimeItem {
   return {
     kitsuId: idNum(a.id),
     malId: null,
-    anilistId: null,
     title: kitsuTitle(a),
+    titles: [
+      ...new Set(
+        [
+          t?.canonicalTitle,
+          ...Object.values(t?.titles ?? {}),
+          ...(t?.abbreviatedTitles ?? []),
+        ].flatMap((s) => (s?.trim() ? [s.trim()] : [])),
+      ),
+    ],
     kind: kitsuKind(t?.subtype),
     ...(poster ? { poster } : {}),
     ...(background ? { background } : {}),
@@ -101,12 +118,38 @@ async function get<T>(ctx: FetchCtx, path: string, params: Record<string, string
 const subtypes = (type: BrowseType, search: boolean) =>
   type === "movie" ? "movie" : search ? "TV,ONA,OVA,special" : "TV,ONA";
 
-/** Kitsu lists. (Kitsu's /trending/anime is left out: it is a near-static all-time list.) */
-export type KitsuList =
-  | { kind: "status"; status: "current" | "upcoming"; sort: "-userCount" }
+/** Kitsu category slugs of the manifest's genres. */
+export const KITSU_CATEGORY: Record<(typeof ANIME_GENRES)[number], string> = {
+  Action: "action",
+  Adventure: "adventure",
+  Comedy: "comedy",
+  Drama: "drama",
+  Ecchi: "ecchi",
+  Fantasy: "fantasy",
+  Horror: "horror",
+  "Mahou Shoujo": "magical-girl",
+  Mecha: "mecha",
+  Music: "music",
+  Mystery: "mystery",
+  Psychological: "psychological",
+  Romance: "romance",
+  "Sci-Fi": "science-fiction",
+  "Slice of Life": "slice-of-life",
+  Sports: "sports",
+  Supernatural: "supernatural",
+  Thriller: "thriller",
+};
+
+/**
+ * Kitsu lists, optionally of one category. (Kitsu's /trending/anime is left out: it is a
+ * near-static all-time list.)
+ */
+export type KitsuList = { category?: string } & (
+  | { kind: "status"; status: "current" | "upcoming"; sort: "-userCount" | "-averageRating" }
   | { kind: "season"; season: string; year: number }
   | { kind: "top" }
-  | { kind: "search"; text: string };
+  | { kind: "search"; text: string }
+);
 
 /** One page (KITSU_PAGE items) of a Kitsu list. */
 export async function kitsuList(
@@ -130,11 +173,12 @@ export async function kitsuList(
   }
   if (list.kind === "top") p.sort = "ratingRank";
   if (list.kind === "search") p["filter[text]"] = list.text;
+  if (list.category) p["filter[categories]"] = list.category;
   const body = await get<{ data?: KitsuAnime[] }>(ctx, "/anime", p);
   return (Array.isArray(body?.data) ? body.data : []).map(fromKitsu);
 }
 
-/** Kitsu category titles that name a genre → the genre (AniList's names, as the manifest uses). */
+/** Kitsu category titles that name a genre → the genre (as the manifest names it). */
 const GENRE_OF: Record<string, string> = {
   ...Object.fromEntries(ANIME_GENRES.map((g) => [g.toLowerCase(), g])),
   "science fiction": "Sci-Fi",
@@ -150,17 +194,31 @@ export function kitsuGenres(categories: readonly string[]): string[] {
   return [...new Set(out)];
 }
 
-/** A Kitsu entry with its genres (from its categories, in the same request). */
+interface Included {
+  type?: string;
+  attributes?: { title?: string; externalSite?: string; externalId?: string };
+}
+
+/** A Kitsu entry with its genres (categories) and MyAnimeList id (mappings): one request. */
 export async function kitsuAnime(ctx: FetchCtx, kitsuId: number): Promise<KitsuAnime | null> {
-  const body = await get<{
-    data?: KitsuAnime;
-    included?: { type?: string; attributes?: { title?: string } }[];
-  }>(ctx, `/anime/${kitsuId}`, { include: "categories", "fields[categories]": "title" });
+  const body = await get<{ data?: KitsuAnime; included?: Included[] }>(ctx, `/anime/${kitsuId}`, {
+    include: "categories,mappings",
+    "fields[categories]": "title",
+    "fields[mappings]": "externalSite,externalId",
+  });
   if (!body?.data) return null;
-  const titles = (body.included ?? [])
+  const included = body.included ?? [];
+  const titles = included
     .filter((i) => i.type === "categories")
     .map((i) => i.attributes?.title ?? "");
-  return { ...body.data, genres: kitsuGenres(titles) };
+  const mal = included.find(
+    (i) => i.type === "mappings" && i.attributes?.externalSite === "myanimelist/anime",
+  );
+  return {
+    ...body.data,
+    genres: kitsuGenres(titles),
+    malId: idNum(mal?.attributes?.externalId),
+  };
 }
 
 interface EpisodeRow {

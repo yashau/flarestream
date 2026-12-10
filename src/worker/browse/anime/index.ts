@@ -1,6 +1,6 @@
 /**
  * Anime browse module: the "Anime: …" rows and anime search (catalogs.ts) and meta for
- * kitsu:/mal:/anilist: ids (meta.ts), from AniList, Kitsu and MyAnimeList (official API with
+ * kitsu:/mal:/anilist: ids (meta.ts), from Kitsu and MyAnimeList (official API with
  * MAL_CLIENT_ID, else Jikan).
  */
 import type { BrowseModule } from "../types.ts";

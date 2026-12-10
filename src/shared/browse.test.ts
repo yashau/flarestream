@@ -8,6 +8,7 @@ import {
   resolveBrowse,
   yearOptions,
   type CatalogDef,
+  upgradeStoredBrowse,
 } from "./browse.ts";
 import { DEFAULT_FILTERS, filterProfileSchema } from "./filters.ts";
 
@@ -88,6 +89,18 @@ describe("browse settings", () => {
       }).success,
     ).toBe(false);
     expect(browseSettingsSchema.safeParse({ maxCertification: "PG-13" }).success).toBe(true);
+  });
+
+  it("searches anime with MyAnimeList by default, also for a saved AniList choice", () => {
+    expect(BROWSE_DEFAULTS.animeSearch).toBe("mal");
+    expect(browseSettingsSchema.safeParse({ animeSearch: "anilist" }).success).toBe(false);
+    expect(upgradeStoredBrowse({ region: "DE", animeSearch: "anilist" })).toEqual({
+      region: "DE",
+      animeSearch: "mal",
+    });
+    expect(upgradeStoredBrowse({ animeSearch: "kitsu" })).toEqual({ animeSearch: "kitsu" });
+    expect(upgradeStoredBrowse(null)).toBeNull();
+    expect(resolveBrowse({}).animeSearch).toBe("mal");
   });
 
   it("is an optional part of the filter profile (templates carry it, no migration)", () => {
