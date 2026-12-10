@@ -105,12 +105,17 @@ describe("tokyotosho source", () => {
     const src = createSource(spec("tokyotosho"), ctx);
     const out = await src.search(meta, req, signal());
     expect(out).toHaveLength(1);
-    expect(calls.map((c) => c.url.href)).toEqual([
-      "https://www.tokyotosho.info/rss.php?terms=Sousou+no+Frieren+33&filter=1%2C11",
-      "https://www.tokyotosho.info/rss.php?terms=Sousou+no+Frieren+S02E05&filter=1%2C11",
-      "https://www.tokyotosho.info/rss.php?terms=Frieren+Beyond+Journey+s+End+33&filter=1%2C11",
-    ]);
-    expect(calls[0]?.headers.get("user-agent")).toMatch(/^FlareStream\//);
+    // the queries run in parallel, so the requests may go out in any order
+    const urls = calls.map((c) => c.url.href);
+    expect(urls).toHaveLength(3);
+    expect(new Set(urls)).toEqual(
+      new Set([
+        "https://www.tokyotosho.info/rss.php?terms=Sousou+no+Frieren+33&filter=1%2C11",
+        "https://www.tokyotosho.info/rss.php?terms=Sousou+no+Frieren+S02E05&filter=1%2C11",
+        "https://www.tokyotosho.info/rss.php?terms=Frieren+Beyond+Journey+s+End+33&filter=1%2C11",
+      ]),
+    );
+    for (const c of calls) expect(c.headers.get("user-agent")).toMatch(/^FlareStream\//);
     await src.search(meta, req, signal());
     expect(calls).toHaveLength(3);
   });

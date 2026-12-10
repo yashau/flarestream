@@ -100,10 +100,16 @@ describe("TorBox availability", () => {
       ...hashes,
       "not-a-hash",
     ]);
-    const sizes = calls.map(
-      (c) => (JSON.parse(c.body ?? "{}") as { hashes: string[] }).hashes.length,
+    // the chunks are checked in parallel, so they may go out in any order: compare each
+    // chunk by its first hash and length
+    const chunks = calls.map((c) => {
+      const sent = (JSON.parse(c.body ?? "{}") as { hashes: string[] }).hashes;
+      return `${sent[0]}:${sent.length}`;
+    });
+    expect(chunks).toHaveLength(3);
+    expect(new Set(chunks)).toEqual(
+      new Set([`${hashes[0]}:500`, `${hashes[500]}:500`, `${hashes[1000]}:200`]),
     );
-    expect(sizes).toEqual([500, 500, 200]);
     for (const c of calls) {
       expect(c.url.searchParams.get("format")).toBe("list");
       expect(c.url.searchParams.get("list_files")).toBe("true");

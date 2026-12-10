@@ -57,10 +57,12 @@ describe("zilean source", () => {
       },
       expect.objectContaining({ infoHash: H2, sizeBytes: null }),
     ]);
-    expect(calls.map((c) => `${c.url.pathname}?${c.url.searchParams.toString()}`)).toEqual([
-      "/dmm/filtered?ImdbId=tt0133093",
-      "/dmm/filtered?Query=The+Matrix&Year=1999",
-    ]);
+    // both lookups run in parallel, so the requests may go out in either order
+    const urls = calls.map((c) => `${c.url.pathname}?${c.url.searchParams.toString()}`);
+    expect(urls).toHaveLength(2);
+    expect(new Set(urls)).toEqual(
+      new Set(["/dmm/filtered?ImdbId=tt0133093", "/dmm/filtered?Query=The+Matrix&Year=1999"]),
+    );
     expect(calls.every((c) => c.headers.get("x-api-key") === KEY)).toBe(true);
   });
 
@@ -71,10 +73,11 @@ describe("zilean source", () => {
       seriesReq,
       signal(),
     );
-    expect(calls.map((c) => c.url.search)).toEqual([
-      "?ImdbId=tt0903747&Season=2",
-      "?Query=Breaking+Bad&Season=2",
-    ]);
+    const searches = calls.map((c) => c.url.search);
+    expect(searches).toHaveLength(2);
+    expect(new Set(searches)).toEqual(
+      new Set(["?ImdbId=tt0903747&Season=2", "?Query=Breaking+Bad&Season=2"]),
+    );
     expect(calls.every((c) => !c.headers.has("x-api-key"))).toBe(true);
   });
 
