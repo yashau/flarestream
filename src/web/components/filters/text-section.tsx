@@ -2,9 +2,12 @@ import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import { useId } from "react";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { keywordRules, languageRules } from "@/lib/chips";
+import { FILTER_FIELDS } from "@/lib/filter-fields";
 import { visibleErrors, withFieldGroup } from "@/lib/form";
 import { ChipInput } from "../chip-input.tsx";
 import { FilterSection } from "./filter-section.tsx";
+import { LanguageLists } from "./language-lists.tsx";
+import { OriginalLanguageRules } from "./original-language-rules.tsx";
 
 const KEYWORD_FIELDS = [
   {
@@ -49,14 +52,18 @@ export const TextSection = withFieldGroup({
                   aria-describedby={`${id}-lang-desc`}
                 />
                 <FieldDescription id={`${id}-lang-desc`}>
-                  Two-letter codes (ISO 639-1). Releases in these languages rank higher when
-                  "Language" is in the sort order; nothing is hidden.
+                  Two-letter codes (ISO 639-1). Releases with these audio languages rank higher when
+                  "Language" is in the sort order; nothing is hidden. A release that names no
+                  language counts as the title's original language.
                 </FieldDescription>
                 <FieldError errors={errors} />
               </Field>
             );
           }}
         </group.Field>
+
+        <LanguageLists form={group} fields={FILTER_FIELDS} />
+        <OriginalLanguageRules form={group} fields={FILTER_FIELDS} />
 
         {KEYWORD_FIELDS.map((kw) => (
           <group.Field key={kw.name} name={kw.name}>

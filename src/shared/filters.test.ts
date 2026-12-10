@@ -11,4 +11,31 @@ describe("filterProfileSchema", () => {
       false,
     );
   });
+
+  it("accepts the language lists and original-language rules", () => {
+    const p = {
+      ...DEFAULT_FILTERS,
+      requiredLanguages: ["en", "original", "multi"],
+      excludedLanguages: ["ru", "unknown", "multi", "original"],
+      strictLanguageExclusion: true,
+      originalLanguageRules: [
+        { whenOriginal: "ja", preferAudio: "original", preferSubtitles: "en" },
+        { whenOriginal: "not:en", preferAudio: "original", preferSubtitles: null },
+        { whenOriginal: "any", preferAudio: "en", preferSubtitles: null },
+      ],
+    };
+    expect(filterProfileSchema.parse(p)).toEqual(p);
+  });
+
+  it("rejects malformed language values", () => {
+    const bad = (patch: object) =>
+      filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, ...patch }).success;
+    expect(bad({ requiredLanguages: ["unknown"] })).toBe(false);
+    expect(bad({ excludedLanguages: ["eng"] })).toBe(false);
+    const rule = { whenOriginal: "ja", preferAudio: "original", preferSubtitles: "en" };
+    expect(bad({ originalLanguageRules: [{ ...rule, whenOriginal: "not:english" }] })).toBe(false);
+    expect(bad({ originalLanguageRules: [{ ...rule, preferAudio: "multi" }] })).toBe(false);
+    expect(bad({ originalLanguageRules: [{ ...rule, preferSubtitles: "EN" }] })).toBe(false);
+    expect(bad({ originalLanguageRules: Array.from({ length: 11 }, () => rule) })).toBe(false);
+  });
 });

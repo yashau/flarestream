@@ -13,6 +13,8 @@ interface ChipInputProps {
   placeholder?: string;
   /** Shown when some typed tokens are rejected by `rules`. */
   invalidHint?: string;
+  /** Display text for a stored value (default: the value itself). */
+  formatChip?: (value: string) => string;
   "aria-describedby"?: string;
 }
 
@@ -28,6 +30,7 @@ export function ChipInput({
   rules,
   placeholder,
   invalidHint,
+  formatChip = (v) => v,
   ...aria
 }: ChipInputProps) {
   const [draft, setDraft] = useState("");
@@ -53,12 +56,12 @@ export function ChipInput({
                 variant="secondary"
                 className="h-6 gap-1 overflow-visible pr-1 pointer-coarse:h-8 pointer-coarse:pr-0 pointer-coarse:text-sm"
               >
-                {chip}
+                {formatChip(chip)}
                 <button
                   type="button"
                   // the badge clips by default; visible overflow lets the invisible hit area reach 44 px on touch
                   className="relative grid place-items-center rounded-full p-0.5 after:absolute after:-inset-1.5 hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:size-8"
-                  aria-label={`Remove ${chip}`}
+                  aria-label={`Remove ${formatChip(chip)}`}
                   onClick={() => onChange(value.filter((v) => v !== chip))}
                 >
                   <XIcon className="size-3" aria-hidden />
