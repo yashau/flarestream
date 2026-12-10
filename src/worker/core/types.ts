@@ -125,6 +125,11 @@ export interface LearnedLookup {
   search(meta: MediaMeta, req: MediaRequest, limit: number): Promise<SourceResult[]>;
 }
 
+/** Lookup into the imported hash lists (D1); see src/worker/sources/dmm/. */
+export interface HashlistLookup {
+  search(meta: MediaMeta, req: MediaRequest): Promise<SourceResult[]>;
+}
+
 /** Everything a source may use besides its own config and secret. */
 export interface SourceContext {
   /**
@@ -137,6 +142,8 @@ export interface SourceContext {
   debrid: { provider: DebridProviderId; apiKey: string } | null;
   /** the learned hash database, when available */
   learned: LearnedLookup | null;
+  /** imported Debrid Media Manager hash lists (D1), used by the "dmm" source */
+  hashlists?: HashlistLookup | null;
   now: () => number;
 }
 

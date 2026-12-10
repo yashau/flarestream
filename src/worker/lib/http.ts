@@ -60,8 +60,6 @@ export interface HttpOptions {
   retryUnsafe?: boolean;
   /** human label used in error messages, e.g. "TMDB" */
   label?: string;
-  /** fetch implementation (default: the global fetch); lets callers inject one */
-  fetch?: typeof fetch;
   /** extra strings scrubbed from any message we build (defence in depth) */
   secrets?: string[];
   /** fetch implementation, e.g. a source's pool-limited fetch; default: global fetch */

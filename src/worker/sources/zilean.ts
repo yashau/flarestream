@@ -11,19 +11,14 @@
  * and by title (+ year for movies). Episodes are not passed so season packs come back too;
  * the engine filters to the requested episode.
  */
-import type { MediaMeta, MediaRequest, SourceProvider, SourceResult } from "../core/types.ts";
+import type { MediaMeta, MediaRequest, SourceResult } from "../core/types.ts";
 import { fetchJson, HttpError, settledWithLimit } from "../lib/http.ts";
 import { normalizeInfoHash } from "./infohash.ts";
+import type { SourceFactory } from "./registry.ts";
 import { fulfilledOrThrow, uniqueByHash } from "./unique.ts";
 
 export const ZILEAN_TIMEOUT_MS = 8000;
 export const ZILEAN_ORIGIN = "Zilean";
-
-export interface ZileanConfig {
-  url: string;
-  apiKey?: string | null;
-  timeoutMs?: number;
-}
 
 interface TorrentInfo {
   info_hash?: string;
@@ -70,12 +65,10 @@ export function zileanQueries(meta: MediaMeta, req: MediaRequest): URLSearchPara
   return out;
 }
 
-export function createZileanSource(
-  config: ZileanConfig,
-  deps: { fetch?: typeof fetch } = {},
-): SourceProvider {
+/** Zilean instance; `secret` = optional API key. */
+export const createZileanSource: SourceFactory<"zilean"> = (config, secret, ctx, spec) => {
   const base = config.url.trim().replace(/\/+$/, "");
-  const apiKey = config.apiKey?.trim() || null;
+  const apiKey = secret?.trim() || null;
   const headers: Record<string, string> = apiKey ? { "X-API-KEY": apiKey } : {};
   const secrets = apiKey ? [apiKey] : [];
 
@@ -88,7 +81,7 @@ export function createZileanSource(
         secrets,
         timeoutMs: config.timeoutMs ?? ZILEAN_TIMEOUT_MS,
         retries: 1,
-        fetch: deps.fetch,
+        fetch: ctx.fetch,
       });
       if (!Array.isArray(data)) return [];
       return (data as TorrentInfo[]).map(mapZilean).filter((r): r is SourceResult => r !== null);
@@ -104,11 +97,11 @@ export function createZileanSource(
   }
 
   return {
-    id: "zilean",
+    id: spec.id,
     async search(meta, req, signal) {
       const queries = zileanQueries(meta, req);
       const settled = await settledWithLimit(queries, queries.length, (q) => run(q, signal));
       return uniqueByHash(fulfilledOrThrow(settled));
     },
   };
-}
+};

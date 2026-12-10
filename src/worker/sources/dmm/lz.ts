@@ -11,7 +11,7 @@
  * Written from the format description; returns null for malformed input.
  */
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-$";
-const VALUE = new Map<string, number>([...ALPHABET].map((ch, i) => [ch, i]));
+const VALUE = new Map<string, number>(ALPHABET.split("").map((ch, i) => [ch, i]));
 /** each input character carries 6 bits; the reader starts at the top one */
 const TOP_BIT = 32;
 

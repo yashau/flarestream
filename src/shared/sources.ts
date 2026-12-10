@@ -13,6 +13,9 @@ export const SOURCE_KINDS = [
   "stremio-addon",
   "debrid-library",
   "learned",
+  "zilean",
+  "torbox-search",
+  "dmm",
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
@@ -50,6 +53,19 @@ export const SOURCE_CONFIG_SCHEMAS = {
   "debrid-library": z.object({ timeoutMs: timeoutMs.optional() }),
   /** our own database of hashes learned from earlier searches and plays (built in) */
   learned: z.object({}),
+  /** a self-hosted Zilean instance (url = its base URL; secret = optional API key) */
+  zilean: z.object({ url: httpUrl, timeoutMs: timeoutMs.optional() }),
+  /**
+   * TorBox's search API. Uses the playing addon's TorBox key; the secret (optional) is a
+   * fallback key for addons on another debrid service.
+   */
+  "torbox-search": z.object({
+    /** ask TorBox to mark cached results (default true) */
+    checkCache: z.boolean().optional(),
+    timeoutMs: timeoutMs.optional(),
+  }),
+  /** Debrid Media Manager hash lists, imported into D1 by the scheduled job; no settings */
+  dmm: z.object({}),
 } satisfies Record<SourceKind, z.ZodType>;
 
 export type SourceConfigOf<K extends SourceKind> = z.infer<(typeof SOURCE_CONFIG_SCHEMAS)[K]>;
@@ -81,6 +97,14 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     creatable: true,
   },
   learned: { label: "Learned hashes", secret: "none", secretLabel: "", creatable: false },
+  zilean: { label: "Zilean", secret: "optional", secretLabel: "API key", creatable: true },
+  "torbox-search": {
+    label: "TorBox search",
+    secret: "optional",
+    secretLabel: "TorBox API key (when the addon's account isn't TorBox)",
+    creatable: true,
+  },
+  dmm: { label: "DMM hash lists", secret: "none", secretLabel: "", creatable: true },
 };
 
 const sourceName = z.string().trim().min(1).max(60);

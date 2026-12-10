@@ -15,6 +15,9 @@
  */
 import { SOURCE_CONFIG_SCHEMAS, type SourceConfigOf, type SourceKind } from "@shared/sources.ts";
 import type { SourceContext, SourceProvider, SourceSpec } from "../core/types.ts";
+import { createDmmSource } from "./dmm/source.ts";
+import { createTorboxSearchSource } from "./torbox-search.ts";
+import { createZileanSource } from "./zilean.ts";
 
 export type SourceFactory<K extends SourceKind> = (
   config: SourceConfigOf<K>,
@@ -45,7 +48,10 @@ export const SOURCE_FACTORIES: Record<SourceKind, AnyFactory> = {
   torznab: notYet("torznab"),
   "stremio-addon": notYet("stremio-addon"),
   "debrid-library": notYet("debrid-library"),
+  dmm: defineSource("dmm", createDmmSource),
   learned: notYet("learned"),
+  "torbox-search": defineSource("torbox-search", createTorboxSearchSource),
+  zilean: defineSource("zilean", createZileanSource),
 };
 
 export function createSource(spec: SourceSpec, ctx: SourceContext): SourceProvider {
