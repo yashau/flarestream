@@ -97,6 +97,25 @@ describe("users API", () => {
     expect((await patch(SERVICE, "u-zz", { nickname: "x" })).status).toBe(404);
   });
 
+  it("answers 409 when two admins step each other down at once", async () => {
+    const h = await world();
+    h.repo.users.set("u-a", { ...must(h.repo.users.get("u-a")), role: "admin" });
+    // the other request lands between this one's check and its write
+    h.repo.countActiveAdmins = async () => {
+      const boot = must(h.repo.users.get(BOOTSTRAP_USER_ID));
+      h.repo.users.set(BOOTSTRAP_USER_ID, { ...boot, role: "user" });
+      return 2;
+    };
+    const res = await h.as(ADMIN, "/api/users/u-a", h.json("PATCH", { disabled: true }));
+    expect(res.status).toBe(409);
+    expect(h.repo.users.get("u-a")).toMatchObject({ role: "admin", disabled: false });
+    const boot = must(h.repo.users.get(BOOTSTRAP_USER_ID));
+    h.repo.users.set(BOOTSTRAP_USER_ID, { ...boot, role: "admin" });
+    const del = await h.as(ADMIN, "/api/users/u-a", { method: "DELETE" });
+    expect(del.status).toBe(409);
+    expect(h.repo.users.has("u-a")).toBe(true);
+  });
+
   it("grants only admin-owned accounts", async () => {
     const h = await world();
     const grant = (ids: string[]) =>

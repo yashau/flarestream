@@ -12,13 +12,16 @@ import { Hono } from "hono";
 import { createUserSchema, updateMeSchema, updateUserSchema, type User } from "@shared/api.ts";
 import { meDto, requireAdmin } from "../auth/users.ts";
 import type { Repo } from "../db/repo.ts";
-import type { UserCounts, UserRecord } from "../db/user-store.ts";
+import type { DeleteUserResult, UserCounts, UserRecord } from "../db/user-store.ts";
 import { newId } from "../lib/crypto.ts";
-import type { HonoEnv } from "../lib/env.ts";
+import { errorMessage, type HonoEnv } from "../lib/env.ts";
 import { copyDefaultTemplate } from "./admin-templates.ts";
 import { apiError, isoNow, parseBody, type ServerCtx } from "./context.ts";
 
 const NO_COUNTS: UserCounts = { addons: 0, templates: 0, accounts: 0 };
+/** the database refusing to lose its last enabled admin (migration 0016 triggers) */
+const LAST_ADMIN = /last admin/;
+const LAST_ADMIN_MESSAGE = "this is the last enabled admin";
 
 function userDto(u: UserRecord, grants: string[], counts: UserCounts): User {
   return {
@@ -132,13 +135,19 @@ export function userRoutes(sc: ServerCtx) {
       return apiError(c, 409, "you cannot demote or disable yourself; ask another admin");
     }
     if (losesAdmin && (await repo.countActiveAdmins()) <= 1) {
-      return apiError(c, 409, "this is the last enabled admin");
+      return apiError(c, 409, LAST_ADMIN_MESSAGE);
     }
     if (patch.grants !== undefined) {
       const bad = await badGrants(repo, id, patch.grants);
       if (bad) return apiError(c, 400, bad);
     }
-    await repo.updateUser(next);
+    try {
+      await repo.updateUser(next);
+    } catch (err) {
+      // two admins stepping each other down at once: the database keeps the last one
+      if (LAST_ADMIN.test(errorMessage(err))) return apiError(c, 409, LAST_ADMIN_MESSAGE);
+      throw err;
+    }
     if (patch.grants !== undefined) await repo.setGrants(id, patch.grants, next.updatedAt);
     const out = await oneUser(repo, id);
     return out ? c.json(out) : apiError(c, 404, "user not found");
@@ -151,9 +160,15 @@ export function userRoutes(sc: ServerCtx) {
     if (!cur) return apiError(c, 404, "user not found");
     if (id === c.get("user").id) return apiError(c, 409, "you cannot delete yourself");
     if (cur.role === "admin" && !cur.disabled && (await repo.countActiveAdmins()) <= 1) {
-      return apiError(c, 409, "this is the last enabled admin");
+      return apiError(c, 409, LAST_ADMIN_MESSAGE);
     }
-    const res = await repo.deleteUserCascade(id);
+    let res: DeleteUserResult;
+    try {
+      res = await repo.deleteUserCascade(id);
+    } catch (err) {
+      if (LAST_ADMIN.test(errorMessage(err))) return apiError(c, 409, LAST_ADMIN_MESSAGE);
+      throw err;
+    }
     if (res.ok) return c.json({ ok: true as const });
     if (res.reason === "not-found") return apiError(c, 404, "user not found");
     return apiError(
