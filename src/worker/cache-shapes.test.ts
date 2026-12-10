@@ -188,7 +188,7 @@ const CANDIDATE: Full<Candidate> = {
   parsed: PARSED,
   cached: true,
   inLibrary: true,
-  file: { id: "1", name: "a.mkv", sizeBytes: 1 },
+  file: { id: "1", name: "a.mkv", sizeBytes: 1, videoHash: "8e245d9679d31e12" },
 };
 
 describe("cache shapes", () => {
@@ -211,6 +211,7 @@ describe("cache shapes", () => {
     };
     const history: Record<string, string> = {
       "6": "f70c812587d2705d",
+      "7": "286ec9f89aa104d1",
     };
     await expectRecorded(history, String(POOL_CACHE_VERSION), await fingerprint(entry));
   });
@@ -241,10 +242,14 @@ describe("cache shapes", () => {
 
   it("TorBox availability (tb:avail:v<n>:)", async () => {
     const answer: Record<string, Full<Availability>> = {
-      ["a".repeat(40)]: { cached: true, files: [{ id: "1", name: "a.mkv", sizeBytes: 1 }] },
+      ["a".repeat(40)]: {
+        cached: true,
+        files: [{ id: "1", name: "a.mkv", sizeBytes: 1, videoHash: "8e245d9679d31e12" }],
+      },
     };
     const history: Record<string, string> = {
       "tb:avail:v1:": "2662a5363549f9c1",
+      "tb:avail:v2:": "6095657094c2f746",
     };
     await expectRecorded(history, TORBOX_AVAILABILITY_PREFIX, await fingerprint(answer, 4));
   });
@@ -263,7 +268,11 @@ const SIZE: Full<DisplaySize> = { bytes: 1, tolerance: 1 };
 const SCORES = Object.fromEntries(RATING_SOURCES.map((s) => [s, 1])) as Full<Scores>;
 const ART: Full<ArtImage> = { url: "https://img.example.com/a.png", lang: "en", rank: 1 };
 const CAP: Full<SearchCap> = { available: true, params: ["q"] };
-const FILE: Full<DebridFile> = { id: "1", name: "a.mkv", sizeBytes: 1 };
+/**
+ * Real-Debrid file lists (rdfiles:): Real-Debrid lists no OpenSubtitles hash, so these
+ * entries never carry DebridFile.videoHash (TorBox's, in tb:avail:, does).
+ */
+const FILE: Full<Omit<DebridFile, "videoHash">> = { id: "1", name: "a.mkv", sizeBytes: 1 };
 
 /**
  * Each source (and the library catalog, and the anime id tables) versions its own data in its
