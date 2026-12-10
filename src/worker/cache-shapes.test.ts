@@ -254,7 +254,11 @@ describe("cache shapes", () => {
 
 const SIZE: Full<DisplaySize> = { bytes: 1, tolerance: 1 };
 const CAP: Full<SearchCap> = { available: true, params: ["q"] };
-const FILE: Full<DebridFile> = { id: "1", name: "a.mkv", sizeBytes: 1 };
+/**
+ * Real-Debrid file lists (rdfiles:): Real-Debrid lists no OpenSubtitles hash, so these
+ * entries never carry DebridFile.videoHash (TorBox's, in tb:avail:, does).
+ */
+const FILE: Full<Omit<DebridFile, "videoHash">> = { id: "1", name: "a.mkv", sizeBytes: 1 };
 
 /**
  * Each source (and the library catalog, and the anime id tables) versions its own data in its
