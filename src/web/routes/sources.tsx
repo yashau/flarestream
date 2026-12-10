@@ -19,11 +19,13 @@ import {
 } from "@/components/ui/empty";
 import { ItemGroup } from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cachedIsAdmin } from "@/lib/me";
 import { sourcesQuery } from "@/lib/sources-api";
 
 export const Route = createFileRoute("/sources")({
   loader: ({ context: { queryClient } }) => {
-    void queryClient.prefetchQuery(sourcesQuery);
+    // admins only: users see the "admins only" notice instead (root route)
+    if (cachedIsAdmin(queryClient)) void queryClient.prefetchQuery(sourcesQuery);
   },
   component: SourcesPage,
 });

@@ -1,4 +1,4 @@
-import type { Addon, DebridAccount, Template } from "@shared/api.ts";
+import type { Addon, Template } from "@shared/api.ts";
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlertIcon } from "lucide-react";
 import { useId } from "react";
@@ -17,7 +17,13 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { firstAvailableAccount, toCreateAddonInput, type NewAddonFormValues } from "@/lib/accounts";
+import {
+  firstAvailablePicker,
+  toCreateAddonInput,
+  type NewAddonFormValues,
+  type PickerAccount,
+} from "@/lib/accounts";
+import { ADDON_LABELS } from "@/lib/addon-labels";
 import { queryKeys, useCreateAddon } from "@/lib/api";
 import { errorMessage, isAccountFull } from "@/lib/api-client";
 import { useAppForm, visibleErrors } from "@/lib/form";
@@ -26,8 +32,11 @@ import { AccountChoiceFields } from "./account-choice-fields.tsx";
 import { TemplatePicker } from "./template-picker.tsx";
 
 interface NewAddonFormProps {
-  accounts: DebridAccount[];
+  /** what the addon's owner may use */
+  accounts: PickerAccount[];
   templates: Template[];
+  /** admins creating for someone else */
+  ownerUserId?: string | undefined;
   onCreated: (addon: Addon) => void;
   onCancel: () => void;
 }
@@ -35,9 +44,9 @@ interface NewAddonFormProps {
 const TEXT_FIELDS = [
   {
     name: "recipient",
-    label: "Who is it for?",
-    placeholder: "e.g. Alice",
-    description: undefined,
+    label: ADDON_LABELS.recipient,
+    placeholder: "e.g. Living-room TV",
+    description: ADDON_LABELS.recipientHelp,
     autoFocus: true,
   },
   {
@@ -49,12 +58,18 @@ const TEXT_FIELDS = [
   },
 ] as const;
 
-/** Recipient, display name, account (shared or their own key), template. */
-export function NewAddonForm({ accounts, templates, onCreated, onCancel }: NewAddonFormProps) {
+/** Name, display name, account (shared or their own key), template. */
+export function NewAddonForm({
+  accounts,
+  templates,
+  ownerUserId,
+  onCreated,
+  onCancel,
+}: NewAddonFormProps) {
   const id = useId();
   const qc = useQueryClient();
   const create = useCreateAddon();
-  const available = firstAvailableAccount(accounts);
+  const available = firstAvailablePicker(accounts);
   const defaultValues: NewAddonFormValues = {
     recipient: "",
     name: "FlareStream",
@@ -70,7 +85,8 @@ export function NewAddonForm({ accounts, templates, onCreated, onCancel }: NewAd
     defaultValues,
     validators: { onChange: newAddonFormSchema },
     onSubmit: async ({ value }) => {
-      const addon = await create.mutateAsync(toCreateAddonInput(value)).catch((e: unknown) => {
+      const input = toCreateAddonInput(value, ownerUserId);
+      const addon = await create.mutateAsync(input).catch((e: unknown) => {
         // refresh usage so the select disables the account that filled up
         if (isAccountFull(e)) void qc.invalidateQueries({ queryKey: queryKeys.accounts });
         throw e;

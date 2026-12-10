@@ -1,8 +1,13 @@
-import type { Addon } from "@shared/api.ts";
-import { useQuery } from "@tanstack/react-query";
+import type { Addon, DebridAccount, Template, UsableAccount } from "@shared/api.ts";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleCheckIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
+import { PersonSelect } from "@/components/person-select";
+import { Label } from "@/components/ui/label";
+import { pickerAccounts } from "@/lib/accounts";
+import { isAdmin, useMe } from "@/lib/me";
+import { ownedTemplatesQuery, usableAccountsQuery } from "@/lib/users-api";
 import { DialogBody, SCROLLING_DIALOG_CONTENT } from "@/components/dialog-body";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,7 +19,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { accountsQuery, templatesQuery } from "@/lib/api";
+import { accountsQuery } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { QueryError } from "../query-error.tsx";
 import { NewAddonForm } from "./new-addon-form.tsx";
@@ -25,6 +30,10 @@ interface NewAddonDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
+/**
+ * Admins pick whose addon it is first; the account and template choices then list what that
+ * person may use (their own and shared accounts; their templates and the built-ins).
+ */
 function FormBody({
   onCreated,
   onCancel,
@@ -32,10 +41,52 @@ function FormBody({
   onCreated: (a: Addon) => void;
   onCancel: () => void;
 }) {
+  const me = useMe();
+  const admin = isAdmin(me);
+  const [owner, setOwner] = useState(me?.id ?? "");
+  const forOther = admin && owner !== "" && owner !== me?.id;
+  const usable = useQuery(usableAccountsQuery(forOther ? owner : undefined));
   const accounts = useQuery(accountsQuery);
-  const templates = useQuery(templatesQuery);
+  const templates = useQuery(ownedTemplatesQuery(admin ? owner : ""));
+  const personId = useId();
 
-  if (accounts.isPending || templates.isPending) {
+  return (
+    <>
+      {admin && (
+        <div className="flex flex-col gap-2">
+          <Label id={personId}>Person</Label>
+          <PersonSelect aria-labelledby={personId} value={owner} onChange={setOwner} />
+        </div>
+      )}
+      <FormFields
+        key={owner}
+        usable={usable}
+        accounts={accounts}
+        templates={templates}
+        ownerUserId={forOther ? owner : undefined}
+        onCreated={onCreated}
+        onCancel={onCancel}
+      />
+    </>
+  );
+}
+
+function FormFields({
+  usable,
+  accounts,
+  templates,
+  ownerUserId,
+  onCreated,
+  onCancel,
+}: {
+  usable: UseQueryResult<UsableAccount[]>;
+  accounts: UseQueryResult<DebridAccount[]>;
+  templates: UseQueryResult<Template[]>;
+  ownerUserId: string | undefined;
+  onCreated: (a: Addon) => void;
+  onCancel: () => void;
+}) {
+  if (usable.isPending || accounts.isPending || templates.isPending) {
     return (
       <DialogBody className="flex flex-col gap-4" aria-busy>
         <Skeleton className="h-8 w-full" />
@@ -45,12 +96,13 @@ function FormBody({
       </DialogBody>
     );
   }
-  if (accounts.isError || templates.isError) {
+  if (usable.isError || accounts.isError || templates.isError) {
     return (
       <DialogBody>
         <QueryError
-          error={accounts.error ?? templates.error}
+          error={usable.error ?? accounts.error ?? templates.error}
           onRetry={() => {
+            void usable.refetch();
             void accounts.refetch();
             void templates.refetch();
           }}
@@ -61,8 +113,9 @@ function FormBody({
   // With no accounts the form starts on "their own key", which creates one.
   return (
     <NewAddonForm
-      accounts={accounts.data}
+      accounts={pickerAccounts(usable.data, accounts.data)}
       templates={templates.data}
+      ownerUserId={ownerUserId}
       onCreated={onCreated}
       onCancel={onCancel}
     />

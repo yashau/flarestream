@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { withFieldGroup } from "@/lib/form";
+import { useIsAdmin } from "@/lib/me";
 import { pickRows, startPicking, togglePicked } from "@/lib/source-pick";
 import { sourcesQuery } from "@/lib/sources-api";
 import { QueryError } from "../query-error.tsx";
@@ -26,7 +27,27 @@ export const SourcesSection = withFieldGroup({
   defaultValues: DEFAULT_FILTERS,
   render: function SourcesSection({ group }) {
     const id = useId();
-    const sources = useQuery(sourcesQuery);
+    const admin = useIsAdmin();
+    // sources are managed by admins (GET /api/sources is admin-only)
+    const sources = useQuery({ ...sourcesQuery, enabled: admin });
+    if (!admin) {
+      return (
+        <FilterSection
+          title="Sources"
+          description="Where searches with these filters look for torrents."
+        >
+          <group.Subscribe selector={(s) => s.values.sources}>
+            {(picked) => (
+              <p className="text-sm text-muted-foreground">
+                {picked === undefined
+                  ? "Searches use every source the admin has enabled."
+                  : `Searches use ${picked.length} ${picked.length === 1 ? "source" : "sources"} picked by an admin.`}
+              </p>
+            )}
+          </group.Subscribe>
+        </FilterSection>
+      );
+    }
     return (
       <FilterSection
         title="Sources"

@@ -5,13 +5,15 @@ import { useId, useState } from "react";
 import { instanceQuery } from "@/lib/api";
 import { ALL_KEYS, type KeyPresence } from "@/lib/browse-settings";
 import { withFieldGroup } from "@/lib/form";
+import { useIsAdmin } from "@/lib/me";
 import { BrowsePreviewDialog } from "./browse-preview-dialog.tsx";
 import { CatalogsCard } from "./catalogs-card.tsx";
 import { DetailsCard, RegionCard } from "./display-card.tsx";
 import { ListSlotsCard } from "./list-slots-card.tsx";
 
+/** Which integrations have keys (admins only: users see every option). */
 function useKeyPresence(): KeyPresence {
-  const info = useQuery(instanceQuery);
+  const info = useQuery({ ...instanceQuery, enabled: useIsAdmin() });
   const i = info.data?.integrations;
   if (!i) return ALL_KEYS;
   return {

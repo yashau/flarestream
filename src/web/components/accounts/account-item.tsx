@@ -23,6 +23,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { isFull, usageLabel } from "@/lib/accounts";
 import { useTestAccount } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { useIsAdmin } from "@/lib/me";
+import { ownerLabel, ROOT_ONLY_ACCOUNT, rootOnlyAccount } from "@/lib/users";
+import { useMeIsRoot } from "@/lib/users-api";
 import { PROVIDER_LABELS } from "@/lib/providers";
 import { LibraryCleanupDialog } from "./library-cleanup-dialog.tsx";
 
@@ -52,41 +55,53 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
   const [result, setResult] = useState<AccountTestResult | null>(null);
   const full = isFull(account);
   const [cleanup, setCleanup] = useState(false);
+  // library clean-up is admin-only; admins also see whose account it is and who it's shared with
+  const admin = useIsAdmin();
+  const owner = ownerLabel(account.owner);
+  const sharedWith = account.grantedTo?.length ?? 0;
+  // the root admin's own accounts: only the root edits, deletes or cleans them up
+  const readOnly = rootOnlyAccount(account, useMeIsRoot());
 
   return (
     <Item variant="outline" className={ITEM_ROW}>
       <ItemTitle className={ITEM_ROW_TITLE}>{account.name}</ItemTitle>
       <ItemActions className={ITEM_ROW_ACTIONS}>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={test.isPending}
-          onClick={() => test.mutate(account.id, { onSuccess: setResult })}
-        >
-          {test.isPending ? (
-            <Spinner data-icon="inline-start" />
-          ) : (
-            <FlaskConicalIcon data-icon="inline-start" aria-hidden />
-          )}
-          Test
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => setCleanup(true)}>
-          <BrushCleaningIcon data-icon="inline-start" aria-hidden />
-          Clean up
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => onEdit(account)}>
-          <PencilIcon data-icon="inline-start" aria-hidden />
-          Edit
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-destructive"
-          onClick={() => onDelete(account)}
-        >
-          <Trash2Icon data-icon="inline-start" aria-hidden />
-          Delete
-        </Button>
+        {!readOnly && (
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={test.isPending}
+              onClick={() => test.mutate(account.id, { onSuccess: setResult })}
+            >
+              {test.isPending ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <FlaskConicalIcon data-icon="inline-start" aria-hidden />
+              )}
+              Test
+            </Button>
+            {admin && (
+              <Button variant="outline" size="sm" onClick={() => setCleanup(true)}>
+                <BrushCleaningIcon data-icon="inline-start" aria-hidden />
+                Clean up
+              </Button>
+            )}
+            <Button variant="outline" size="sm" onClick={() => onEdit(account)}>
+              <PencilIcon data-icon="inline-start" aria-hidden />
+              Edit
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-destructive"
+              onClick={() => onDelete(account)}
+            >
+              <Trash2Icon data-icon="inline-start" aria-hidden />
+              Delete
+            </Button>
+          </>
+        )}
       </ItemActions>
       <ItemContent className="basis-full">
         <div className="flex flex-wrap gap-1.5">
@@ -95,6 +110,17 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
             {usageLabel(account)}
             {full && account.provider === "torbox" && " · full"}
           </Badge>
+          {admin && owner && <Badge variant="outline">Person: {owner}</Badge>}
+          {readOnly && (
+            <Badge variant="outline" title={ROOT_ONLY_ACCOUNT}>
+              Owner's account
+            </Badge>
+          )}
+          {admin && sharedWith > 0 && (
+            <Badge variant="outline">
+              Shared with {sharedWith} {sharedWith === 1 ? "person" : "people"}
+            </Badge>
+          )}
         </div>
         <ItemDescription>
           Key ••••{account.keyHint} ·{" "}
@@ -108,7 +134,7 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
           <TestResult result={result} />
         </ItemFooter>
       )}
-      <LibraryCleanupDialog account={account} open={cleanup} onOpenChange={setCleanup} />
+      {admin && <LibraryCleanupDialog account={account} open={cleanup} onOpenChange={setCleanup} />}
     </Item>
   );
 }

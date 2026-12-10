@@ -1,4 +1,4 @@
-import { DEBRID_PROVIDERS, type DebridAccount, type DebridProviderId } from "@shared/api.ts";
+import { DEBRID_PROVIDERS, type DebridProviderId } from "@shared/api.ts";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import {
@@ -11,7 +11,12 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { defaultAccountName, firstAvailableAccount, type AccountMode } from "@/lib/accounts";
+import {
+  defaultAccountName,
+  firstAvailablePicker,
+  type AccountMode,
+  type PickerAccount,
+} from "@/lib/accounts";
 import { visibleErrors, withFieldGroup } from "@/lib/form";
 import { PROVIDER_LABELS } from "@/lib/providers";
 import { SecretInput } from "../secret-input.tsx";
@@ -24,7 +29,7 @@ const KEY_HELP: Record<DebridProviderId, string> = {
 };
 
 interface AccountChoiceProps {
-  accounts: DebridAccount[];
+  accounts: PickerAccount[];
   recipient: string;
 }
 
@@ -40,7 +45,7 @@ export const AccountChoiceFields = withFieldGroup({
   props: { accounts: [], recipient: "" } as AccountChoiceProps,
   render: function AccountChoiceFields({ group, accounts, recipient }) {
     const id = useId();
-    const noneAvailable = firstAvailableAccount(accounts) === null;
+    const noneAvailable = firstAvailablePicker(accounts) === null;
     return (
       <FieldSet>
         <FieldLegend variant="label" id={`${id}-mode`}>

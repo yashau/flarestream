@@ -1,6 +1,6 @@
 import type { Template } from "@shared/api.ts";
 import { Link } from "@tanstack/react-router";
-import { CopyPlusIcon, PencilIcon, Trash2Icon } from "lucide-react";
+import { CopyPlusIcon, PencilIcon, StarIcon, Trash2Icon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,19 +17,31 @@ import { summarizeFilters } from "@/lib/filter-summary";
 interface TemplateCardProps {
   template: Template;
   onDelete?: (template: Template) => void;
+  /** admins: whose template it is */
+  person?: string | undefined;
+  /** admins, on an admin's template that isn't the default yet */
+  onMakeDefault?: ((template: Template) => void) | undefined;
 }
 
-export function TemplateCard({ template, onDelete }: TemplateCardProps) {
+export function TemplateCard({ template, onDelete, person, onMakeDefault }: TemplateCardProps) {
   return (
     <Card size="sm" className="h-full">
       <CardHeader>
         <CardTitle>{template.name}</CardTitle>
         {template.description && <CardDescription>{template.description}</CardDescription>}
-        {template.builtin && (
+        {(template.builtin || template.isDefault) && (
           <CardAction className="flex">
-            <Badge variant="outline">Built-in</Badge>
+            {template.builtin ? (
+              <Badge variant="outline">Built-in</Badge>
+            ) : (
+              <Badge title="New users start with a copy of this template">
+                <StarIcon data-icon="inline-start" aria-hidden />
+                Default
+              </Badge>
+            )}
           </CardAction>
         )}
+        {person && <CardDescription>Person: {person}</CardDescription>}
       </CardHeader>
       <CardContent className="flex-1">
         <ul className="flex flex-wrap gap-1.5" aria-label="Summary">
@@ -61,6 +73,17 @@ export function TemplateCard({ template, onDelete }: TemplateCardProps) {
               <PencilIcon data-icon="inline-start" aria-hidden />
               Edit
             </Button>
+            {onMakeDefault && !template.isDefault && (
+              <Button
+                variant="outline"
+                size="sm"
+                title="New users start with a copy of the default template"
+                onClick={() => onMakeDefault(template)}
+              >
+                <StarIcon data-icon="inline-start" aria-hidden />
+                Make default
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"

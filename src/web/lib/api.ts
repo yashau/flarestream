@@ -1,7 +1,7 @@
 /**
  * TanStack Query layer over the admin API. Query keys live here so invalidation stays consistent:
  *   ["instance"], ["accounts"], ["templates"], ["addons"], ["addons", id], ["addons", id, "stats", days],
- *   ["addons", id, "devices"],
+ *   ["addons", id, "devices"], ["addons-owner", ownerId],
  *   ["preview", id, type, streamId] (own root: list invalidations must not re-run live searches).
  */
 import type {
@@ -29,6 +29,8 @@ export const queryKeys = {
   accounts: ["accounts"] as const,
   templates: ["templates"] as const,
   addons: ["addons"] as const,
+  /** admins' `?owner=` addon lists (own root: ["addons"] is only invalidated exactly) */
+  addonsByOwner: ["addons-owner"] as const,
   addon: (id: string) => ["addons", id] as const,
   addonStats: (id: string, days: number) => ["addons", id, "stats", days] as const,
   addonDevices: (id: string) => ["addons", id, "devices"] as const,
@@ -103,6 +105,7 @@ const onError = (error: unknown) => {
 function cacheAddon(qc: QueryClient, addon: Addon) {
   qc.setQueryData(queryKeys.addon(addon.id), addon);
   void qc.invalidateQueries({ queryKey: queryKeys.addons, exact: true });
+  void qc.invalidateQueries({ queryKey: queryKeys.addonsByOwner });
   // addonCount on accounts may have changed
   void qc.invalidateQueries({ queryKey: queryKeys.accounts });
 }
@@ -157,6 +160,7 @@ export function useDeleteAddon() {
       qc.removeQueries({ queryKey: queryKeys.addon(addon.id) });
       qc.removeQueries({ queryKey: queryKeys.preview(addon.id) });
       void qc.invalidateQueries({ queryKey: queryKeys.addons, exact: true });
+      void qc.invalidateQueries({ queryKey: queryKeys.addonsByOwner });
       void qc.invalidateQueries({ queryKey: queryKeys.accounts });
       toast.success(`Deleted ${addon.recipient}'s addon`);
     },
