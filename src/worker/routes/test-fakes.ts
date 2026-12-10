@@ -259,6 +259,7 @@ export function harness(
     deps?: Partial<AppDeps>;
     /** fetch for the provider checks (/api/diagnostics) */
     diagnosticsFetch?: AppOptions["diagnosticsFetch"];
+    warmupWaitMs?: AppOptions["warmupWaitMs"];
     env?: Partial<AppEnv>;
     edgeCache?: boolean;
     /** false: start without the default configured source (indexerSource) */
@@ -282,6 +283,7 @@ export function harness(
       now: () => now,
       edgeCache: () => (opts.edgeCache === false ? null : edge),
       diagnosticsFetch: opts.diagnosticsFetch,
+      warmupWaitMs: opts.warmupWaitMs,
     });
   let app = build();
   const env = makeEnv({ ACCESS_TEAM_DOMAIN: "", ...opts.env });

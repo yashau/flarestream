@@ -11,6 +11,8 @@ import {
 } from "./scheduled.ts";
 import { PACK_PIN_TTL_DAYS } from "./pack-pin.ts";
 import { LEARNED_RETENTION_DAYS } from "./sources/learned.ts";
+import type { AppEnv } from "./lib/env.ts";
+import type { WarmItem } from "./warmup.ts";
 
 describe("runRetention", () => {
   it(`deletes events older than ${EVENT_RETENTION_DAYS} days`, async () => {
@@ -113,5 +115,35 @@ describe("runScheduled", () => {
     expect(open).not.toHaveBeenCalled();
     await runScheduled(DAILY_CRON, env, repo, now, {}, open);
     expect(removed).toEqual(["1"]);
+  });
+
+  it("every cron event warms the deploy's caches first, with the deploy-scoped env", async () => {
+    const repo = new MemoryRepo();
+    const now = Date.parse("2026-12-10T03:17:00.000Z");
+    const env = makeEnv({ CF_VERSION_METADATA: { id: "v9" } });
+    const order: string[] = [];
+    const warmup = vi.fn(async (e: AppEnv): Promise<WarmItem[]> => {
+      order.push("warm");
+      await e.CACHE.put("probe", "1");
+      return [];
+    });
+    const open = vi.fn(async () => {
+      order.push("cleanup");
+      return null;
+    });
+    await repo.setCleanupSetting("acc1", { enabled: true, days: 14 });
+    await repo.recordLibraryAdd({
+      accountId: "acc1",
+      itemId: "1",
+      hash: "a".repeat(40),
+      title: null,
+      addedAt: "2026-11-01T00:00:00.000Z",
+      playedAt: "2026-11-01T00:00:00.000Z",
+    });
+    await runScheduled(IMPORT_CRON, env, repo, now, {}, open, warmup);
+    await runScheduled(DAILY_CRON, env, repo, now, {}, open, warmup);
+    expect(warmup).toHaveBeenCalledTimes(2);
+    expect(order).toEqual(["warm", "warm", "cleanup"]);
+    expect(env.kv.store.has("deploy:v9:probe")).toBe(true);
   });
 });

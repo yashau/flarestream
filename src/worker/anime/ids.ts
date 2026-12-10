@@ -26,6 +26,10 @@ export const KITSU_MAPPING_TTL_S = 30 * 86_400;
 export const KITSU_MISS_TTL_S = 86_400;
 export const ANIME_IDS_PREFIX = "anime:ids:v1:";
 const BUILT_KEY = "built";
+/** marks a warm-up build in flight, so another isolate's warm-up leaves it alone */
+const LOCK_KEY = "building";
+/** how long a warm-up build holds the lock (KV's shortest TTL; a build takes seconds) */
+export const ANIME_IDS_LOCK_S = 60;
 const MEMO_MS = 10 * 60_000;
 
 /** One AniDB entry of the dataset, compacted. */
@@ -76,8 +80,20 @@ export interface AnimeIdResolver {
   byTvdb(tvdbId: number, opts?: LookupOptions): Promise<AnimeEntry[]>;
 }
 
+/**
+ * What a warm-up did: "fresh" the index was there and young; "built" it was (re)built now;
+ * "busy" another isolate's warm-up holds the build lock.
+ */
+export type AnimeIdWarm = "fresh" | "built" | "busy";
+
 /** The resolver plus lookups by MyAnimeList and AniList id (index only, no Kitsu call). */
 export interface AnimeIdIndex extends AnimeIdResolver {
+  /**
+   * Builds the index unless it is there and fresh (one KV read then). Safe to call any number
+   * of times: one build per isolate at a time, and a build another isolate's warm-up holds the
+   * lock for is left to it.
+   */
+  warm(): Promise<AnimeIdWarm>;
   /** ids of the entry with this MyAnimeList id (kitsuId null: the index has no Kitsu ids) */
   byMal(malId: number, opts?: LookupOptions): Promise<AnimeIds | null>;
   /** ids of the entry with this AniList id (kitsuId null) */
@@ -276,6 +292,21 @@ export function createAnimeIdResolver(deps: AnimeIdDeps = {}): AnimeIdIndex {
     return building;
   }
 
+  /** concurrent warm-ups in this isolate share one */
+  let warming: Promise<AnimeIdWarm> | null = null;
+
+  async function warmOnce(): Promise<AnimeIdWarm> {
+    const built = await kv.get<BuiltMarker>(BUILT_KEY);
+    if (built && now() - built.at <= ANIME_IDS_REFRESH_S * 1000) return "fresh";
+    if (!building) {
+      const lock = await kv.get<BuiltMarker>(LOCK_KEY);
+      if (lock && now() - lock.at < ANIME_IDS_LOCK_S * 1000) return "busy";
+      await kv.put<BuiltMarker>(LOCK_KEY, { at: now() }, ANIME_IDS_LOCK_S);
+    }
+    await rebuildOnce();
+    return "built";
+  }
+
   /** false: there is no index (read-only lookups don't build one) */
   async function ensureIndex(opts?: LookupOptions): Promise<boolean> {
     const built = await kv.get<BuiltMarker>(BUILT_KEY);
@@ -328,6 +359,12 @@ export function createAnimeIdResolver(deps: AnimeIdDeps = {}): AnimeIdIndex {
   }
 
   return {
+    warm() {
+      warming ??= warmOnce().finally(() => {
+        warming = null;
+      });
+      return warming;
+    },
     async byKitsu(kitsuId, opts) {
       const m = await kitsuMapping(kitsuId);
       if (!m) return null;

@@ -16,7 +16,8 @@ import { diagnosticsRoutes } from "./routes/admin-diagnostics.ts";
 import { instanceRoutes } from "./routes/admin-instance.ts";
 import { accountRoutes, templateRoutes } from "./routes/admin-library.ts";
 import { sourceRoutes } from "./routes/admin-sources.ts";
-import type { ServerCtx } from "./routes/context.ts";
+import { warmupRoutes } from "./routes/admin-warmup.ts";
+import { defer, type ServerCtx } from "./routes/context.ts";
 import { corsHeaders, stremioRoutes } from "./routes/stremio.ts";
 
 export function createApp(deps: AppDeps, opts: AppOptions = {}) {
@@ -40,6 +41,20 @@ export function createApp(deps: AppDeps, opts: AppOptions = {}) {
     await next();
   });
 
+  // the first request of a deploy version in this isolate warms that deploy's caches in the
+  // background (warmup.ts: one KV read when they are there); POST /api/warmup does it up front
+  const warmedVersions = new Set<string>();
+  app.use("*", async (c, next) => {
+    const warmup = deps.warmup;
+    const version = deployVersion(c.env);
+    if (warmup && !warmedVersions.has(version)) {
+      warmedVersions.add(version);
+      const env = c.env;
+      defer(c, () => warmup(env));
+    }
+    await next();
+  });
+
   app.route("/u", stremioRoutes(sc));
 
   app.use("/api/*", accessAuth(verifier));
@@ -56,6 +71,7 @@ export function createApp(deps: AppDeps, opts: AppOptions = {}) {
   app.route("/api/addons", browseRoutes(sc));
   app.route("/api/sources", sourceRoutes(sc));
   app.route("/api/diagnostics", diagnosticsRoutes(sc, { fetch: opts.diagnosticsFetch }));
+  app.route("/api/warmup", warmupRoutes(sc, { waitMs: opts.warmupWaitMs }));
 
   app.notFound((c) => {
     const body: ApiError = { error: "not found" };
