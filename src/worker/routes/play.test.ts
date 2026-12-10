@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ResolveErrorCode, ResolveResult } from "../core/types.ts";
 import {
-  ALLOW_UNCACHED_PLAYBACK,
   FAILED_HASH_TTL_DAYS,
   failedHashMark,
   PLAY_COALESCE_S,
@@ -23,7 +22,6 @@ describe("play route", () => {
     expect(res.status).toBe(307);
     expect(res.headers.get("Location")).toBe("https://cdn.debrid.example/file.mkv");
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(ALLOW_UNCACHED_PLAYBACK).toBe(false);
     expect(h.integ.resolve).toHaveBeenCalledWith({
       infoHash: HASH_A,
       type: "series",

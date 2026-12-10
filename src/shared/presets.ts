@@ -86,4 +86,17 @@ export const BUILTIN_TEMPLATES: Template[] = [
       maxPerResolution: 4,
     },
   ),
+  preset(
+    "torbox-downloads",
+    "Everything (TorBox downloads)",
+    "Balanced, plus releases TorBox doesn't have yet: playing one queues a download on TorBox and it plays when ready. Real-Debrid accounts stay cached-only.",
+    {
+      ...DEFAULT_FILTERS,
+      cachedOnly: false,
+      // an uncached download needs peers
+      minSeeders: 5,
+      sort: ["cached", "resolution", "source", "seeders", "size"],
+      maxResults: 30,
+    },
+  ),
 ];

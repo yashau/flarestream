@@ -194,8 +194,9 @@ export function addonRoutes(sc: ServerCtx) {
     }
     const nowMs = sc.now();
     const since = statsSince(nowMs, n);
-    const [summary, daily, recentPlays, recentErrors] = await Promise.all([
+    const [summary, queued, daily, recentPlays, recentErrors] = await Promise.all([
       repo.summaryStats(since, id),
+      repo.countEvents(id, "queued", since),
       repo.dailyStats(id, since),
       repo.recentPlays(id, RECENT_LIMIT),
       repo.recentErrors(id, RECENT_LIMIT),
@@ -204,6 +205,7 @@ export function addonRoutes(sc: ServerCtx) {
       addonId: id,
       days: n,
       totals: { ...(summary.get(id) ?? EMPTY_SUMMARY) },
+      queued,
       daily: fillDays(daily, nowMs, n),
       recentPlays,
       recentErrors,

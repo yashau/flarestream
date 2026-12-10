@@ -23,7 +23,14 @@ describe("BUILTIN_TEMPLATES", () => {
       "preset:4k-hdr10-no-dv",
       "preset:1080p-sdr",
       "preset:mobile",
+      "preset:torbox-downloads",
     ]);
+  });
+
+  it("keeps cached-only as the default, with one preset that allows uncached downloads", () => {
+    const uncached = BUILTIN_TEMPLATES.filter((t) => !t.filters.cachedOnly).map((t) => t.id);
+    expect(uncached).toEqual(["preset:torbox-downloads"]);
+    expect(DEFAULT_FILTERS.cachedOnly).toBe(true);
   });
 
   it("Balanced equals DEFAULT_FILTERS but does not share its arrays", () => {

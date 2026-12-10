@@ -104,6 +104,8 @@ export interface Repo {
   insertEvent(ev: EventInput): Promise<void>;
   /** counts since `since`, per addon (all addons, or one when addonId is given) */
   summaryStats(since: string, addonId?: string): Promise<Map<string, AddonSummaryStats>>;
+  /** events of one kind for one addon with `at` >= `since` */
+  countEvents(addonId: string, kind: EventKind, since: string): Promise<number>;
   /** only days that have events, ascending */
   dailyStats(addonId: string, since: string): Promise<DailyStat[]>;
   recentPlays(addonId: string, limit: number): Promise<PlayEvent[]>;
