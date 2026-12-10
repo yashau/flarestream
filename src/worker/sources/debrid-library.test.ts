@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { DebridError } from "../debrid/common.ts";
+import { HttpError } from "../lib/http.ts";
 import { titleMatches } from "./debrid-library.ts";
 import { json, mockFetch } from "./fetch-mock.ts";
 import { SOURCE_FACTORIES } from "./registry.ts";
@@ -116,6 +118,41 @@ describe("debrid library source", () => {
     );
     expect(out.map((r) => r.infoHash)).toEqual([H1]);
     expect(calls[0]?.url.pathname).toBe("/rest/1.0/torrents");
+  });
+
+  it("reports a rejected key or an expired plan as the account's problem", async () => {
+    const cases = [
+      ["torbox", () => json({ success: false, error: "BAD_TOKEN", detail: "no" }, 401), "auth"],
+      ["realdebrid", () => json({ error: "bad_token", error_code: 8 }, 401), "auth"],
+      [
+        "torbox",
+        () => json({ success: false, error: "PLAN_RESTRICTED_FEATURE", detail: "no" }, 403),
+        "subscription",
+      ],
+      [
+        "realdebrid",
+        () => json({ error: "permission_denied", error_code: 9 }, 403),
+        "subscription",
+      ],
+    ] as const;
+    for (const [provider, answer, code] of cases) {
+      mockFetch(answer);
+      const err = (await make({ provider, apiKey: KEY })
+        .search(SERIES_META, SERIES_REQ, AbortSignal.timeout(5000))
+        .catch((e: unknown) => e)) as DebridError;
+      expect(err, `${provider} ${code}`).toBeInstanceOf(DebridError);
+      expect(err.code).toBe(code);
+      expect(err.message).not.toContain(KEY);
+    }
+  });
+
+  it("keeps other library failures as they are", async () => {
+    mockFetch(() => json({ error: "nope" }, 404));
+    const err = await make({ provider: "realdebrid", apiKey: KEY })
+      .search(SERIES_META, SERIES_REQ, AbortSignal.timeout(5000))
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HttpError);
+    expect(err).not.toBeInstanceOf(DebridError);
   });
 
   it("returns nothing without a debrid account", async () => {
