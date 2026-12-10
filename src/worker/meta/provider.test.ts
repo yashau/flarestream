@@ -178,6 +178,22 @@ describe("meta provider precedence", () => {
     expect(missLookup).toHaveBeenCalledTimes(1);
   });
 
+  it("resolves the requested episode's air date per request from the cached map", async () => {
+    const lookup = vi.fn(async () =>
+      frag({
+        source: "tmdb",
+        imdbId: "tt9",
+        title: "S",
+        episodeAirDates: { "1:1": "2026-01-05", "1:2": "2026-01-12" },
+      }),
+    );
+    const provider = createMetaProviderFrom({ tmdb: { lookup }, tvdb: null, imdb: [] }, memoryKv());
+    const meta = await provider.resolve(must(parseMediaRequest("series", "tt9:1:2")));
+    expect(meta?.episodeAirDate).toBe("2026-01-12");
+    const other = await provider.resolve(must(parseMediaRequest("series", "tt9:1:3")));
+    expect(other?.episodeAirDate).toBeUndefined();
+  });
+
   it("copies the anime ids and absolute number of a mapped kitsu request into the meta", async () => {
     const lookup = vi.fn(async () =>
       frag({ source: "tmdb", imdbId: "tt7", title: "S", absoluteByEpisode: { "2:5": 99 } }),

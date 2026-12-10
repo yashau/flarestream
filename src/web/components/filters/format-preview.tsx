@@ -24,6 +24,7 @@ import {
   type SampleRelease,
 } from "@/lib/format-preview";
 import { NumberInput } from "../number-input.tsx";
+import { SwitchRow } from "../switch-row.tsx";
 import { FilterSection } from "./filter-section.tsx";
 
 const CACHE_ITEMS: { value: SampleCache; label: string }[] = [
@@ -52,9 +53,10 @@ export function FormatPreview({
     series: withIds("series"),
   }));
   const list = samples[type];
+  const [unreleased, setUnreleased] = useState(false);
   const outcomes = useMemo(
-    () => previewSamples(list, profile, type, addonName, original),
-    [list, profile, type, addonName, original],
+    () => previewSamples(list, profile, type, addonName, original, unreleased),
+    [list, profile, type, addonName, original, unreleased],
   );
   const shownCount = outcomes.filter((o) => o.kind === "shown").length;
 
@@ -109,6 +111,19 @@ export function FormatPreview({
           </SelectContent>
         </Select>
       </div>
+      {profile.hideUnreleased && (
+        <SwitchRow
+          id={`${id}-unreleased`}
+          title="Title not out yet"
+          description={
+            type === "movie"
+              ? "Preview a movie whose digital release is still to come."
+              : "Preview an episode that hasn't aired."
+          }
+          checked={unreleased}
+          onCheckedChange={setUnreleased}
+        />
+      )}
       <ul className="flex flex-col gap-3">
         {list.map((sample, index) => {
           const outcome = outcomes[index];

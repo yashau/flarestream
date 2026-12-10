@@ -1,4 +1,4 @@
-import type { MediaMeta, MediaType } from "../core/types.ts";
+import type { MediaMeta, MediaType, NextEpisode, ReleaseDates } from "../core/types.ts";
 
 /** What one metadata source knows about a title. Merged in precedence order. */
 export interface MetaFragment {
@@ -21,6 +21,12 @@ export interface MetaFragment {
   animation?: boolean;
   /** movie runtime / typical episode runtime, minutes */
   runtimeMinutes?: number | null;
+  /** movies: earliest theatrical / home release dates */
+  releaseDates?: ReleaseDates;
+  /** series: next scheduled episode */
+  nextEpisode?: NextEpisode | null;
+  /** series: "season:episode" → air date YYYY-MM-DD (TVDB) */
+  episodeAirDates?: Record<string, string>;
 }
 
 /** A plausible running time in minutes (1 minute to 24 hours), else null. */
@@ -38,6 +44,8 @@ export function parseRuntime(value: unknown): number | null {
 export interface ResolvedMeta {
   meta: MediaMeta;
   absoluteByEpisode?: Record<string, number>;
+  /** "season:episode" → air date (resolved per request into meta.episodeAirDate) */
+  episodeAirDates?: Record<string, string>;
   sources: MetaFragment["source"][];
 }
 
@@ -116,9 +124,17 @@ export function mergeFragments(fragments: MetaFragment[]): ResolvedMeta | null {
   const abs = all.find(
     (f) => f.absoluteByEpisode && Object.keys(f.absoluteByEpisode).length > 0,
   )?.absoluteByEpisode;
+  const releaseDates = pick("releaseDates");
+  if (releaseDates) meta.releaseDates = releaseDates;
+  const next = pick("nextEpisode");
+  if (next) meta.nextEpisode = next;
+  const aired = all.find(
+    (f) => f.episodeAirDates && Object.keys(f.episodeAirDates).length > 0,
+  )?.episodeAirDates;
   return {
     meta,
     ...(abs ? { absoluteByEpisode: abs } : {}),
+    ...(aired ? { episodeAirDates: aired } : {}),
     sources: all.map((f) => f.source),
   };
 }

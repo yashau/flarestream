@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { mergeFragments, parseRuntime, type MetaFragment } from "./fragment.ts";
-import { extendedToFragment } from "./tvdb.ts";
+import { detailsToFragment, releaseWindows } from "./tmdb.ts";
+import { airDateMap, extendedToFragment } from "./tvdb.ts";
 
 const frag = (over: Partial<MetaFragment> & Pick<MetaFragment, "source">): MetaFragment => ({
   type: "movie",
@@ -39,6 +40,53 @@ describe("runtime in merged meta", () => {
         ?.meta.runtimeMinutes,
     ).toBe(90);
     expect(mergeFragments([frag({ source: "tmdb" })])?.meta.runtimeMinutes).toBeUndefined();
+  });
+
+  it("TVDB: per-episode air dates, first date wins, undated episodes skipped", () => {
+    expect(
+      airDateMap([
+        { seasonNumber: 1, number: 1, aired: "2008-01-20" },
+        { seasonNumber: 1, number: 1, aired: "2009-01-01" },
+        { seasonNumber: 1, number: 2, aired: null },
+        { seasonNumber: 2, number: 1, aired: "2009-03-08T00:00:00Z" },
+      ]),
+    ).toEqual({ "1:1": "2008-01-20", "2:1": "2009-03-08" });
+    const merged = mergeFragments([
+      frag({ source: "tvdb", type: "series", episodeAirDates: { "1:1": "2008-01-20" } }),
+    ]);
+    expect(merged?.episodeAirDates).toEqual({ "1:1": "2008-01-20" });
+  });
+
+  it("TMDB: release windows across countries and the next episode", () => {
+    expect(
+      releaseWindows({
+        results: [
+          {
+            iso_3166_1: "US",
+            release_dates: [
+              { type: 3, release_date: "2024-03-01T00:00:00.000Z" },
+              { type: 4, release_date: "2024-04-16T00:00:00.000Z" },
+            ],
+          },
+          {
+            iso_3166_1: "DE",
+            release_dates: [
+              { type: 1, release_date: "2024-02-15T00:00:00.000Z" },
+              { type: 5, release_date: "2024-04-10T00:00:00.000Z" },
+            ],
+          },
+        ],
+      }),
+    ).toEqual({ theatrical: "2024-02-15", digital: "2024-04-10" });
+    expect(releaseWindows(undefined)).toEqual({ theatrical: null, digital: null });
+    const show = detailsToFragment("series", {
+      id: 1,
+      name: "Show",
+      next_episode_to_air: { season_number: 2, episode_number: 5, air_date: "2026-12-14" },
+    });
+    expect(show?.nextEpisode).toEqual({ season: 2, episode: 5, airDate: "2026-12-14" });
+    const film = detailsToFragment("movie", { id: 2, title: "Film", release_date: "2026-11-20" });
+    expect(film?.releaseDates).toEqual({ theatrical: null, digital: null, primary: "2026-11-20" });
   });
 
   it("TVDB: averageRuntime becomes the episode runtime", () => {

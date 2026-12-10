@@ -51,6 +51,8 @@ export function summarizeFilters(f: FilterProfile): string[] {
   const episode = sizeSummary("Episodes", f.episodeSizeGb);
   if (episode) parts.push(episode);
 
+  if (f.hideUnreleased) parts.push("Hides unreleased");
+
   const perRes = Object.keys(f.sizeByResolution ?? {}).length;
   if (perRes > 0)
     parts.push(perRes === 1 ? "1 size limit by resolution" : `${perRes} size limits by resolution`);

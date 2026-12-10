@@ -18,6 +18,7 @@ import {
   type LanguageDropReason,
 } from "./release-languages.ts";
 import { nameDropReason, type NameDropReason } from "./name-rules.ts";
+import { notYetReleased } from "./release-gate.ts";
 import { sizeRuleDropReason } from "./size-rules.ts";
 import { dvLayer } from "./tags.ts";
 
@@ -49,6 +50,7 @@ function haystack(c: Candidate): string {
 /** Why a profile rule drops a release; null when every rule passes. */
 export type DropReason =
   | "extra"
+  | "unreleased"
   | "resolution"
   | "source"
   | "codec"
@@ -73,12 +75,17 @@ export type DropReason =
 export function ruleDropReason(
   c: Candidate,
   profile: FilterProfile,
-  req: Pick<MediaRequest, "type">,
+  req: Pick<MediaRequest, "type" | "season" | "episode">,
   meta: MediaMeta,
+  now: number = Date.now(),
 ): DropReason | null {
   const p = c.parsed;
   const isMovie = req.type === "movie";
   if (p.isExtra) return "extra";
+  // what the person already has in their library plays whatever the calendar says
+  if (profile.hideUnreleased && !c.inLibrary && notYetReleased(meta, req, now)) {
+    return "unreleased";
+  }
   if (!profile.resolutions.includes(p.resolution)) return "resolution";
   if (profile.excludeSources.includes(p.source)) return "source";
   if (profile.excludeCodecs.includes(p.codec)) return "codec";

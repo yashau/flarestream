@@ -249,6 +249,12 @@ export const filterProfileSchema = z.object({
    * language, else its first). 0 or absent = unlimited.
    */
   maxPerLanguage: z.number().int().min(0).max(100).optional(),
+  /**
+   * Hide everything for a movie not yet out digitally (TMDB release dates; recent theatrical-only
+   * releases count as not out) or an episode that hasn't aired. Torrents already in the
+   * person's debrid library still show. Unknown dates never hide anything.
+   */
+  hideUnreleased: z.boolean().optional(),
 });
 export type FilterProfile = z.infer<typeof filterProfileSchema>;
 

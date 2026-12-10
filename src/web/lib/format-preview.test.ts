@@ -42,6 +42,22 @@ describe("previewSamples", () => {
     );
   });
 
+  it("previews the release-date gate and the bitrate limit", () => {
+    const s = [sample("Movie.2023.1080p.WEB-DL.x264-A", { sizeGb: 2 })];
+    const gated = profile({ hideUnreleased: true });
+    const kind = (p: FilterProfile, type: "movie" | "series", unreleased: boolean) =>
+      previewSamples(s, p, type, "FS", "en", unreleased)[0];
+    expect(kind(gated, "movie", false)?.kind).toBe("shown");
+    expect(kind(gated, "movie", true)).toEqual({ kind: "dropped", reason: "unreleased" });
+    expect(kind(gated, "series", true)).toEqual({ kind: "dropped", reason: "unreleased" });
+    expect(kind(profile(), "movie", true)?.kind).toBe("shown");
+    // 2 GiB over the preview's 120-minute movie ≈ 2.4 Mb/s
+    expect(kind(profile({ bitrateMbps: { min: 3, max: null } }), "movie", false)).toEqual({
+      kind: "dropped",
+      reason: "bitrate",
+    });
+  });
+
   it("says which rule drops a release", () => {
     const out = previewSamples(
       [
