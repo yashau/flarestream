@@ -61,6 +61,15 @@ describe("runProbes verdicts", () => {
     expect(c).toMatchObject({ verdict: "blocked", httpStatus: 503 });
   });
 
+  it("an ordinary page with Cloudflare's bot-detection script is not a challenge", async () => {
+    const page =
+      "<html><title>Rutor</title><table></table><script src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'></script>";
+    const htmlProbe = probe(
+      async (ctx) => `${(await ctx.text("https://api.example.org/")).length} bytes`,
+    );
+    expect((await one(htmlProbe, answer(page))).verdict).toBe("ok");
+  });
+
   it("bad-data on a wrong title, a non-JSON answer or a BadData throw", async () => {
     const wrong = await one(titleProbe, answer(JSON.stringify({ title: "Another Film" })));
     expect(wrong).toMatchObject({ verdict: "bad-data", httpStatus: 200 });

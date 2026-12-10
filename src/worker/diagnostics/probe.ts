@@ -104,7 +104,12 @@ export interface RunResult {
   subrequests: number;
 }
 
-const CHALLENGE_RE = /cf-chl|challenge-platform|just a moment\.\.\.|attention required|ddos-guard/i;
+/**
+ * markers of an anti-bot page itself (not the bot-detection script Cloudflare also adds to
+ * ordinary pages, which loads from /cdn-cgi/challenge-platform/)
+ */
+const CHALLENGE_RE =
+  /<title>\s*(?:just a moment|attention required|ddos-guard)|cf_chl_opt|window\._cf_chl/i;
 const BLOCKED_STATUSES = new Set([403, 429, 451]);
 
 /** whether a body looks like an anti-bot page rather than the provider's answer */
