@@ -18,6 +18,8 @@ export const SOURCE_KINDS = [
   "seadex",
   "yts",
   "eztv",
+  "knaben",
+  "torrents-csv",
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
@@ -102,6 +104,18 @@ export const SOURCE_CONFIG_SCHEMAS = {
     url: httpUrl.optional().describe("EZTV URL or a mirror (default https://eztvx.to)"),
     timeoutMs,
   }),
+  /** Knaben's JSON search API, an index of public trackers (url default KNABEN_DEFAULT_URL) */
+  knaben: z.object({
+    url: httpUrl.optional().describe("Knaben API URL (default https://api.knaben.org/v1)"),
+    timeoutMs,
+  }),
+  /** Torrents-CSV's open database search (url default TORRENTS_CSV_DEFAULT_URL) */
+  "torrents-csv": z.object({
+    url: httpUrl
+      .optional()
+      .describe("Torrents-CSV URL or a mirror (default https://torrents-csv.com)"),
+    timeoutMs,
+  }),
 } satisfies Record<SourceKind, z.ZodType>;
 
 /** releases.moe, the former host, redirects here */
@@ -110,6 +124,11 @@ export const SEADEX_DEFAULT_URL = "https://seadex.moe";
 export const YTS_DEFAULT_URL = "https://movies-api.accel.li";
 /** the host the EZTV API page documents (eztv.re redirects here) */
 export const EZTV_DEFAULT_URL = "https://eztvx.to";
+/** the endpoint Knaben's API page documents (searches are POSTed to it) */
+export const KNABEN_DEFAULT_URL = "https://api.knaben.org/v1";
+/** the site; its search API is {url}/service/search */
+export const TORRENTS_CSV_DEFAULT_URL = "https://torrents-csv.com";
+
 export type SourceConfigOf<K extends SourceKind> = z.infer<(typeof SOURCE_CONFIG_SCHEMAS)[K]>;
 export type SourceConfig = SourceConfigOf<SourceKind>;
 
@@ -197,6 +216,22 @@ export const SOURCE_KIND_INFO: Record<SourceKind, SourceKindInfo> = {
     label: "EZTV (TV)",
     description:
       "Searches EZTV TV episodes and season packs by IMDb id; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  knaben: {
+    label: "Knaben",
+    description:
+      "Searches Knaben, an index of public trackers (The Pirate Bay, 1337x, YTS, RuTracker, Nyaa and more), by title; no account. A public site that may block Cloudflare IP addresses.",
+    secret: "none",
+    secretLabel: "",
+    creatable: true,
+  },
+  "torrents-csv": {
+    label: "Torrents-CSV",
+    description:
+      "Searches Torrents-CSV, an open database of seeded public torrents, by title; no account. A public site that may block Cloudflare IP addresses.",
     secret: "none",
     secretLabel: "",
     creatable: true,

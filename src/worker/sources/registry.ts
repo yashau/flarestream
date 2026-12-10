@@ -20,10 +20,12 @@ import type { SourceContext, SourceProvider, SourceSpec } from "../core/types.ts
 import { createDebridLibrarySource } from "./debrid-library.ts";
 import { createDmmSource } from "./dmm/source.ts";
 import { createEztvSource } from "./eztv.ts";
+import { createKnabenSource } from "./knaben.ts";
 import { createLearnedSource } from "./learned.ts";
 import { createSeadexSource } from "./seadex.ts";
 import { createStremioAddonSource } from "./stremio-addon.ts";
 import { createTorboxSearchSource } from "./torbox-search.ts";
+import { createTorrentsCsvSource } from "./torrents-csv.ts";
 import { createTorznabSource } from "./torznab.ts";
 import { createYtsSource } from "./yts.ts";
 import { createZileanSource } from "./zilean.ts";
@@ -51,10 +53,12 @@ export const SOURCE_FACTORIES: Record<SourceKind, AnyFactory> = {
   "debrid-library": defineSource("debrid-library", createDebridLibrarySource),
   dmm: defineSource("dmm", createDmmSource),
   eztv: defineSource("eztv", createEztvSource),
+  knaben: defineSource("knaben", createKnabenSource),
   learned: defineSource("learned", createLearnedSource),
   seadex: defineSource("seadex", createSeadexSource),
   "stremio-addon": defineSource("stremio-addon", createStremioAddonSource),
   "torbox-search": defineSource("torbox-search", createTorboxSearchSource),
+  "torrents-csv": defineSource("torrents-csv", createTorrentsCsvSource),
   torznab: defineSource("torznab", createTorznabSource),
   yts: defineSource("yts", createYtsSource),
   zilean: defineSource("zilean", createZileanSource),
