@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { FormatContext } from "../core/types.ts";
-import { formatBytes, formatStream, notWebReady, visualLabel } from "./format.ts";
+import { formatBytes, formatStream, hashDigest, notWebReady, visualLabel } from "./format.ts";
 import { candidate, episodeReq, GB, movieMeta, movieReq, showMeta } from "./testing.ts";
 
 const ctx: FormatContext = {
@@ -26,7 +26,7 @@ describe("formatStream", () => {
       "💾 60.0 GB • 👤 42 • 🔎 TorrentLeech",
     ]);
     expect(s.behaviorHints).toEqual({
-      bingeGroup: "flarestream|2160p|remux|dv+hdr10|hevc",
+      bingeGroup: "flarestream|2160p|remux|dv+hdr10|hevc|fgt",
       filename: c.result.title,
     });
   });
@@ -73,7 +73,7 @@ describe("formatStream", () => {
     expect(lines[lines.length - 1]).toBe("📦 Season 1 pack");
     expect(s.behaviorHints?.filename).toBe("Breaking.Bad.S01E02.1080p.mkv");
     expect(s.behaviorHints?.videoSize).toBe(3 * GB);
-    expect(s.behaviorHints?.bingeGroup).toBe("flarestream|1080p|bluray|sdr|avc");
+    expect(s.behaviorHints?.bingeGroup).toBe(`flarestream|pack|${hashDigest(c.infoHash)}`);
   });
 
   it("notes multi-season packs, complete series and multi-episode releases", () => {
@@ -123,14 +123,57 @@ describe("formatStream: DV, binge group, filename, notWebReady", () => {
     expect(visualLabel([])).toBe("");
   });
 
-  it("never puts the info hash in the binge group", () => {
+  it("binges a series pack on that very torrent, by a digest (never the hash itself)", () => {
     const hash = "0123456789abcdef0123456789abcdef01234567";
-    const c = candidate("Inception.2010.1080p.BluRay.x264-GRP", { hash });
-    const group = formatStream(c, ctx).behaviorHints?.bingeGroup ?? "";
-    expect(group).toBe("flarestream|1080p|bluray|sdr|avc");
-    expect(group.toLowerCase()).not.toContain(hash);
-    const other = candidate("Inception.2010.1080p.BluRay.x264-GRP", { hash: "f".repeat(40) });
-    expect(formatStream(other, ctx).behaviorHints?.bingeGroup).toBe(group);
+    const series = { ...ctx, meta: showMeta, req: episodeReq(1, 1) };
+    const group = (title: string, h: string) =>
+      formatStream(candidate(title, { hash: h }), series).behaviorHints?.bingeGroup ?? "";
+    const pack = group("Breaking.Bad.S01.1080p.BluRay.x264-ROVERS", hash);
+    expect(pack).toBe(`flarestream|pack|${hashDigest(hash)}`);
+    expect(pack).toMatch(/^flarestream\|pack\|[0-9a-f]{8}$/);
+    expect(pack.toLowerCase()).not.toContain(hash);
+    expect(pack.toLowerCase()).not.toContain(hash.slice(0, 8));
+    // the same torrent always gets the same group; another torrent of equal quality does not
+    expect(group("Breaking.Bad.S01.1080p.BluRay.x264-ROVERS", hash.toUpperCase())).toBe(pack);
+    expect(group("Breaking.Bad.S01.1080p.BluRay.x264-ROVERS", "f".repeat(40))).not.toBe(pack);
+    // multi-season, complete series and multi-episode releases are packs too
+    for (const title of [
+      "Breaking.Bad.S01-S03.1080p.WEB",
+      "Breaking.Bad.Complete.Series.1080p",
+      "Breaking.Bad.S01E01-E03.1080p.WEB",
+    ]) {
+      expect(group(title, hash)).toBe(pack);
+    }
+  });
+
+  it("binges single episodes on the quality key plus the release group", () => {
+    const series = { ...ctx, meta: showMeta, req: episodeReq(1, 2) };
+    const group = (title: string, hash: string) =>
+      formatStream(candidate(title, { hash }), series).behaviorHints?.bingeGroup;
+    const ntb = group("Breaking.Bad.S01E02.1080p.WEB-DL.x264-NTb", "a".repeat(40));
+    expect(ntb).toBe("flarestream|1080p|webdl|sdr|avc|ntb");
+    // the hash plays no part: the next episode's NTb release joins the group
+    expect(group("Breaking.Bad.S01E03.1080p.WEB-DL.x264-NTB", "b".repeat(40))).toBe(ntb);
+    expect(group("Breaking.Bad.S01E03.1080p.WEB-DL.x264-FLUX", "c".repeat(40))).toBe(
+      "flarestream|1080p|webdl|sdr|avc|flux",
+    );
+    // no release group: the quality key alone
+    expect(group("Breaking Bad S01E02 1080p WEB-DL x264", "d".repeat(40))).toBe(
+      "flarestream|1080p|webdl|sdr|avc",
+    );
+  });
+
+  it("keeps the quality key for movies, whatever the name says about packs", () => {
+    const c = candidate("Inception.2010.1080p.BluRay.x264-GRP", { hash: "e".repeat(40) });
+    expect(formatStream(c, ctx).behaviorHints?.bingeGroup).toBe(
+      "flarestream|1080p|bluray|sdr|avc|grp",
+    );
+  });
+
+  it("digests hashes to 8 stable hex characters", () => {
+    expect(hashDigest("a".repeat(40))).toMatch(/^[0-9a-f]{8}$/);
+    expect(hashDigest("a".repeat(40))).toBe(hashDigest("A".repeat(40)));
+    expect(hashDigest("a".repeat(40))).not.toBe(hashDigest("b".repeat(40)));
   });
 
   it("uses the bare file name (no folders) and the file's size", () => {
