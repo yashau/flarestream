@@ -23,6 +23,9 @@ import {
   type TorznabItem,
 } from "./torznab-xml.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const TORZNAB_CAPS_CACHE_PREFIX = "torznab-caps:";
+
 export const TORZNAB_CAPS_TTL_S = 24 * 3600;
 export const TORZNAB_DEFAULT_TIMEOUT_MS = 8_000;
 /** result cap asked of the endpoint per query */
@@ -141,7 +144,7 @@ export const createTorznabSource: SourceFactory<"torznab"> = (config, secret, ct
   }
 
   async function caps(signal: AbortSignal): Promise<TorznabCaps | null> {
-    const key = `torznab-caps:${(await sha256Hex(`${config.url}|${secret ?? ""}`)).slice(0, 32)}`;
+    const key = `${TORZNAB_CAPS_CACHE_PREFIX}${(await sha256Hex(`${config.url}|${secret ?? ""}`)).slice(0, 32)}`;
     const cached = await ctx.cache.get<TorznabCaps>(key);
     if (cached) return cached;
     try {

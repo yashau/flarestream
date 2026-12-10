@@ -25,6 +25,9 @@ import { normalizeInfoHash } from "./infohash.ts";
 import type { SourceFactory } from "./registry.ts";
 import { uniqueByHash } from "./unique.ts";
 
+/** key prefix of this source's cache entries: bump its version when the stored data changes (cache-shapes.test.ts) */
+export const TORRENT_DB_CACHE_PREFIX = "torrent-db:v1:";
+
 /** answers are cached this long */
 export const TORRENT_DB_CACHE_TTL_S = 15 * 60;
 const ORIGIN = "TorrentDB";
@@ -180,7 +183,7 @@ export const createTorrentDbSource: SourceFactory<"torrent-db"> = (config, _secr
 
   /** the entries for an IMDb id (a film, or a whole show), cached */
   async function list(imdbId: string, signal: AbortSignal): Promise<TorrentDbEntry[]> {
-    const key = `torrent-db:v1:${(await sha256Hex(`${base}|${imdbId}`)).slice(0, 32)}`;
+    const key = `${TORRENT_DB_CACHE_PREFIX}${(await sha256Hex(`${base}|${imdbId}`)).slice(0, 32)}`;
     const cached = await ctx.cache.get<TorrentDbEntry[]>(key, { results: true });
     if (cached) return cached;
     const url = new URL(`${base}/v0/torrents`);

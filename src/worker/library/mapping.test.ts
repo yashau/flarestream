@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { AnimeIdResolver } from "../anime/ids.ts";
+import type { SourceCache } from "../core/types.ts";
 import { parseRelease } from "../engine/title.ts";
 import type { TitleMatch, TmdbSearch } from "../meta/tmdb-search.ts";
 import { findAnime } from "./anime-match.ts";
 import { groupLibrary, type LibraryGroup } from "./groups.ts";
 import {
   budgetFetch,
+  clearMappingMemo,
   knownMapping,
+  lookupDue,
   MAPPING_RETRY_S,
   mapGroups,
   matchGroup,
   MAX_FETCHES_PER_LOOKUP,
+  mappingStore,
   pruneTable,
   type Mapping,
   type MappingTable,
@@ -80,7 +84,7 @@ describe("mapGroups", () => {
     expect(Object.keys(table)).toHaveLength(3);
   });
 
-  it("records an outcome for every torrent of the group, but never a failed lookup", async () => {
+  it("records an outcome for every torrent of the group; a failure is no answer", async () => {
     const list = groupLibrary(
       [
         { hash: h(1), name: "Found.Film.2001.1080p", size: 1 },
@@ -106,7 +110,11 @@ describe("mapGroups", () => {
       at: NOW,
     });
     expect(table[h(2)]).toEqual(table[h(1)]);
-    expect(table[h(3)]).toBeUndefined();
+    // a failure is marked, not taken for an answer: the group stays due
+    expect(table[h(3)]).toMatchObject({ failed: true, imdbId: null, name: null });
+    expect(lookupDue(list.find((g) => g.title === "Broken Film") as LibraryGroup, table, NOW)).toBe(
+      true,
+    );
   });
 
   it("skips groups the table already answers", async () => {
@@ -225,5 +233,114 @@ describe("anime names", () => {
       }),
     ).toBeNull();
     expect(never.urls).toHaveLength(0);
+  });
+});
+
+describe("misses are answers only", () => {
+  const LIB = [
+    "Inglourious Basterds 2009",
+    "Braveheart 1995",
+    "The Exorcist 1973",
+    "Jack Reacher 2012",
+    "Shawshank Redemption 1994 BD Rip",
+    "Dracula Dead and Loving It 1995",
+    "Justice League Snyders Cut 2021",
+  ];
+  const library = (names: string[]) =>
+    groupLibrary(
+      names.map((name, i) => ({ hash: h(i + 1), name, size: 1 })),
+      parseRelease,
+    );
+
+  it("records no miss when there is no title search to ask (no TMDB key)", async () => {
+    const list = library(LIB);
+    const table: MappingTable = {};
+    await mapGroups(list, table, {
+      budget: budgetFetch(fetch, 1000),
+      now: NOW,
+      match: (g) => matchGroup(g, { tmdb: null, ids: null }),
+    });
+    expect(list.map((g) => knownMapping(g, table, NOW))).toEqual(LIB.map(() => null));
+    expect(list.every((g) => lookupDue(g, table, NOW))).toBe(true);
+  });
+
+  it("a failing lookup doesn't hold up the titles behind it", async () => {
+    // the newest titles fail every time (rate limit, timeout); the older ones must still map
+    const list = library([...["A", "B", "C", "D"].map((t) => `Failing ${t} 2001`), ...LIB]);
+    const table: MappingTable = {};
+    const looked: string[] = [];
+    const view = async () => {
+      let spent = 0;
+      await mapGroups(list, table, {
+        budget: { used: () => spent, max: 6 * MAX_FETCHES_PER_LOOKUP },
+        now: NOW,
+        concurrency: 1,
+        match: async (g): Promise<TitleMatch | null> => {
+          spent += MAX_FETCHES_PER_LOOKUP;
+          looked.push(g.title);
+          if (g.title.startsWith("Failing")) throw new Error("TMDB: 429");
+          return {
+            tmdbId: 1,
+            imdbId: `tt${looked.length}`,
+            name: g.title,
+            year: g.year,
+            poster: null,
+          };
+        },
+      });
+    };
+    await view();
+    await view();
+    const mapped = list.filter((g) => {
+      const m = knownMapping(g, table, NOW);
+      return m !== null && m !== "miss" && m.imdbId !== null;
+    });
+    expect(mapped.map((g) => g.title)).toEqual(LIB.map((n) => parseRelease(n).title));
+  });
+
+  it("a name without an IMDb id is asked again after the retry time", () => {
+    const [g] = library(["Justice League Snyders Cut 2021"]);
+    const named: Mapping = {
+      imdbId: null,
+      name: "Zack Snyder's Justice League",
+      poster: null,
+      year: 2021,
+      at: NOW,
+    };
+    const table: MappingTable = { [h(1)]: named };
+    expect(lookupDue(g as LibraryGroup, table, NOW + DAY)).toBe(false);
+    expect(lookupDue(g as LibraryGroup, table, NOW + MAPPING_RETRY_S * 1000 + 1)).toBe(true);
+  });
+});
+
+describe("mappingStore", () => {
+  const kv = () => {
+    const data = new Map<string, unknown>();
+    const cache: SourceCache = {
+      get: async <T>(key: string) => (data.get(key) as T | undefined) ?? null,
+      put: async (key, value) => {
+        data.set(key, structuredClone(value));
+      },
+    };
+    return { data, cache };
+  };
+
+  it("leaves misses written by older versions behind (v1 → v2)", async () => {
+    clearMappingMemo();
+    const { data, cache } = kv();
+    data.set("libmap:v1:movie:acct", { [h(1)]: hit(null) });
+    expect(await mappingStore(cache, "acct", "movie").load()).toEqual({});
+  });
+
+  it("sees its own last write even when the KV read still returns the older table", async () => {
+    clearMappingMemo();
+    const { cache } = kv();
+    const stale: SourceCache = {
+      get: async () => null,
+      put: (key, value, ttl) => cache.put(key, value, ttl),
+    };
+    await mappingStore(cache, "acct", "movie").save({ [h(1)]: hit("tt1") });
+    expect(await mappingStore(stale, "acct", "movie").load()).toEqual({ [h(1)]: hit("tt1") });
+    expect(await mappingStore(stale, "other", "movie").load()).toEqual({});
   });
 });

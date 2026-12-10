@@ -54,6 +54,16 @@ export function pickHit(
     [h.title, h.name, h.original_title, h.original_name].some((t) => t && foldTitle(t) === want),
   );
   if (named) return named;
+  const top = list[0];
+  // TMDB's best hit whose whole title starts the searched one ("X-Men" for "X-Men The
+  // Animated Series"), in the searched year when there is one
+  if (top && (year === null || parseYear(top.release_date ?? top.first_air_date) === year)) {
+    const titles = [top.title, top.name, top.original_title, top.original_name]
+      .filter((t): t is string => typeof t === "string")
+      .map(foldTitle)
+      .filter(Boolean);
+    if (titles.some((t) => `${want} `.startsWith(`${t} `))) return top;
+  }
   if (year === null) return null;
   return list.find((h) => parseYear(h.release_date ?? h.first_air_date) === year) ?? null;
 }

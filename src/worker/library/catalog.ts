@@ -13,6 +13,7 @@ import { FSLIB_PREFIX, groupLibrary, matchesQuery, type LibraryGroup } from "./g
 import { foldTitle } from "./names.ts";
 import {
   knownMapping,
+  lookupDue,
   mapGroups,
   pruneTable,
   type Mapping,
@@ -121,6 +122,8 @@ export interface CatalogPage {
   metas: MetaPreview[];
   /** lookups run for this page (0 = everything came from the mapping table) */
   lookups: number;
+  /** groups on this page still waiting for a lookup (the budget ran out, or it failed) */
+  pending: number;
 }
 
 export async function catalogPage(
@@ -153,7 +156,10 @@ export async function catalogPage(
     await deps.store.save(pruneTable(table, new Set(items.map((i) => i.hash))));
     shown = merge(page.flatMap((it) => it.groups.map((g) => itemOf(g, table, deps.now))));
   }
-  return { metas: shown.map((it) => preview(it, type, deps.placeholderPoster)), lookups };
+  const pending = page
+    .flatMap((it) => it.groups)
+    .filter((g) => lookupDue(g, table, deps.now)).length;
+  return { metas: shown.map((it) => preview(it, type, deps.placeholderPoster)), lookups, pending };
 }
 
 /** Stremio's catalog extra path segment ("search=foo&skip=100") */
