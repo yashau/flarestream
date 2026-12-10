@@ -23,7 +23,7 @@ import { CATALOG_TIMEOUT_MS, gateReason } from "../browse/dispatch.ts";
 import { providerTables, type ProviderTables } from "../browse/providers.ts";
 import type { BrowseCtx, CatalogExtraValues } from "../browse/types.ts";
 import type { AddonRecord } from "../db/repo.ts";
-import { browseKeys, errorMessage, redact, type HonoEnv } from "../lib/env.ts";
+import { browseKeys, deployVersion, errorMessage, redact, type HonoEnv } from "../lib/env.ts";
 import { apiError, defer, originOf, parseBody, type C, type ServerCtx } from "./context.ts";
 import { addonUrls } from "./urls.ts";
 
@@ -39,6 +39,7 @@ function previewCtx(c: C, sc: ServerCtx, addon: AddonRecord, input: BrowsePrevie
     signal: c.req.raw.signal,
     now: sc.now(),
     background: (work) => defer(c, work),
+    deployVersion: deployVersion(c.env),
   };
 }
 

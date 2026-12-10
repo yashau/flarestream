@@ -25,7 +25,7 @@ import {
   type CatalogDef,
 } from "@shared/browse.ts";
 import type { AddonRecord, Repo } from "../db/repo.ts";
-import { browseKeys, errorMessage, redact, type BrowseKeys } from "../lib/env.ts";
+import { browseKeys, deployVersion, errorMessage, redact, type BrowseKeys } from "../lib/env.ts";
 import { withAttribution } from "./attribution.ts";
 import { FSLIB_PREFIX } from "../library/groups.ts";
 import { defer, originOf, type C, type ServerCtx } from "../routes/context.ts";
@@ -95,6 +95,7 @@ function browseCtx(c: C, sc: ServerCtx, addon: AddonRecord): BrowseCtx {
     signal: c.req.raw.signal,
     now: sc.now(),
     background: (work) => defer(c, work),
+    deployVersion: deployVersion(c.env),
   };
 }
 
@@ -159,7 +160,8 @@ async function buildMeta(
 ): Promise<{ meta: MetaDetail; ttlSeconds: number } | null> {
   const builder = metaBuilderFor(tables.meta, q.id);
   if (!builder) return null;
-  const built = await cachedMeta(ctx.kv, metaKvKey(q, ctx.settings.language), async () => {
+  const key = metaKvKey(q, ctx.settings.language, ctx.deployVersion);
+  const built = await cachedMeta(ctx.kv, key, async () => {
     const res = await builder.build(q, ctx);
     return res ? { meta: res.meta, ttlSeconds: res.ttlSeconds ?? META_TTL_S } : null;
   });
