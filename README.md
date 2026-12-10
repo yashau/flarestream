@@ -223,7 +223,10 @@ plain-text variables `CF_ACCOUNT_ID` and `ACCESS_POLICY_ID`. Without all three (
 policy by hand when you add them under **Users**, and remove it when you remove them.
 
 The root admin (the first admin, claimed by `FLARESTREAM_BOOTSTRAP_ADMIN_EMAIL` or the first
-sign-in) can't be deleted, disabled or demoted, and only it may change its own nickname.
+sign-in) can't be deleted, disabled or demoted, and only it may change its own nickname. It
+always has all access: its addons may use every debrid account, whoever owns it, without
+grants. Its own debrid accounts are managed by it alone: other admins can't edit, test, clean
+up, delete, grant or revoke them, but may use one the root grants them.
 
 ## Deploy
 
