@@ -3,6 +3,7 @@ import {
   CircleAlertIcon,
   CircleCheckIcon,
   FlaskConicalIcon,
+  BrushCleaningIcon,
   PencilIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import { isFull, usageLabel } from "@/lib/accounts";
 import { useTestAccount } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { PROVIDER_LABELS } from "@/lib/providers";
+import { LibraryCleanupDialog } from "./library-cleanup-dialog.tsx";
 
 interface AccountItemProps {
   account: DebridAccount;
@@ -49,6 +51,7 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
   const test = useTestAccount();
   const [result, setResult] = useState<AccountTestResult | null>(null);
   const full = isFull(account);
+  const [cleanup, setCleanup] = useState(false);
 
   return (
     <Item variant="outline" className={ITEM_ROW}>
@@ -66,6 +69,10 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
             <FlaskConicalIcon data-icon="inline-start" aria-hidden />
           )}
           Test
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => setCleanup(true)}>
+          <BrushCleaningIcon data-icon="inline-start" aria-hidden />
+          Clean up
         </Button>
         <Button variant="outline" size="sm" onClick={() => onEdit(account)}>
           <PencilIcon data-icon="inline-start" aria-hidden />
@@ -101,6 +108,7 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
           <TestResult result={result} />
         </ItemFooter>
       )}
+      <LibraryCleanupDialog account={account} open={cleanup} onOpenChange={setCleanup} />
     </Item>
   );
 }

@@ -274,7 +274,13 @@ export interface Availability {
 
 /** Result of resolving a play request to a direct link. */
 export type ResolveResult =
-  | { status: "ok"; url: string; filename: string | null }
+  | {
+      status: "ok";
+      url: string;
+      filename: string | null;
+      /** provider id of the torrent this very resolve added to the account (library clean-up) */
+      added?: string;
+    }
   /** queued on the debrid service but not downloaded yet */
   /** progress is a percentage 0-100 when known */
   | {
@@ -282,6 +288,8 @@ export type ResolveResult =
       progress: number | null;
       /** true when this very resolve started the download (an uncached add) */
       queued?: boolean;
+      /** provider id of the torrent this very resolve added to the account (library clean-up) */
+      added?: string;
     }
   | {
       status: "error";
