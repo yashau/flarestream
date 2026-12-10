@@ -8,7 +8,7 @@ import { QueryError } from "@/components/query-error";
 import { DeleteTemplateDialog } from "@/components/templates/delete-template-dialog";
 import { TemplateBreadcrumb } from "@/components/templates/template-breadcrumb";
 import { TemplateForm } from "@/components/templates/template-form";
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { templatesQuery } from "@/lib/api";
@@ -68,9 +68,6 @@ function EditTemplatePage() {
         <Alert>
           <AlertTitle>Built-in templates can't be edited</AlertTitle>
           <AlertDescription>Duplicate it to make your own version.</AlertDescription>
-          <AlertAction>
-            <DuplicateButton template={template} />
-          </AlertAction>
         </Alert>
       </>
     );

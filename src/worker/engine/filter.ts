@@ -45,38 +45,70 @@ function haystack(c: Candidate): string {
   return `${c.result.title} ${c.file?.name ?? ""}`.toLowerCase();
 }
 
-function passes(c: Candidate, profile: FilterProfile, req: MediaRequest, meta: MediaMeta): boolean {
+/** Why a profile rule drops a release; null when every rule passes. */
+export type DropReason =
+  | "extra"
+  | "resolution"
+  | "source"
+  | "codec"
+  | "visual"
+  | "audio"
+  | "hdr"
+  | "uncached"
+  | "season-pack"
+  | "size"
+  | "seeders"
+  | "excluded-keyword"
+  | "missing-keyword";
+
+/**
+ * The first FilterProfile rule that drops this candidate (null = kept). Does not include the
+ * request match, which needs real metadata; used by the admin UI's filter preview.
+ */
+export function ruleDropReason(
+  c: Candidate,
+  profile: FilterProfile,
+  req: Pick<MediaRequest, "type">,
+  meta: MediaMeta,
+): DropReason | null {
   const p = c.parsed;
   const isMovie = req.type === "movie";
-  if (p.isExtra) return false;
-  if (ENFORCE_MATCH_IN_FILTERS && !matchesRequest(p, meta, req)) return false;
-  if (!profile.resolutions.includes(p.resolution)) return false;
-  if (profile.excludeSources.includes(p.source)) return false;
-  if (profile.excludeCodecs.includes(p.codec)) return false;
-  if (p.visual.some((t) => profile.excludeVisual.includes(t))) return false;
-  if (p.audio.some((t) => profile.excludeAudio.includes(t))) return false;
-  if (!hdrAllowed(p, profile.hdrMode)) return false;
-  if (profile.cachedOnly && c.cached === false) return false;
-  if (!isMovie && profile.seasonPacks === "exclude" && p.isPack) return false;
+  if (p.isExtra) return "extra";
+  if (!profile.resolutions.includes(p.resolution)) return "resolution";
+  if (profile.excludeSources.includes(p.source)) return "source";
+  if (profile.excludeCodecs.includes(p.codec)) return "codec";
+  if (p.visual.some((t) => profile.excludeVisual.includes(t))) return "visual";
+  if (p.audio.some((t) => profile.excludeAudio.includes(t))) return "audio";
+  if (!hdrAllowed(p, profile.hdrMode)) return "hdr";
+  if (profile.cachedOnly && c.cached === false) return "uncached";
+  if (!isMovie && profile.seasonPacks === "exclude" && p.isPack) return "season-pack";
 
   const size = playableSize(c, meta, isMovie, false);
   if (size !== null && !withinBounds(size, isMovie ? profile.movieSizeGb : profile.episodeSizeGb)) {
-    return false;
+    return "size";
   }
 
   const seeders = c.result.seeders;
   const seedsMatter = !(SEEDERS_IGNORED_WHEN_CACHED && c.cached === true);
-  if (seedsMatter && seeders !== null && seeders < profile.minSeeders) return false;
+  if (seedsMatter && seeders !== null && seeders < profile.minSeeders) return "seeders";
 
   const text = haystack(c);
-  if (profile.excludeKeywords.some((k) => text.includes(k.toLowerCase()))) return false;
+  if (profile.excludeKeywords.some((k) => text.includes(k.toLowerCase()))) {
+    return "excluded-keyword";
+  }
   if (
     profile.requireKeywords.length > 0 &&
     !profile.requireKeywords.some((k) => text.includes(k.toLowerCase()))
   ) {
-    return false;
+    return "missing-keyword";
   }
-  return true;
+  return null;
+}
+
+function passes(c: Candidate, profile: FilterProfile, req: MediaRequest, meta: MediaMeta): boolean {
+  if (c.parsed.isExtra) return false;
+  if (ENFORCE_MATCH_IN_FILTERS && !matchesRequest(c.parsed, meta, req)) return false;
+  return ruleDropReason(c, profile, req, meta) === null;
 }
 
 /** One candidate per info hash (case-insensitive); the best-seeded copy wins. */
@@ -98,7 +130,18 @@ export function applyFilters(
   hints?: RankHints,
 ): Candidate[] {
   const kept = dedupe(candidates).filter((c) => passes(c, profile, req, meta));
-  const ranked = rankCandidates(kept, profile, meta, req.type === "movie", hints);
+  return rankAndLimit(kept, profile, meta, req.type === "movie", hints);
+}
+
+/** Sort the kept candidates (with optional ranking hints), then apply maxPerResolution and maxResults. */
+export function rankAndLimit(
+  kept: Candidate[],
+  profile: FilterProfile,
+  meta: MediaMeta,
+  isMovie: boolean,
+  hints?: RankHints,
+): Candidate[] {
+  const ranked = rankCandidates(kept, profile, meta, isMovie, hints);
   const perRes = new Map<string, number>();
   const out: Candidate[] = [];
   for (const c of ranked) {

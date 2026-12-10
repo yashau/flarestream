@@ -18,7 +18,7 @@ export function FilterFormBar({
   saveLabel = "Save",
 }: FilterFormBarProps) {
   return (
-    <div className="sticky bottom-0 z-10 -mx-4 flex items-center justify-end gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/70 md:-mx-6 md:px-6">
+    <div className="sticky bottom-0 z-10 -mx-4 flex items-center justify-end gap-2 border-t bg-background/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur supports-[backdrop-filter]:bg-background/70 md:-mx-6 md:px-6">
       <span className="mr-auto text-sm text-muted-foreground" aria-live="polite">
         {!canSubmit
           ? "Fix the highlighted fields"

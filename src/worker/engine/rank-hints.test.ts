@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { applyFilters } from "./filter.ts";
+import { applyFilters, rankAndLimit } from "./filter.ts";
 import { preferGroupScorer } from "./rank.ts";
 import { candidate, movieMeta, movieReq, profile, titles } from "./testing.ts";
 
@@ -47,6 +47,18 @@ describe("preferred release groups", () => {
     expect(scorer).not.toBeNull();
     expect(titles(applyFilters(pool(), p, movieReq, movieMeta, hints))[0]).toBe(
       `${M}.720p.BluRay.x264-BestGrp`,
+    );
+  });
+});
+
+describe("rankAndLimit (live preview step)", () => {
+  it("accepts the same hints and is unchanged without them", () => {
+    const p = profile({ sort: ["resolution"] });
+    expect(titles(rankAndLimit(pool(), p, movieMeta, true, hints))[0]).toBe(
+      `${M}.720p.BluRay.x264-BestGrp`,
+    );
+    expect(titles(rankAndLimit(pool(), p, movieMeta, true))[0]).toBe(
+      `${M}.2160p.WEB-DL.x265-NOBODY`,
     );
   });
 });

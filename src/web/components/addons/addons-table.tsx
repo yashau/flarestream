@@ -10,6 +10,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatCount, formatDateTime, formatRelativeTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { CopyButton } from "../copy-button.tsx";
 import { AddonActionsMenu } from "./addon-actions-menu.tsx";
 import { AddonStatusBadge } from "./addon-status-badge.tsx";
@@ -34,7 +35,62 @@ export function AddonsTable({ addons, accounts }: AddonsTableProps) {
 
   return (
     <>
-      <div className="rounded-xl border">
+      {/* phones and tablets: one card per person; the table needs a wide screen */}
+      <ul className="grid gap-3 sm:grid-cols-2 lg:hidden">
+        {addons.map((addon) => (
+          <li
+            key={addon.id}
+            className={cn(
+              "relative flex flex-col gap-3 rounded-xl border p-4",
+              !addon.enabled && "opacity-70",
+            )}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <Link
+                  to="/addons/$addonId"
+                  params={{ addonId: addon.id }}
+                  className="font-medium break-words after:absolute after:inset-0 after:rounded-xl"
+                >
+                  {addon.recipient}
+                </Link>
+                <p className="text-sm break-words text-muted-foreground">
+                  {addon.name} · {accountName(addon.debridAccountId)}
+                </p>
+              </div>
+              <AddonStatusBadge enabled={addon.enabled} />
+            </div>
+            <dl className="grid grid-cols-4 gap-2 text-center">
+              {STAT_COLUMNS.map(([key, label]) => (
+                <div key={key} className="rounded-lg bg-muted/50 px-1 py-2">
+                  <dt className="text-xs text-muted-foreground">{label}</dt>
+                  <dd
+                    className={cn(
+                      "font-medium tabular-nums",
+                      key === "errors" && addon.stats.errors > 0 && "text-destructive",
+                    )}
+                  >
+                    {formatCount(addon.stats[key])}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">
+                {addon.lastSeenAt
+                  ? `Seen ${formatRelativeTime(addon.lastSeenAt, now)}`
+                  : "Not used yet"}
+              </span>
+              {/* above the card-wide link */}
+              <div className="relative z-10 flex items-center gap-1">
+                <CopyButton value={addon.pageUrl} label="Copy link" />
+                <AddonActionsMenu addon={addon} onDelete={setDeleting} />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden rounded-xl border lg:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -73,7 +129,6 @@ export function AddonsTable({ addons, accounts }: AddonsTableProps) {
                       {" "}
                       · seen {formatRelativeTime(addon.lastSeenAt, now)}
                     </span>
-                    {!addon.enabled && <span className="sm:hidden"> · disabled</span>}
                   </div>
                 </TableCell>
                 <TableCell className="hidden max-w-40 truncate md:table-cell">
@@ -98,17 +153,7 @@ export function AddonsTable({ addons, accounts }: AddonsTableProps) {
                 ))}
                 <TableCell className="pr-4">
                   <div className="flex items-center justify-end gap-1">
-                    <CopyButton
-                      value={addon.pageUrl}
-                      label="Copy link"
-                      className="hidden sm:inline-flex"
-                    />
-                    <CopyButton
-                      value={addon.pageUrl}
-                      label={`Copy install link for ${addon.recipient}`}
-                      iconOnly
-                      className="sm:hidden"
-                    />
+                    <CopyButton value={addon.pageUrl} label="Copy link" />
                     <AddonActionsMenu addon={addon} onDelete={setDeleting} />
                   </div>
                 </TableCell>
