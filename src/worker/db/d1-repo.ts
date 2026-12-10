@@ -38,8 +38,11 @@ export interface SqlStatement {
 }
 export interface SqlDatabase {
   prepare(query: string): SqlStatement;
-  /** runs the statements in one transaction: all apply, or none (D1 batch semantics) */
-  batch(statements: SqlStatement[]): Promise<{ meta: { changes: number } }[]>;
+  /**
+   * runs the statements in one transaction: all apply, or none (D1 batch semantics); a
+   * reading statement's rows come back in `results`, as D1 returns them
+   */
+  batch(statements: SqlStatement[]): Promise<{ meta: { changes: number }; results?: unknown[] }[]>;
 }
 
 interface AccountRow {

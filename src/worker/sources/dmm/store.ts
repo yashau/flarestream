@@ -1,12 +1,17 @@
 /**
  * D1 access for the DMM hash list tables (migrations/0007_dmm_hashlists.sql).
- * D1 allows at most 100 bound parameters per statement, so multi-row writes are chunked.
+ * D1 allows at most 100 bound parameters and 5 compound SELECT terms per statement
+ * (developers.cloudflare.com/d1/platform/limits), so writes and title searches are chunked.
  */
+import { D1_MAX_COMPOUND_SELECT, D1_MAX_PARAMS as MAX_PARAMS } from "../../db/d1-limits.ts";
 import type { SqlDatabase, SqlStatement } from "../../db/d1-repo.ts";
 import type { HashlistEntry } from "./hashlist.ts";
 import { releaseKey } from "./hashlist.ts";
 
-const MAX_PARAMS = 100;
+/** UNION ALL arms (one per title key) in a search statement: one under D1's compound limit */
+export const SEARCH_ARMS = D1_MAX_COMPOUND_SELECT - 1;
+/** title keys one search looks up at most */
+export const MAX_SEARCH_KEYS = 99;
 /** statements per db.batch() call */
 const BATCH_STATEMENTS = 50;
 
@@ -54,6 +59,16 @@ function multiInsert<T>(
       .prepare(`${head} VALUES ${group.map(() => tuple).join(",")} ${tail}`)
       .bind(...group.flatMap(values)),
   );
+}
+
+/** ORDER BY size DESC, hash, as SQLite sorts it: unknown sizes (NULL) last */
+function bySizeThenHash(a: DmmRow, b: DmmRow): number {
+  if (a.size !== b.size) {
+    if (a.size === null) return 1;
+    if (b.size === null) return -1;
+    return b.size - a.size;
+  }
+  return a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0;
 }
 
 export class DmmStore {
@@ -140,16 +155,26 @@ export class DmmStore {
    * Torrents whose title key is one of `keys` (at most `limit`, largest first, ties by hash).
    * One arm per key, each read from dmm_torrents_title_size already in (size DESC, hash)
    * order, so SQLite merges the arms and stops at the limit: at most about `limit` index
-   * entries are read however many rows a title has (an IN list would read them all and sort).
+   * entries are read per statement however many rows a title has (an IN list would read them
+   * all and sort). D1 caps a compound SELECT at D1_MAX_COMPOUND_SELECT terms, so the keys go
+   * SEARCH_ARMS to a statement, all statements in one db.batch (one round trip), and the
+   * statements' rows are merged here in the same order and cut to the same limit.
    */
   async searchKeys(keys: string[], limit: number): Promise<DmmRow[]> {
-    const unique = [...new Set(keys.filter(Boolean))].slice(0, MAX_PARAMS - 1);
+    const unique = [...new Set(keys.filter(Boolean))].slice(0, MAX_SEARCH_KEYS);
     if (unique.length === 0) return [];
     const arm = "SELECT hash, title, size, year FROM dmm_torrents WHERE title_key = ?";
-    const { results } = await this.db
-      .prepare(`${unique.map(() => arm).join(" UNION ALL ")} ORDER BY size DESC, hash LIMIT ?`)
-      .bind(...unique, limit)
-      .all<DmmRow>();
-    return results;
+    const stmts = chunk(unique, SEARCH_ARMS).map((group) =>
+      this.db
+        .prepare(`${group.map(() => arm).join(" UNION ALL ")} ORDER BY size DESC, hash LIMIT ?`)
+        .bind(...group, limit),
+    );
+    const parts = (await this.db.batch(stmts)).map((part, i) => {
+      if (!part.results) throw new Error(`DMM search: statement ${i + 1} returned no rows array`);
+      return part.results as DmmRow[];
+    });
+    const [first] = parts;
+    if (parts.length === 1 && first) return first;
+    return parts.flat().sort(bySizeThenHash).slice(0, limit);
   }
 }

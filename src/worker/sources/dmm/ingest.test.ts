@@ -4,7 +4,7 @@ import { createSource } from "../registry.ts";
 import { movieMeta, movieReq, seriesMeta, seriesReq, signal, spec } from "../source-testing.ts";
 import { DMM_REFRESH_MS, importDmm, listRefs, runDmmImport } from "./ingest.ts";
 import { hashlistPage } from "./lz-encode.ts";
-import { createHashlistLookup } from "./source.ts";
+import { createHashlistLookup, searchKeys } from "./source.ts";
 import { migratedDb } from "./sqlite-testing.ts";
 
 afterEach(() => {
@@ -320,5 +320,35 @@ describe("dmm source", () => {
     await expect(
       createSource(spec("dmm"), { ...ctx, hashlists: null }).search(movieMeta, movieReq, signal()),
     ).rejects.toThrow("DMM hash lists are not available");
+  });
+
+  it("searches a title with the most aliases on a database with D1's limits", async () => {
+    const t = await migratedDb();
+    mockFetch(github(repo()));
+    await runDmmImport({ db: t.db, fetch: globalThis.fetch });
+    const aliases = Array.from({ length: 40 }, (_, i) => `Breaking Bad Alias ${i}`);
+    const meta = { ...seriesMeta, aliases };
+    expect(searchKeys(meta)).toHaveLength(30);
+    const found = await createHashlistLookup(t.db).search(meta, seriesReq);
+    expect(found.map((r) => r.infoHash ?? "").sort((x, y) => x.localeCompare(y))).toEqual([
+      h(4),
+      h(5),
+    ]);
+  });
+
+  it("logs a failing query before passing the error on", async () => {
+    const t = await migratedDb();
+    const failing = {
+      ...t.db,
+      batch: () => Promise.reject(new Error("D1_ERROR: too many terms in compound SELECT")),
+    };
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(createHashlistLookup(failing).search(seriesMeta, seriesReq)).rejects.toThrow(
+      "too many terms",
+    );
+    expect(logged).toHaveBeenCalledWith(
+      "dmm: search for tt0903747:2:3 failed: D1_ERROR: too many terms in compound SELECT",
+    );
+    logged.mockRestore();
   });
 });

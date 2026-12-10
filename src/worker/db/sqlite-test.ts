@@ -3,12 +3,15 @@
  * node:sqlite is imported dynamically because the Worker tsconfig has no Node types; only
  * tests import this file.
  */
+import { applyD1Limits, type SqliteLimits } from "./d1-limits.ts";
 import type { SqlDatabase, SqlStatement } from "./d1-repo.ts";
 
 interface NodeStmt {
   all(...params: unknown[]): unknown[];
   get(...params: unknown[]): unknown;
   run(...params: unknown[]): { changes: number | bigint };
+  /** result columns: none for a statement that reads nothing */
+  columns(): unknown[];
 }
 export interface NodeDb {
   exec(sql: string): void;
@@ -18,7 +21,7 @@ export interface NodeDb {
 const sqliteModule = "node:sqlite";
 const fsModule = "node:fs";
 const { DatabaseSync } = (await import(/* @vite-ignore */ sqliteModule)) as {
-  DatabaseSync: new (path: string) => NodeDb;
+  DatabaseSync: new (path: string) => NodeDb & { limits: SqliteLimits };
 };
 export const { readdirSync, readFileSync } = (await import(/* @vite-ignore */ fsModule)) as {
   readdirSync: (dir: string) => string[];
@@ -26,12 +29,23 @@ export const { readdirSync, readFileSync } = (await import(/* @vite-ignore */ fs
 };
 
 export function adapter(db: NodeDb): SqlDatabase {
-  const stmt = (sql: string, params: unknown[]): SqlStatement => ({
-    bind: (...values) => stmt(sql, values),
-    first: async <T>() => (db.prepare(sql).get(...params) ?? null) as T | null,
-    all: async <T>() => ({ results: db.prepare(sql).all(...params) as T[] }),
-    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...params).changes) } }),
-  });
+  // statements this adapter made, so batch() can return a reading statement's rows like D1
+  const made = new WeakMap<SqlStatement, { sql: string; params: unknown[] }>();
+  const stmt = (sql: string, params: unknown[]): SqlStatement => {
+    const s: SqlStatement = {
+      bind: (...values) => stmt(sql, values),
+      first: async <T>() => (db.prepare(sql).get(...params) ?? null) as T | null,
+      all: async <T>() => ({ results: db.prepare(sql).all(...params) as T[] }),
+      run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...params).changes) } }),
+    };
+    made.set(s, { sql, params });
+    return s;
+  };
+  const inBatch = async (s: SqlStatement) => {
+    const src = made.get(s);
+    if (!src || db.prepare(src.sql).columns().length === 0) return s.run();
+    return { meta: { changes: 0 }, results: db.prepare(src.sql).all(...src.params) };
+  };
   return {
     prepare: (sql) => stmt(sql, []),
     // D1 batch semantics: one transaction, rolled back when any statement throws
@@ -39,7 +53,7 @@ export function adapter(db: NodeDb): SqlDatabase {
       db.exec("BEGIN");
       try {
         const out = [];
-        for (const s of stmts) out.push(await s.run());
+        for (const s of stmts) out.push(await inBatch(s));
         db.exec("COMMIT");
         return out;
       } catch (err) {
@@ -68,8 +82,10 @@ export function applyMigration(db: NodeDb, file: string): void {
   }
 }
 
+/** A migrated in-memory database with D1's per-statement limits (see d1-limits.ts). */
 export function freshDb(upTo = "~"): NodeDb {
   const db = new DatabaseSync(":memory:");
+  applyD1Limits(db);
   db.exec("PRAGMA foreign_keys = ON");
   for (const f of migrationFiles().filter((n) => n < upTo)) applyMigration(db, f);
   return db;
