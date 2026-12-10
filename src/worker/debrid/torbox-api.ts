@@ -9,9 +9,14 @@
  *   ITEM_NOT_FOUND/DOWNLOAD_NOT_CACHED 404, DUPLICATE_ITEM 409, DIFF_ISSUE/BOZO_TORRENT/
  *   INVALID_HASH/DOWNLOAD_TOO_LARGE 400, RATE_LIMIT_EXCEEDED/ACTIVE_LIMIT/MONTHLY_LIMIT/
  *   COOLDOWN_LIMIT 429.
+ * - an empty mylist / queued list, or an unknown id, answers error ITEM_NOT_FOUND with
+ *   data null (documented as HTTP 404 with success true): "nothing there", not a failure.
+ * - mylist: without `id` data is a list, with `id` one object. `files` is null until the
+ *   download has finished; items also list `alternative_hashes`.
  * - checkcached: POST {hashes} takes "nearly unlimited" hashes (GET ~100); format=list
- *   returns only cached items [{name, size, hash, files:[{name, size}]}]; file names
- *   include the torrent's root folder and carry no file ids.
+ *   returns only cached items [{name, size, hash, files:[{name, size, ...}]}]; file names
+ *   include the torrent's root folder. We key files by position and map them to mylist's
+ *   file ids by name/size.
  * - torrents/getqueued is deprecated: queued items come from /queued/getqueued?type=torrent.
  */
 import type { DebridFile, ResolveErrorCode } from "../core/types.ts";
@@ -41,12 +46,14 @@ export interface TorboxFile {
 export interface TorboxTorrent {
   id: number;
   hash?: string;
+  /** other info hashes TorBox knows this item under (e.g. v1/v2 of a hybrid torrent) */
+  alternative_hashes?: string[] | null;
   download_state?: string;
   active?: boolean;
   download_finished?: boolean;
   download_present?: boolean;
   progress?: number;
-  files?: TorboxFile[];
+  files?: TorboxFile[] | null;
 }
 
 /**

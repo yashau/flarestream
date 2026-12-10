@@ -212,22 +212,141 @@ describe("TorBox resolve: links", () => {
     expect(calls.length).toBeGreaterThan(before);
   });
 
-  it("omits user_ip without a viewer IP and refuses links that carry the token", async () => {
+  it("omits user_ip without a viewer IP and hands out TorBox's token-signed link", async () => {
+    const link = `https://store-1.cdn.torbox.example/dl/abc?token=${KEY}&file=E02.mkv`;
     const calls = mockFetch(
       route({
         [MYLIST]: () => ok([torrent()]),
-        [REQUESTDL]: () => ok(`https://api.torbox.app/v1/api/torrents/requestdl?token=${KEY}`),
+        [REQUESTDL]: () => ok(link),
       }),
     );
     const res = await createTorboxProvider(KEY, { selectFile }).resolve(target());
-    expect(res).toEqual({
-      status: "error",
-      message: "TorBox returned a link containing the API token; refused",
-      code: "provider",
-    });
+    expect(res).toEqual({ status: "ok", url: link, filename: "Show.S01E02.mkv" });
     expect(
       calls.find((c) => c.url.pathname.endsWith("/requestdl"))?.url.searchParams.has("user_ip"),
     ).toBe(false);
+  });
+
+  it("an account with no torrents and nothing queued (ITEM_NOT_FOUND) still plays", async () => {
+    // TorBox documents an empty list as error ITEM_NOT_FOUND + data null, as HTTP 404 with
+    // success true; accept the 200 form too
+    const notFound404 = () =>
+      json(
+        { success: true, error: "ITEM_NOT_FOUND", detail: "No torrents found.", data: null },
+        404,
+      );
+    const notFound200 = () =>
+      json({ success: true, error: "ITEM_NOT_FOUND", detail: "No queued downloads found." });
+    for (const [list, queued] of [
+      [notFound404, notFound404],
+      [notFound200, notFound200],
+    ]) {
+      const calls = mockFetch(
+        route({
+          [MYLIST]: (req) =>
+            req.url.searchParams.has("id") ? ok(torrent({ id: 77 })) : (list as () => Response)(),
+          [QUEUED]: queued as () => Response,
+          [CREATE]: () => ok({ hash: H1, torrent_id: 77, auth_id: "x" }),
+          [REQUESTDL]: (req) => ok(`https://cdn.example/${req.url.searchParams.get("file_id")}`),
+        }),
+      );
+      expect(await createTorboxProvider(KEY, { selectFile }).resolve(target())).toEqual({
+        status: "ok",
+        url: "https://cdn.example/9",
+        filename: "Show.S01E02.mkv",
+      });
+      expect(creates(calls)).toHaveLength(1);
+    }
+  });
+
+  it("scans mylist without files, then reads only the matching torrent by id for its files", async () => {
+    const calls = mockFetch(
+      route({
+        [MYLIST]: (req) =>
+          req.url.searchParams.get("id") === "42"
+            ? ok(torrent())
+            : ok([torrent({ hash: H2, id: 7, files: null }), torrent({ files: null })]),
+        [REQUESTDL]: (req) => ok(`https://cdn.example/${req.url.searchParams.get("file_id")}`),
+      }),
+    );
+    expect(await createTorboxProvider(KEY, { selectFile }).resolve(target())).toEqual({
+      status: "ok",
+      url: "https://cdn.example/9",
+      filename: "Show.S01E02.mkv",
+    });
+    const lists = calls.filter((c) => c.url.pathname.endsWith("/mylist"));
+    expect(lists.map((c) => c.url.searchParams.get("id"))).toEqual([null, "42"]);
+    expect(lists[0]?.url.searchParams.get("files")).toBe("false");
+    expect(mylistBypass(calls)).toBe(true);
+  });
+
+  it("finds a torrent already in the account under one of its alternative hashes", async () => {
+    const calls = mockFetch(
+      route({
+        [MYLIST]: () => ok([torrent({ hash: H2, alternative_hashes: [H1.toUpperCase()] })]),
+        [REQUESTDL]: () => ok("https://cdn.example/x"),
+      }),
+    );
+    expect(await createTorboxProvider(KEY, { selectFile }).resolve(target())).toMatchObject({
+      status: "ok",
+    });
+    expect(creates(calls)).toHaveLength(0);
+  });
+
+  it("a created torrent not listed yet (ITEM_NOT_FOUND by id) is still downloading", async () => {
+    mockFetch(
+      route({
+        [MYLIST]: (req) =>
+          req.url.searchParams.has("id")
+            ? json(
+                { success: true, error: "ITEM_NOT_FOUND", detail: "Not found.", data: null },
+                404,
+              )
+            : ok([]),
+        [QUEUED]: () => ok([]),
+        [CREATE]: () => ok({ hash: H1, torrent_id: 77, auth_id: "x" }),
+      }),
+    );
+    expect(await createTorboxProvider(KEY, { selectFile }).resolve(target())).toEqual({
+      status: "downloading",
+      progress: null,
+    });
+  });
+
+  it("a response body that times out mid-read is a timeout, not an unexpected error", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"success":true,"data":['));
+            init.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
+          },
+        });
+        return new Response(body, { status: 200 });
+      }),
+    );
+    const res = await createTorboxProvider(KEY, { selectFile, timeoutMs: 20 }).resolve(target());
+    expect(res).toEqual({
+      status: "error",
+      message: "TorBox did not respond (timeout)",
+      code: "network",
+    });
+  });
+
+  it("keeps the kind and redacted text of an unexpected error, and logs it", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockFetch(route({ [MYLIST]: () => ok([torrent()]) }));
+    const broken = vi.fn((): DebridFile | null => {
+      throw new TypeError(`cannot read 'name' of undefined (key ${KEY})`);
+    });
+    const res = await createTorboxProvider(KEY, { selectFile: broken }).resolve(target());
+    const message =
+      "TorBox: unexpected error (TypeError: cannot read 'name' of undefined (key ***))";
+    expect(res).toEqual({ status: "error", message, code: "provider" });
+    expect(log).toHaveBeenCalledWith(message);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(KEY);
+    log.mockRestore();
   });
 
   it("maps a file hint from checkcached order to TorBox's own file ids by name/size", async () => {

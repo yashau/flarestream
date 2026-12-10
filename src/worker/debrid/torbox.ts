@@ -2,11 +2,13 @@
  * TorBox (https://api.torbox.app/v1/api, Authorization: Bearer <key>). See torbox-api.ts
  * for the API facts this relies on.
  *
- * Resolve flow: link cache → mylist (bypass_cache) → queued list → createtorrent with
+ * Resolve flow: link cache → mylist (bypass_cache, files=false; the one matching torrent
+ * is then read by id for its files) → queued list → createtorrent with
  * add_only_if_cached (free of the hourly budget) → only if the caller allows uncached
  * playback and our budget has room: a real (uncached) add. Ready means
  * download_finished && download_present. requestdl is called server-side with
- * redirect=false (never hand out the token-bearing permalink) and user_ip = viewer IP.
+ * redirect=false (never hand out the permalink, which is our own request URL with the
+ * token) and user_ip = viewer IP; the CDN link it returns goes to the player as-is.
  */
 import type {
   Availability,
@@ -61,6 +63,20 @@ const PLAN_NAMES: Record<number, string> = { 0: "free", 1: "essential", 2: "pro"
 const RACE_CODES = new Set(["DUPLICATE_ITEM", "DIFF_ISSUE"]);
 
 const detail = readTorboxError;
+
+/**
+ * TorBox answers an empty list (mylist, queued/getqueued) or an unknown id with
+ * error ITEM_NOT_FOUND (HTTP 404, or 200 with success true) and data null: that is
+ * "nothing there", not a failure.
+ */
+async function orNotFound<T>(request: Promise<T>): Promise<T | null> {
+  try {
+    return await request;
+  } catch (err) {
+    if (err instanceof DebridError && err.providerCode === "ITEM_NOT_FOUND") return null;
+    throw err;
+  }
+}
 
 /** queued: the torrent was added uncached by this call (a real download was started) */
 type AddOutcome = { torrent: TorboxTorrent; queued?: boolean } | { result: ResolveResult };
@@ -187,15 +203,28 @@ export function createTorboxProvider(
     return files;
   }
 
+  /**
+   * The account's torrents WITHOUT their files: with files, season packs make this body
+   * large and slow enough to time out. Files come from getTorrent(id) when needed.
+   */
   async function myList(): Promise<TorboxTorrent[]> {
-    const list = await call<TorboxTorrent[] | null>("/torrents/mylist", {
-      query: { bypass_cache: "true" },
-    });
+    const list = await orNotFound(
+      call<TorboxTorrent[] | null>("/torrents/mylist", {
+        query: { bypass_cache: "true", files: "false" },
+      }),
+    );
     return Array.isArray(list) ? list : [];
   }
 
   async function findExisting(hash: string): Promise<TorboxTorrent | null> {
-    return (await myList()).find((t) => t.hash?.toLowerCase() === hash) ?? null;
+    return (
+      (await myList()).find(
+        (t) =>
+          t.hash?.toLowerCase() === hash ||
+          (Array.isArray(t.alternative_hashes) &&
+            t.alternative_hashes.some((h) => typeof h === "string" && h.toLowerCase() === hash)),
+      ) ?? null
+    );
   }
 
   /** Plan slot limit from user/me, cached for an hour (plans rarely change). */
@@ -212,16 +241,22 @@ export function createTorboxProvider(
   }
 
   async function isQueued(hash: string): Promise<boolean> {
-    const list = await call<QueuedItem[] | null>("/queued/getqueued", {
-      query: { type: "torrent", bypass_cache: "true" },
-    });
+    const list = await orNotFound(
+      call<QueuedItem[] | null>("/queued/getqueued", {
+        query: { type: "torrent", bypass_cache: "true" },
+      }),
+    );
     return (Array.isArray(list) ? list : []).some((q) => q.hash?.toLowerCase() === hash);
   }
 
   async function getTorrent(id: number): Promise<TorboxTorrent | null> {
-    return call<TorboxTorrent | null>("/torrents/mylist", {
-      query: { id: String(id), bypass_cache: "true" },
-    });
+    // just after createtorrent the item may not be listed yet: ITEM_NOT_FOUND → not ready
+    const t = await orNotFound(
+      call<TorboxTorrent | null>("/torrents/mylist", {
+        query: { id: String(id), bypass_cache: "true" },
+      }),
+    );
+    return t && typeof t === "object" && !Array.isArray(t) ? t : null;
   }
 
   async function create(target: PlayTarget, onlyIfCached: boolean): Promise<AddOutcome> {
@@ -332,6 +367,10 @@ export function createTorboxProvider(
         ...(queued ? { queued: true } : {}),
       };
     }
+    if (!torrent.files?.length) {
+      // found in the file-less list: read just this torrent, with its files
+      torrent = (await getTorrent(torrent.id)) ?? torrent;
+    }
     const files = torrentFiles(torrent);
     // TorBox ids are TorBox's own: never use the hint as an id, map it by name/size.
     const file = chooseFile(
@@ -353,10 +392,9 @@ export function createTorboxProvider(
     if (typeof url !== "string" || !/^https?:\/\//.test(url)) {
       return failure("TorBox returned no download link", "provider");
     }
-    if (url.includes(key)) {
-      // never give a player a URL carrying the account token
-      return failure("TorBox returned a link containing the API token; refused", "provider");
-    }
+    // TorBox signs this link with the account token. Handing it to the player is an owner
+    // decision; it is kept server-side otherwise: never logged, never put in an event or an
+    // error message (the play route records only the file name).
     const filename = basename(
       torrent.files?.find((f) => String(f.id) === file.id)?.short_name ?? file.name,
     );

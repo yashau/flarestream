@@ -43,6 +43,16 @@ export interface ErrorReading {
   code?: ResolveErrorCode;
 }
 
+/** "TypeError: boom" for an unknown thrown value, with the API key scrubbed and capped. */
+export function describeUnexpected(err: unknown, apiKey: string): string {
+  const kind = err instanceof Error ? err.name || "Error" : typeof err;
+  const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
+  const text = redactSecrets(raw, [apiKey])
+    .replace(/([?&](?:api_?key|apikey|token|key)=)[^&\s]+/gi, "$1***")
+    .slice(0, 160);
+  return text ? `${kind}: ${text}` : kind;
+}
+
 /** Maps an HttpError (with the provider's parsed error body) to a clear DebridError. */
 export function toDebridError(
   provider: DebridProviderId,
@@ -53,7 +63,10 @@ export function toDebridError(
   const name = PROVIDER_NAMES[provider];
   if (err instanceof DebridError) return err;
   if (!(err instanceof HttpError)) {
-    return new DebridError(`${name}: unexpected error`, "provider");
+    // a bug or an unclassified runtime failure: keep what it was so it can be diagnosed
+    const what = describeUnexpected(err, apiKey);
+    console.error(`${name}: unexpected error (${what})`);
+    return new DebridError(`${name}: unexpected error (${what})`, "provider");
   }
   const reading = read(err.body);
   const suffix = reading.text ? `: ${redactSecrets(reading.text, [apiKey]).slice(0, 200)}` : "";

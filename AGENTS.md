@@ -32,4 +32,6 @@ Cloudflare Access; per-person addons live under `/u/<token>/…` (Access bypass,
 
 - Tests: `*.test.ts` next to the module, `import { describe, it, expect } from "vite-plus/test"`.
 - Worker code must run on workerd: Web APIs only (fetch, crypto.subtle), no Node built-ins.
-- Secrets never in URLs or logs. Debrid keys are encrypted at rest (AES-GCM, `ENCRYPTION_KEY`).
+- Secrets never in URLs or logs, except the TorBox download link handed to the player, which
+  TorBox signs with the account token (owner decision). Debrid keys are encrypted at rest
+  (AES-GCM, `ENCRYPTION_KEY`).

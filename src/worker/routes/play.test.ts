@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { ResolveErrorCode, ResolveResult } from "../core/types.ts";
 import {
   FAILED_HASH_TTL_DAYS,
@@ -209,6 +209,32 @@ describe("play route", () => {
     const res = await h2.call(playPath(addon2.token), {}, O);
     expect(res.headers.get("Location")).toBe(`${O}${STATUS_VIDEOS.error}`);
     expect(h2.repo.events.find((e) => e.kind === "error")?.detail).toBe("play failed: boom ***");
+  });
+
+  it("hands a token-signed debrid link to the player only: never to events or logs", async () => {
+    const link = `https://store-1.cdn.torbox.example/dl/abc?token=${API_KEY}`;
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation(() => {}),
+    );
+    try {
+      for (const filename of ["Breaking.Bad.S01E02.mkv", null]) {
+        const h = harness();
+        h.integ.resolve.mockResolvedValueOnce({ status: "ok", url: link, filename });
+        const addon = await seedAddon(h.repo);
+        const res = await h.call(playPath(addon.token), { headers: IP }, O);
+        expect(res.status).toBe(307);
+        expect(res.headers.get("Location")).toBe(link);
+        const events = JSON.stringify(h.repo.events);
+        expect(h.repo.events.some((e) => e.kind === "play")).toBe(true);
+        expect(events).not.toContain(API_KEY);
+        expect(events).not.toContain("cdn.torbox.example");
+      }
+      const logged = JSON.stringify(spies.map((s) => s.mock.calls));
+      expect(logged).not.toContain(API_KEY);
+      expect(logged).not.toContain("cdn.torbox.example");
+    } finally {
+      for (const s of spies) s.mockRestore();
+    }
   });
 
   it("rejects malformed hashes and unknown tokens", async () => {

@@ -254,7 +254,7 @@ export async function fetchJson<T>(url: string, opts: HttpOptions = {}): Promise
   const res = await fetchWithRetry(url, { ...opts, headers }, (s) => s >= 200 && s < 300);
   const method = (opts.method ?? "GET").toUpperCase();
   if (res.status === 204) return null as T;
-  const text = await res.text();
+  const text = await readBody(res, opts, method, url);
   if (!text) return null as T;
   try {
     return JSON.parse(text) as T;
@@ -269,7 +269,43 @@ export async function fetchJson<T>(url: string, opts: HttpOptions = {}): Promise
 /** Like fetchJson but returns the body as text. */
 export async function fetchText(url: string, opts: HttpOptions = {}): Promise<string> {
   const res = await fetchWithRetry(url, opts, (s) => s >= 200 && s < 300);
-  return res.text();
+  return readBody(res, opts, (opts.method ?? "GET").toUpperCase(), url);
+}
+
+/**
+ * Reads a successful response's body. The per-attempt timeout (and the caller's signal)
+ * still covers the body, and a large body can be cut off or time out mid-read: that
+ * rejects with a DOMException / TypeError, which becomes an HttpError here so callers see
+ * "timed out" instead of an unclassified error.
+ */
+async function readBody(
+  res: Response,
+  opts: HttpOptions,
+  method: string,
+  url: string,
+): Promise<string> {
+  try {
+    return await res.text();
+  } catch (err) {
+    const name = err instanceof Error ? err.name : "";
+    const kind: HttpErrorKind = opts.signal?.aborted
+      ? "aborted"
+      : name === "TimeoutError"
+        ? "timeout"
+        : name === "AbortError"
+          ? "aborted"
+          : "network";
+    const what =
+      kind === "timeout"
+        ? "timed out reading the response"
+        : kind === "aborted"
+          ? "aborted"
+          : "connection lost reading the response";
+    throw new HttpError(redactSecrets(`${describe(opts, method, url)}: ${what}`, opts.secrets), {
+      kind,
+      status: res.status,
+    });
+  }
 }
 
 export function isHttpError(err: unknown): err is HttpError {
