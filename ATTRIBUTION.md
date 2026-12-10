@@ -12,8 +12,10 @@ ones are called without an account. Torrent sources are off until the owner adds
 ## Required notices
 
 These providers require attribution shown to the people who see their data. FlareStream shows
-them in the admin UI footer and as **Attribution** links on every title page it builds (shown by
-Stremio and Nuvio), and repeats them here.
+TheTVDB's and TMDB's notices in the admin UI footer and as **Attribution** links on every title
+page it builds (shown by Stremio and Nuvio); a title page that shows fanart.tv artwork also gets
+an "Artwork from fanart.tv" link. TVmaze is credited in the admin UI footer. All are repeated
+here.
 
 ### TheTVDB
 
@@ -55,7 +57,7 @@ property of its creator.
 
 - Used for: artwork when the owner picks fanart.tv for logos, backgrounds or posters
   (`webservice.fanart.tv`, `assets.fanart.tv`). **Keyed** (`FANART_API_KEY`); TMDB images
-  otherwise.
+  otherwise. Title pages showing a fanart.tv image carry an "Artwork from fanart.tv" link.
 - Terms: [get an API key](https://fanart.tv/get-an-api-key/) — publicly available programs must
   tell their users about fanart.tv and the images they use; no commercial use without written
   consent.

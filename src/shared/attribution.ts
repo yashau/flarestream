@@ -29,5 +29,12 @@ export const TMDB_ATTRIBUTION = {
   logo: "https://www.themoviedb.org/assets/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg",
 } as const;
 
+/** fanart.tv: tell users about fanart.tv and the images used (only on metas showing its art) */
+export const FANART_ATTRIBUTION = {
+  name: "fanart.tv",
+  linkName: "Artwork from fanart.tv",
+  url: "https://fanart.tv",
+} as const;
+
 /** category of the attribution links on meta pages */
 export const ATTRIBUTION_CATEGORY = "Attribution";

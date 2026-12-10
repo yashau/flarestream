@@ -9,6 +9,7 @@
  * Catalog previews get a logo only when this isolate already knows it.
  */
 import type { BrowseType } from "@shared/browse.ts";
+import { FANART_LINK, withLinks } from "../attribution.ts";
 import { idsOf, notePreview, previewBits, withinBudget, type TitleIds } from "../enrich.ts";
 import { cinemetaFacts, type CinemetaFacts } from "../ratings/cinemeta.ts";
 import type { BrowseCtx, Enricher, MetaDetail, MetaQuery } from "../types.ts";
@@ -57,7 +58,7 @@ export async function decorate(
   const lang = artLanguage(ctx.settings);
   const a = ctx.settings.art;
   const fan = await fanartFor(q, ids, facts, ctx);
-  const out: MetaDetail = { ...meta };
+  let out: MetaDetail = { ...meta };
   if (fan) {
     const logo = a.logo === "fanart" ? pickImage(fan.logo, lang) : undefined;
     const background = a.background === "fanart" ? pickImage(fan.background, lang) : undefined;
@@ -65,6 +66,8 @@ export async function decorate(
     if (logo) out.logo = logo;
     if (background) out.background = background;
     if (poster) out.poster = poster;
+    // fanart.tv asks that people be told about it and the images used
+    if (logo || background || poster) out = withLinks(out, [FANART_LINK]);
   }
   const tmdbKey = ctx.keys.tmdb;
   if ((!out.logo || !out.background) && tmdbKey) {

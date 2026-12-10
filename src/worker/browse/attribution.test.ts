@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ATTRIBUTION_CATEGORY, TMDB_ATTRIBUTION } from "@shared/attribution.ts";
-import { ATTRIBUTION_LINKS, withAttribution } from "./attribution.ts";
+import { ATTRIBUTION_LINKS, FANART_LINK, withAttribution } from "./attribution.ts";
 
 describe("withAttribution", () => {
   it("links TheTVDB.com directly and carries TMDB's notice", () => {
@@ -22,6 +22,11 @@ describe("withAttribution", () => {
     expect(once.links).toEqual([imdb, ...ATTRIBUTION_LINKS]);
     expect(meta.links).toEqual([imdb]);
     expect(withAttribution(once).links).toEqual(once.links);
+    // a provider's own attribution (fanart.tv, from the art enricher) stays
+    expect(withAttribution({ links: [FANART_LINK] }).links).toEqual([
+      FANART_LINK,
+      ...ATTRIBUTION_LINKS,
+    ]);
     expect(withAttribution({ id: "fslib:x" }).links.map((l) => l.category)).toEqual([
       ATTRIBUTION_CATEGORY,
       ATTRIBUTION_CATEGORY,
