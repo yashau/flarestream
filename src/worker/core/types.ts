@@ -71,6 +71,8 @@ export interface MediaMeta {
   originalLanguage?: string | null;
   /** TMDB files the title under Animation (with a Japanese original language: anime) */
   animation?: boolean;
+  /** TMDB flags the title as adult content (engine/adult.ts); absent = no */
+  adult?: boolean;
   /**
    * Running time in minutes: the movie's, or a typical episode's for a series (for bitrate
    * estimates); absent = unknown
