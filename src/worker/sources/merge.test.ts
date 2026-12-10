@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { SourceResult } from "../core/types.ts";
 import { engine } from "../engine/index.ts";
-import {
-  collapseSameRelease,
-  COLLAPSE_SAME_RELEASE,
-  mergeSourceResults,
-  normalizeTitle,
-} from "./merge.ts";
+import { mergeDuplicates, mergeSourceResults, normalizeTitle } from "./merge.ts";
 import { titleScore } from "./search.ts";
 
 const score = (t: string) => titleScore(engine.parseRelease(t));
@@ -68,49 +63,36 @@ describe("mergeSourceResults", () => {
       [6, ["b"]],
     ]);
   });
+
+  it("prefers an exact size over a rounded one, whichever source came first", () => {
+    const out = mergeSourceResults(
+      [
+        { source: "addon", results: [r({ infoHash: H, sizeBytes: 1.4e9, sizeTolerance: 1.6e8 })] },
+        { source: "torznab", results: [r({ infoHash: H, sizeBytes: 1_431_655_765 })] },
+      ],
+      score,
+    );
+    expect(out).toHaveLength(1);
+    expect(out[0]?.sizeBytes).toBe(1_431_655_765);
+    expect(out[0]?.sizeTolerance).toBeUndefined();
+  });
 });
 
-describe("collapseSameRelease", () => {
-  const c = (hash: string, over: Partial<SourceResult>, cached: boolean | null = null) => ({
-    infoHash: hash,
-    result: r(over),
-    cached,
-  });
-  const A = "a".repeat(40);
-  const B = "b".repeat(40);
-  const C = "c".repeat(40);
-
-  it("is on by default", () => {
-    expect(COLLAPSE_SAME_RELEASE).toBe(true);
-  });
-
-  it("collapses the same title + size under different hashes, keeping the cached one", () => {
-    const out = collapseSameRelease([
-      c(A, { title: "Show.S01E02.1080p-GRP", sizeBytes: 100, seeders: 50, origins: ["x"] }),
-      c(B, { title: "Show S01E02 1080p GRP", sizeBytes: 100, seeders: 1, origins: ["y"] }, true),
-      c(C, { title: "Show.S01E02.1080p-GRP", sizeBytes: 101, seeders: 9 }),
-    ]);
-    expect(out.map((x) => x.infoHash)).toEqual([B, C]);
-    expect(out[0]?.result.origins).toEqual(["y", "x"]);
-  });
-
-  it("keeps the most seeded when none is cached", () => {
-    const out = collapseSameRelease([
-      c(A, { title: "Movie.2020.2160p", sizeBytes: 9, seeders: 2 }),
-      c(B, { title: "Movie.2020.2160p", sizeBytes: 9, seeders: 7 }),
-    ]);
-    expect(out.map((x) => x.infoHash)).toEqual([B]);
-  });
-
-  it("never merges different episodes, packs or unknown sizes", () => {
-    const items = [
-      c(A, { title: "Show.S01E01.1080p-GRP", sizeBytes: 100 }),
-      c(B, { title: "Show.S01E02.1080p-GRP", sizeBytes: 100 }),
-      c(C, { title: "Show.S01.1080p-GRP", sizeBytes: 100 }),
-      c("d".repeat(40), { title: "Show.S01E01.1080p-GRP", sizeBytes: null }),
-      c("e".repeat(40), { title: "Show.S01E01.1080p-GRP", sizeBytes: null }),
-    ];
-    expect(collapseSameRelease(items)).toHaveLength(5);
+describe("mergeDuplicates", () => {
+  it("merges results that resolved to one hash, keeping every origin", () => {
+    const out = mergeDuplicates(
+      [
+        r({ infoHash: H, origins: ["torznab:A"], seeders: 4 }),
+        r({ infoHash: H, origins: ["torznab:B"], seeders: 9, title: "Show S01E02" }),
+      ],
+      score,
+    );
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({
+      origins: ["torznab:A", "torznab:B"],
+      seeders: 9,
+      title: "Show.S01E02.1080p.WEB-DL.x264-GRP",
+    });
   });
 
   it("normalises separators and case only", () => {

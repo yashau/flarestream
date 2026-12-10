@@ -137,3 +137,24 @@ describe("learned lookup", () => {
     expect(store.hashes.get(hash(1))).toMatchObject({ seeders: 9, lastSeenAt: iso(muchLater) });
   });
 });
+
+describe("learned sizes", () => {
+  it("learns exact sizes only, never a rounded one as if it were exact", () => {
+    const entries = learnedEntries(
+      [
+        cand(1, "Breaking.Bad.S01E02.1080p.WEB-DL", { sizeBytes: 1_503_238_554 }),
+        cand(2, "Breaking.Bad.S01E02.720p.WEB-DL", {
+          sizeBytes: 1_400_000_000,
+          sizeTolerance: 156_925_645,
+        }),
+      ],
+      SERIES_REQ,
+      SERIES_META,
+    );
+    // most seeded first
+    expect(entries.map((e) => [e.infoHash, e.sizeBytes])).toEqual([
+      [hash(2), null],
+      [hash(1), 1_503_238_554],
+    ]);
+  });
+});

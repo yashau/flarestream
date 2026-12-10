@@ -3,6 +3,11 @@
  * streams with the addon's per-list limits switched off. Each request then drops the hashes
  * marked failed and only then applies maxResults / maxPerResolution, so a hidden torrent is
  * replaced by the next-best one instead of leaving a gap.
+ *
+ * Twins: torrents collapsed into another one as the same file / release (same-release.ts)
+ * stay in the pool right after it, sharing its `groups` id, as hidden backups. Only the
+ * first surviving entry of a group is ever served, so twins never show together; when the
+ * kept torrent is marked failed, its best twin takes its place ahead of unrelated streams.
  */
 import type { PreviewStream } from "@shared/api.ts";
 import type { FilterProfile } from "@shared/filters.ts";
@@ -24,6 +29,11 @@ export interface StreamPool {
   hashes: string[];
   /** parsed resolution of each stream (same order), for maxPerResolution */
   resolutions: string[];
+  /**
+   * same-release group of each stream (same order); entries of one group are adjacent, best
+   * first, and at most one of them is served. Absent: every stream is its own group.
+   */
+  groups?: number[];
   /** non-fatal problems, already redacted */
   warnings: string[];
   /** per-source counts and errors (redacted), when the search ran sources */
@@ -38,6 +48,7 @@ function pick<T extends StreamPool>(pool: T, keep: (i: number) => boolean): T {
     previewRows: pool.previewRows.filter((_, i) => keep(i)),
     hashes: pool.hashes.filter((_, i) => keep(i)),
     resolutions: pool.resolutions.filter((_, i) => keep(i)),
+    ...(pool.groups ? { groups: pool.groups.filter((_, i) => keep(i)) } : {}),
   };
 }
 
@@ -57,14 +68,23 @@ export async function withoutFailed<T extends StreamPool>(
   return pick(pool, (i) => !failed.has(pool.hashes[i] ?? ""));
 }
 
-/** The addon's maxResults / maxPerResolution over a ranked pool (rank order is kept). */
+/**
+ * The addon's maxResults / maxPerResolution over a ranked pool (rank order is kept); only the
+ * first entry of each group counts, its twins are dropped.
+ */
 export function withLimits<T extends StreamPool>(
   pool: T,
   limits: Pick<FilterProfile, "maxResults" | "maxPerResolution">,
 ): T {
   const perRes = new Map<string, number>();
   const keep = new Set<number>();
+  const groupsSeen = new Set<number>();
   for (let i = 0; i < pool.hashes.length && keep.size < limits.maxResults; i++) {
+    const group = pool.groups?.[i];
+    if (group !== undefined) {
+      if (groupsSeen.has(group)) continue;
+      groupsSeen.add(group);
+    }
     const res = pool.resolutions[i] ?? "";
     const n = perRes.get(res) ?? 0;
     if (limits.maxPerResolution > 0 && n >= limits.maxPerResolution) continue;
