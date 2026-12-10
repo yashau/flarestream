@@ -86,13 +86,13 @@ export const stripJson = (s: string | undefined) => (s ?? "").replace(/\.json$/,
 /** whether the addon shows its library catalog (absent = on) */
 export const catalogEnabled = (addon: AddonRecord) => addon.filters.libraryCatalog !== false;
 
-interface Opened {
+export interface Opened {
   account: OpenAccount;
   items: Awaited<ReturnType<typeof loadLibrary>>;
   cache: ReturnType<typeof createKvCache>;
 }
 
-async function openLibrary(
+export async function openLibrary(
   c: C,
   sc: ServerCtx,
   repo: Repo,
