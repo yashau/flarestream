@@ -11,6 +11,7 @@ import { pinSince } from "../pack-pin.ts";
 import { searchStreams } from "../pipeline.ts";
 import { apiError, defer, originOf, type C, type ServerCtx } from "./context.ts";
 import { openAccount } from "./debrid-account.ts";
+import { deviceTracker } from "./devices.ts";
 import { MANIFEST_DEDUPE_S, recordEvent, recordEventOnce, touchLastSeen } from "./events.ts";
 import { browseCatalog, browseMeta } from "../browse/dispatch.ts";
 import { buildManifest } from "../browse/manifest.ts";
@@ -44,6 +45,8 @@ function notFound(c: C) {
 
 export function stremioRoutes(sc: ServerCtx) {
   const r = new Hono<HonoEnv>();
+  /** which devices use each addon (devices.ts): every request of a resolved addon counts */
+  const devices = deviceTracker(sc);
 
   r.use("*", async (c, next) => {
     if (c.req.method === "OPTIONS") {
@@ -63,6 +66,7 @@ export function stremioRoutes(sc: ServerCtx) {
     const addon = await repo.getAddonByToken(token);
     if (!addon || !addon.enabled) return null;
     touchLastSeen(c, sc, repo, addon);
+    devices.seen(c, repo, addon);
     return { addon, repo };
   }
 
@@ -203,7 +207,7 @@ export function stremioRoutes(sc: ServerCtx) {
     return (found && (await browseMeta(c, sc, found))) || notFound(c);
   });
 
-  const play = playHandler(sc, load);
+  const play = playHandler(sc, load, (c, repo, addon) => devices.played(c, repo, addon));
   r.get("/:token/play/:hash/:name?", async (c) => (await play(c)) ?? notFound(c));
 
   return r;

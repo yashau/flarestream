@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import {
   createAddonSchema,
   updateAddonSchema,
+  type AddonDevices,
   type AddonStats,
   type DailyStat,
   type PreviewResult,
@@ -215,6 +216,15 @@ export function addonRoutes(sc: ServerCtx) {
       recentPlays,
       recentErrors,
     };
+    return c.json(res);
+  });
+
+  // the devices (client IPs) that used this addon's URLs, newest first (routes/devices.ts)
+  r.get("/:id/devices", async (c) => {
+    const repo = sc.repo(c.env);
+    const id = c.req.param("id");
+    if (!(await repo.getAddon(id))) return apiError(c, 404, "addon not found");
+    const res: AddonDevices = { addonId: id, devices: await repo.listDevices(id) };
     return c.json(res);
   });
 
