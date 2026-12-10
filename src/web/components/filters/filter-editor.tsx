@@ -1,6 +1,7 @@
 import { DEFAULT_FILTERS } from "@shared/filters.ts";
 import { FILTER_FIELDS } from "@/lib/filter-fields";
 import { withFieldGroup } from "@/lib/form";
+import { BrowseSection } from "../browse/browse-section.tsx";
 import { AudioSection } from "./audio-section.tsx";
 import { FormatPreview } from "./format-preview.tsx";
 import { HdrSection } from "./hdr-section.tsx";
@@ -20,7 +21,8 @@ import { TextSection } from "./text-section.tsx";
  */
 export const FilterEditor = withFieldGroup({
   defaultValues: DEFAULT_FILTERS,
-  render: function FilterEditor({ group }) {
+  props: {} as { addonId?: string | undefined },
+  render: function FilterEditor({ group, addonId }) {
     return (
       <div className="flex flex-col gap-4">
         <QualitySection form={group} fields={FILTER_FIELDS} />
@@ -36,6 +38,7 @@ export const FilterEditor = withFieldGroup({
         <group.Subscribe selector={(s) => s.values}>
           {(profile) => <FormatPreview profile={profile} />}
         </group.Subscribe>
+        <BrowseSection form={group} fields={FILTER_FIELDS} addonId={addonId} />
       </div>
     );
   },

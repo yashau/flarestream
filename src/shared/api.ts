@@ -4,6 +4,7 @@
  * responses are plain TS types. Extend additively.
  */
 import { z } from "zod";
+import { BROWSE_TYPES, browseSettingsSchema } from "./browse.ts";
 import { filterProfileSchema, type FilterProfile } from "./filters.ts";
 
 // torrent sources (/api/sources): kinds, per-kind config schemas, DTOs
@@ -267,6 +268,46 @@ export interface PreviewResult {
   warnings?: string[];
 }
 
+// ---------- Browse preview (the first items of one catalog for an addon) ----------
+
+export const browsePreviewInputSchema = z.object({
+  type: z.enum(BROWSE_TYPES),
+  /** registry catalog id, e.g. "fs.tmdb.trending" or "fs.list.1" */
+  catalog: z.string().min(1).max(80),
+  /** Discover-only catalogs: the option (default: the first) */
+  genre: z.string().max(100).optional(),
+  /** search catalogs: the query */
+  search: z.string().trim().max(200).optional(),
+  /** unsaved settings to preview with (default: the addon's saved ones) */
+  browse: browseSettingsSchema.optional(),
+});
+export type BrowsePreviewInput = z.infer<typeof browsePreviewInputSchema>;
+
+export interface BrowsePreviewItem {
+  id: string;
+  name: string;
+  poster: string | null;
+  releaseInfo: string | null;
+}
+
+export interface BrowsePreviewResult {
+  type: "movie" | "series";
+  catalog: string;
+  /** the row name in Stremio */
+  name: string;
+  /** null: the provider ran; else why the row is empty without asking it */
+  skipped: string | null;
+  tookMs: number;
+  /** the first items (at most BROWSE_PREVIEW_LIMIT) */
+  items: BrowsePreviewItem[];
+  /** how many items the first page had */
+  total: number;
+  /** a provider failure, redacted */
+  error?: string;
+}
+
+export const BROWSE_PREVIEW_LIMIT = 12;
+
 /**
  * REST endpoints (all JSON; errors are non-2xx with ApiError body):
  *   GET    /api/instance                      -> InstanceInfo
@@ -290,6 +331,7 @@ export interface PreviewResult {
  *   POST   /api/addons/:id/rotate-token       -> Addon  (old install links stop working)
  *   GET    /api/addons/:id/stats?days=30      -> AddonStats
  *   GET    /api/addons/:id/preview?type=series&id=tt0903747:1:2 -> PreviewResult
+ *   POST   /api/addons/:id/browse-preview BrowsePreviewInput -> BrowsePreviewResult
  *   GET    /api/sources                       -> Source[]  (implicit env/builtin ones included, readOnly)
  *   POST   /api/sources         SourceInput   -> Source
  *   PATCH  /api/sources/:id     SourcePatch   -> Source    (403 for readOnly sources)
