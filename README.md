@@ -146,6 +146,34 @@ The Worker sends the API key and the service-token headers with every Prowlarr r
 only downloads a `.torrent` when the result has no info hash, because each download counts
 against your indexers' limits.
 
+## Sources
+
+Every search asks all enabled torrent sources at once, through one pool of at most five
+connections. Each source has its own timeout inside the overall budget. A slow or failing
+source is reported as a warning and never fails the search. Manage sources under
+`/api/sources`. Their API keys and addon URLs are encrypted at rest and never returned; you
+only see a hint.
+
+- **Learned hashes** (built in, always on): releases this instance matched in earlier
+  searches, cache checks and plays, stored in D1 by IMDb/TMDB/TVDB/Kitsu id. It answers
+  first and fast. Rows not seen for 180 days are deleted by the daily cron.
+- **Prowlarr from Worker secrets**: the `PROWLARR_*` secrets above, listed read-only. You can
+  also add more Prowlarr instances as sources.
+- **Torznab**: any Torznab feed (for example a Jackett indexer). Id searches are used when the
+  feed's capabilities list them, with text searches as well.
+- **Stremio addon**: the torrent streams of another Stremio addon (its manifest URL is the
+  secret). Streams without an info hash are ignored. **Public addons may rate-limit or block
+  Cloudflare IP addresses**, so expect some to fail from a Worker.
+- **Debrid library**: what is already in the playing addon's TorBox or Real-Debrid account,
+  matched by title.
+
+Results are merged by info hash (also read from magnet links), keeping the most seeders, a
+known size and the most informative title. Releases with the same title and exact size under
+different hashes are collapsed into one, keeping the cached or best-seeded copy. Stream
+descriptions list the sources that found each release (📡), and the admin preview shows a
+count per source. An addon or template can limit which sources it uses (`filters.sources`);
+learned hashes are always included.
+
 ## Metadata
 
 - `TMDB_API_KEY`: a TMDB v3 API key or a v4 read access token.
