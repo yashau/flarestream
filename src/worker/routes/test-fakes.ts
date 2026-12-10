@@ -1,0 +1,256 @@
+/**
+ * Test doubles for the HTTP app: in-memory KV, fake engine/integrations, app harness.
+ * Only imported by *.test.ts files.
+ */
+import type { ExecutionContext } from "hono";
+import { vi } from "vite-plus/test";
+import { DEFAULT_FILTERS } from "@shared/filters.ts";
+import { createApp } from "../app.ts";
+import type {
+  Availability,
+  DebridProvider,
+  EngineApi,
+  IntegrationFactories,
+  MediaMeta,
+  MediaRequest,
+  ParsedRelease,
+  ResolveResult,
+  SourceResult,
+} from "../core/types.ts";
+import { MemoryRepo } from "../db/memory-repo.ts";
+import type { AddonRecord } from "../db/repo.ts";
+import type { AppDeps } from "../deps.ts";
+import { bytesToBase64, encryptSecret } from "../lib/crypto.ts";
+import type { AppEnv } from "../lib/env.ts";
+
+export class MemoryKv {
+  store = new Map<string, { value: string; ttl: number | undefined }>();
+  async get(key: string, type?: "text" | "json"): Promise<unknown> {
+    const hit = this.store.get(key);
+    if (!hit) return null;
+    return type === "json" ? JSON.parse(hit.value) : hit.value;
+  }
+  async put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void> {
+    this.store.set(key, { value, ttl: opts?.expirationTtl });
+  }
+}
+
+export const TEST_ENCRYPTION_KEY = bytesToBase64(new Uint8Array(32).fill(3));
+export const TEST_ORIGIN = "https://flare.example.com";
+export const API_KEY = "tb-secret-api-key-0001";
+export const HASH_A = "a".repeat(40);
+export const HASH_B = "b".repeat(40);
+export const T0 = Date.parse("2026-12-10T12:00:00.000Z");
+
+export function makeEnv(over: Partial<AppEnv> = {}): AppEnv & { kv: MemoryKv } {
+  const kv = new MemoryKv();
+  return {
+    // DB is never touched: tests inject MemoryRepo
+    DB: {} as D1Database,
+    CACHE: kv as unknown as KVNamespace,
+    kv,
+    ENCRYPTION_KEY: TEST_ENCRYPTION_KEY,
+    TMDB_API_KEY: "tmdb-secret",
+    PROWLARR_URL: "https://prowlarr.example.com",
+    PROWLARR_API_KEY: "prowlarr-secret",
+    ...over,
+  };
+}
+
+export function parseMediaRequest(type: string, rawId: string): MediaRequest | null {
+  if (type !== "movie" && type !== "series") return null;
+  const m = /^(tt\d+|tmdb:(\d+)|tvdb:(\d+))(?::(\d+):(\d+))?$/.exec(rawId);
+  if (!m) return null;
+  return {
+    type,
+    rawId,
+    imdbId: m[1]?.startsWith("tt") ? m[1] : null,
+    tmdbId: m[2] ? Number(m[2]) : null,
+    season: m[4] ? Number(m[4]) : null,
+    episode: m[5] ? Number(m[5]) : null,
+  };
+}
+
+function parseRelease(name: string): ParsedRelease {
+  const res = /2160p|1080p|720p/.exec(name)?.[0];
+  return {
+    title: name.split(".")[0] ?? name,
+    year: null,
+    resolution: res === "2160p" || res === "1080p" || res === "720p" ? res : "unknown",
+    source: "webdl",
+    codec: "hevc",
+    visual: [],
+    audio: [],
+    channels: null,
+    languages: [],
+    seasons: [],
+    episodes: [],
+    isPack: false,
+    isComplete: false,
+    group: null,
+    isExtra: false,
+  };
+}
+
+export const fakeEngine: EngineApi = {
+  parseRelease,
+  matchesRequest: (parsed) => !parsed.title.startsWith("Wrong"),
+  selectFile: (files) => files[0] ?? null,
+  applyFilters: (cands, profile) =>
+    cands.filter((c) => !profile.cachedOnly || c.cached === true).slice(0, profile.maxResults),
+  formatStream: (c, ctx) => ({
+    name: `${ctx.addonName}\n${c.parsed.resolution}`,
+    description: c.result.title,
+    url: ctx.playUrl,
+  }),
+};
+
+export const SAMPLE_META: MediaMeta = {
+  type: "series",
+  imdbId: "tt0903747",
+  tmdbId: 1396,
+  title: "Breaking Bad",
+  aliases: [],
+  year: 2008,
+};
+
+export function sourceResult(title: string, infoHash: string | null): SourceResult {
+  return {
+    infoHash,
+    title,
+    sizeBytes: 1_000_000,
+    seeders: 10,
+    origin: "idx",
+    magnet: null,
+    downloadUrl: infoHash ? null : "https://prowlarr.example.com/dl/1",
+  };
+}
+
+export interface FakeIntegrations {
+  factories: IntegrationFactories;
+  resolveMeta: ReturnType<typeof vi.fn<(req: MediaRequest) => Promise<MediaMeta | null>>>;
+  search: ReturnType<typeof vi.fn<() => Promise<SourceResult[]>>>;
+  availability: ReturnType<typeof vi.fn<(hashes: string[]) => Promise<Map<string, Availability>>>>;
+  resolve: ReturnType<typeof vi.fn<() => Promise<ResolveResult>>>;
+  test: ReturnType<typeof vi.fn<() => Promise<{ ok: boolean; detail: string }>>>;
+  debridKeys: string[];
+}
+
+export function fakeIntegrations(): FakeIntegrations {
+  const resolveMeta = vi.fn(async (_req: MediaRequest): Promise<MediaMeta | null> => SAMPLE_META);
+  const search = vi.fn(async (): Promise<SourceResult[]> => [
+    sourceResult("Breaking.Bad.S01E02.2160p.WEB-DL", HASH_A),
+    sourceResult("Breaking.Bad.S01E02.1080p.WEB-DL", null),
+    sourceResult("Wrong.Show.S01E02.1080p", HASH_B),
+  ]);
+  const availability = vi.fn(
+    async (hashes: string[]) =>
+      new Map<string, Availability>(
+        hashes.map((h) => [
+          h,
+          { cached: true, files: [{ id: "7", name: `${h.slice(0, 4)} ep2.mkv`, sizeBytes: 5 }] },
+        ]),
+      ),
+  );
+  const resolve = vi.fn(async (): Promise<ResolveResult> => ({
+    status: "ok",
+    url: "https://cdn.debrid.example/file.mkv",
+    filename: "Breaking.Bad.S01E02.2160p.WEB-DL.mkv",
+  }));
+  const test = vi.fn(async () => ({ ok: true, detail: "pro plan" }));
+  const debridKeys: string[] = [];
+  const factories: IntegrationFactories = {
+    parseMediaRequest,
+    createMetaProvider: () => ({ resolve: resolveMeta }),
+    createProwlarrSource: () => ({ id: "prowlarr", search }),
+    resolveInfoHashes: async (results) =>
+      results.map((r) => (r.infoHash ? r : { ...r, infoHash: HASH_B })),
+    createDebridProvider: (provider, apiKey): DebridProvider => {
+      debridKeys.push(apiKey);
+      return { id: provider, checkAvailability: availability, resolve, test };
+    },
+  };
+  return { factories, resolveMeta, search, availability, resolve, test, debridKeys };
+}
+
+export function makeExecCtx() {
+  const pending: Promise<unknown>[] = [];
+  const ctx: ExecutionContext = {
+    waitUntil: (p) => void pending.push(p),
+    passThroughOnException: () => {},
+    props: {},
+  };
+  return { ctx, flush: () => Promise.all(pending) };
+}
+
+export function harness(opts: { deps?: Partial<AppDeps>; env?: Partial<AppEnv> } = {}) {
+  const repo = new MemoryRepo();
+  const integ = fakeIntegrations();
+  const deps: AppDeps = {
+    engine: fakeEngine,
+    integrations: integ.factories,
+    builtinTemplates: [],
+    ...opts.deps,
+  };
+  let now = T0;
+  const app = createApp(deps, { repo: () => repo, now: () => now });
+  const env = makeEnv({ ACCESS_TEAM_DOMAIN: "", ...opts.env });
+  const exec = makeExecCtx();
+  /** requests go to localhost so the dev Access bypass applies to /api/* */
+  const call = async (path: string, init: RequestInit = {}, origin = "http://localhost:8787") => {
+    const res = await app.request(`${origin}${path}`, init, env, exec.ctx);
+    await exec.flush();
+    return res;
+  };
+  const json = (method: string, body: unknown): RequestInit => ({
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return {
+    app,
+    repo,
+    env,
+    integ,
+    deps,
+    call,
+    json,
+    setNow: (ms: number) => {
+      now = ms;
+    },
+  };
+}
+
+/** Insert an account + addon directly into the repo. */
+export async function seedAddon(
+  repo: MemoryRepo,
+  over: Partial<AddonRecord> = {},
+): Promise<AddonRecord> {
+  if (!repo.accounts.has("acc1")) {
+    await repo.insertAccount({
+      id: "acc1",
+      name: "TorBox",
+      provider: "torbox",
+      apiKeyEnc: await encryptSecret(API_KEY, TEST_ENCRYPTION_KEY),
+      keyHint: API_KEY.slice(-4),
+      createdAt: new Date(T0).toISOString(),
+    });
+  }
+  const rec: AddonRecord = {
+    id: "0f8fad5b-d9cb-469f-a165-70867728950e",
+    token: "tok_abcdefghijklmnopqrstuvwxyz0123456789ABCDE",
+    name: "FlareStream",
+    recipient: "Alice",
+    note: "",
+    enabled: true,
+    debridAccountId: "acc1",
+    templateId: null,
+    filters: DEFAULT_FILTERS,
+    createdAt: new Date(T0).toISOString(),
+    updatedAt: new Date(T0).toISOString(),
+    lastSeenAt: null,
+    ...over,
+  };
+  await repo.insertAddon(rec);
+  return rec;
+}
