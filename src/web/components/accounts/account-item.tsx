@@ -24,7 +24,8 @@ import { isFull, usageLabel } from "@/lib/accounts";
 import { useTestAccount } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useIsAdmin } from "@/lib/me";
-import { ownerLabel } from "@/lib/users";
+import { ownerLabel, ROOT_ONLY_ACCOUNT, rootOnlyAccount } from "@/lib/users";
+import { useMeIsRoot } from "@/lib/users-api";
 import { PROVIDER_LABELS } from "@/lib/providers";
 import { LibraryCleanupDialog } from "./library-cleanup-dialog.tsx";
 
@@ -58,6 +59,8 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
   const admin = useIsAdmin();
   const owner = ownerLabel(account.owner);
   const sharedWith = account.grantedTo?.length ?? 0;
+  // the root admin's own accounts: only the root edits, deletes or cleans them up
+  const readOnly = rootOnlyAccount(account, useMeIsRoot());
 
   return (
     <Item variant="outline" className={ITEM_ROW}>
@@ -76,25 +79,29 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
           )}
           Test
         </Button>
-        {admin && (
-          <Button variant="outline" size="sm" onClick={() => setCleanup(true)}>
-            <BrushCleaningIcon data-icon="inline-start" aria-hidden />
-            Clean up
-          </Button>
+        {!readOnly && (
+          <>
+            {admin && (
+              <Button variant="outline" size="sm" onClick={() => setCleanup(true)}>
+                <BrushCleaningIcon data-icon="inline-start" aria-hidden />
+                Clean up
+              </Button>
+            )}
+            <Button variant="outline" size="sm" onClick={() => onEdit(account)}>
+              <PencilIcon data-icon="inline-start" aria-hidden />
+              Edit
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-destructive"
+              onClick={() => onDelete(account)}
+            >
+              <Trash2Icon data-icon="inline-start" aria-hidden />
+              Delete
+            </Button>
+          </>
         )}
-        <Button variant="outline" size="sm" onClick={() => onEdit(account)}>
-          <PencilIcon data-icon="inline-start" aria-hidden />
-          Edit
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-destructive"
-          onClick={() => onDelete(account)}
-        >
-          <Trash2Icon data-icon="inline-start" aria-hidden />
-          Delete
-        </Button>
       </ItemActions>
       <ItemContent className="basis-full">
         <div className="flex flex-wrap gap-1.5">
@@ -104,6 +111,11 @@ export function AccountItem({ account, onEdit, onDelete }: AccountItemProps) {
             {full && account.provider === "torbox" && " · full"}
           </Badge>
           {admin && owner && <Badge variant="outline">Person: {owner}</Badge>}
+          {readOnly && (
+            <Badge variant="outline" title={ROOT_ONLY_ACCOUNT}>
+              Owner's account
+            </Badge>
+          )}
           {admin && sharedWith > 0 && (
             <Badge variant="outline">
               Shared with {sharedWith} {sharedWith === 1 ? "person" : "people"}

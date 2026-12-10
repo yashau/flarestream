@@ -37,6 +37,10 @@ import {
   editUserValues,
   grantableAccounts,
   grantLabel,
+  isRoot,
+  ROOT_ONLY_ACCOUNT,
+  ROOT_USES_EVERY_ACCOUNT,
+  rootOnlyAccount,
   toggleGrant,
   toUpdateUserInput,
   userRefusal,
@@ -60,11 +64,13 @@ function GrantList({
   accounts,
   value,
   onChange,
+  meIsRoot,
 }: {
   id: string;
   accounts: DebridAccount[];
   value: string[];
   onChange: (grants: string[]) => void;
+  meIsRoot: boolean;
 }) {
   if (accounts.length === 0) {
     return (
@@ -75,21 +81,33 @@ function GrantList({
   }
   return (
     <div className="flex flex-col gap-2" role="group" aria-labelledby={`${id}-legend`}>
-      {accounts.map((a) => (
-        <FieldLabel key={a.id} htmlFor={`${id}-${a.id}`}>
-          <Field orientation="horizontal">
-            <Checkbox
-              id={`${id}-${a.id}`}
-              checked={value.includes(a.id)}
-              onCheckedChange={(on) => onChange(toggleGrant(value, a.id, on))}
-            />
-            <FieldContent className="min-w-0">
-              <FieldTitle className="w-full break-words">{a.name}</FieldTitle>
-              <FieldDescription>{grantLabel(a)}</FieldDescription>
-            </FieldContent>
-          </Field>
-        </FieldLabel>
-      ))}
+      {accounts.map((a) => {
+        // the root's own accounts: only the root shares them
+        const locked = rootOnlyAccount(a, meIsRoot);
+        return (
+          <FieldLabel
+            key={a.id}
+            htmlFor={`${id}-${a.id}`}
+            title={locked ? ROOT_ONLY_ACCOUNT : undefined}
+          >
+            <Field orientation="horizontal" data-disabled={locked}>
+              <Checkbox
+                id={`${id}-${a.id}`}
+                checked={value.includes(a.id)}
+                disabled={locked}
+                onCheckedChange={(on) => onChange(toggleGrant(value, a.id, on))}
+              />
+              <FieldContent className="min-w-0">
+                <FieldTitle className="w-full break-words">{a.name}</FieldTitle>
+                <FieldDescription>
+                  {grantLabel(a)}
+                  {locked && ` · ${ROOT_ONLY_ACCOUNT}`}
+                </FieldDescription>
+              </FieldContent>
+            </Field>
+          </FieldLabel>
+        );
+      })}
     </div>
   );
 }
@@ -110,6 +128,7 @@ function EditUserForm({ user, users, onDone }: { user: User; users: User[]; onDo
     },
   });
   const grantable = grantableAccounts(accounts.data ?? [], users, user.id);
+  const meIsRoot = users.find((u) => u.id === me?.id)?.root === true;
 
   return (
     <form
@@ -176,31 +195,36 @@ function EditUserForm({ user, users, onDone }: { user: User; users: User[]; onDo
               )}
             </form.Field>
           )}
-          <form.Field name="grants">
-            {(field) => (
-              <FieldSet>
-                <FieldLegend variant="label" id={`${id}-grants-legend`}>
-                  Debrid accounts this person may use
-                </FieldLegend>
-                <FieldDescription>
-                  Their addons can stream through these admin accounts. They never see the keys.
-                  Taking one away stops their addons on it until they move to another account.
-                </FieldDescription>
-                {accounts.isPending ? (
-                  <Skeleton className="h-16" />
-                ) : accounts.isError ? (
-                  <QueryError error={accounts.error} onRetry={() => void accounts.refetch()} />
-                ) : (
-                  <GrantList
-                    id={`${id}-grants`}
-                    accounts={grantable}
-                    value={field.state.value}
-                    onChange={field.handleChange}
-                  />
-                )}
-              </FieldSet>
-            )}
-          </form.Field>
+          {isRoot(user) ? (
+            <p className="text-sm text-muted-foreground">{ROOT_USES_EVERY_ACCOUNT}</p>
+          ) : (
+            <form.Field name="grants">
+              {(field) => (
+                <FieldSet>
+                  <FieldLegend variant="label" id={`${id}-grants-legend`}>
+                    Debrid accounts this person may use
+                  </FieldLegend>
+                  <FieldDescription>
+                    Their addons can stream through these admin accounts. They never see the keys.
+                    Taking one away stops their addons on it until they move to another account.
+                  </FieldDescription>
+                  {accounts.isPending ? (
+                    <Skeleton className="h-16" />
+                  ) : accounts.isError ? (
+                    <QueryError error={accounts.error} onRetry={() => void accounts.refetch()} />
+                  ) : (
+                    <GrantList
+                      id={`${id}-grants`}
+                      accounts={grantable}
+                      value={field.state.value}
+                      onChange={field.handleChange}
+                      meIsRoot={meIsRoot}
+                    />
+                  )}
+                </FieldSet>
+              )}
+            </form.Field>
+          )}
           {update.isError && (
             <Alert variant="destructive">
               <CircleAlertIcon aria-hidden />

@@ -9,6 +9,7 @@ import {
   inviteText,
   isRoot,
   personOptions,
+  rootOnlyAccount,
   toggleGrant,
   toUpdateUserInput,
   userRefusal,
@@ -143,6 +144,15 @@ describe("editableUserFields", () => {
       delete: false,
     });
     expect(editableUserFields(root, "root").nickname).toBe(true);
+  });
+});
+
+describe("rootOnlyAccount", () => {
+  it("makes the root's own accounts read-only for everyone but the root", () => {
+    const owned = { ...account("r", "root"), rootOwned: true };
+    expect(rootOnlyAccount(owned, false)).toBe(true);
+    expect(rootOnlyAccount(owned, true)).toBe(false);
+    expect(rootOnlyAccount(account("x", "adm"), false)).toBe(false);
   });
 });
 

@@ -1,5 +1,4 @@
 import { createUserSchema, userLabel, type User, type UserRole } from "@shared/api.ts";
-import { useQuery } from "@tanstack/react-query";
 import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { z } from "zod";
@@ -18,7 +17,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
-import { accessSyncOutcome, accessSyncQuery, canSignInNote } from "@/lib/access-sync";
+import { accessSyncOutcome, canSignInNote } from "@/lib/access-sync";
 import { errorMessage } from "@/lib/api-client";
 import { useAppForm, visibleErrors } from "@/lib/form";
 import { inviteText } from "@/lib/users";
@@ -156,13 +155,9 @@ function CreateUserForm({
 function InvitePanel({ user }: { user: User }) {
   const id = useId();
   const text = inviteText(window.location.origin, user);
-  const sync = useQuery(accessSyncQuery);
   const outcome = accessSyncOutcome(user);
-  const note =
-    canSignInNote(outcome) ??
-    (sync.data && !sync.data.enabled
-      ? "Add this email to your Cloudflare Access policy by hand, or they can't sign in."
-      : null);
+  const note = canSignInNote(outcome);
+  const signedIn = outcome?.ok === true && outcome.skipped !== true;
   return (
     <FieldGroup>
       <Field>
@@ -174,7 +169,7 @@ function InvitePanel({ user }: { user: User }) {
       </div>
       {note && (
         <Alert variant={outcome?.ok === false ? "destructive" : "default"}>
-          {outcome?.ok ? <CircleCheckIcon aria-hidden /> : <CircleAlertIcon aria-hidden />}
+          {signedIn ? <CircleCheckIcon aria-hidden /> : <CircleAlertIcon aria-hidden />}
           <AlertDescription>{note}</AlertDescription>
         </Alert>
       )}

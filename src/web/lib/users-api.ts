@@ -16,12 +16,20 @@ import {
   type UpdateUserInput,
   type UsableAccount,
   type User,
+  type WithAccessSync,
 } from "@shared/api.ts";
-import { queryOptions, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
 import { queryKeys } from "./api.ts";
+import { accessSyncOutcome } from "./access-sync.ts";
 import { apiRequest, errorMessage } from "./api-client.ts";
-import { meQuery } from "./me.ts";
+import { isAdmin, meQuery, useMe } from "./me.ts";
 
 const enc = encodeURIComponent;
 
@@ -31,6 +39,14 @@ export const usersQuery = queryOptions({
   queryKey: usersKey,
   queryFn: () => apiRequest<User[]>("GET", "/api/users"),
 });
+
+/** Whether you are the root admin (from the users list; false for users and until it loads). */
+export function useMeIsRoot(): boolean {
+  const me = useMe();
+  const admin = isAdmin(me);
+  const users = useQuery({ ...usersQuery, enabled: admin });
+  return admin && users.data?.find((u) => u.id === me?.id)?.root === true;
+}
 
 /** Accounts an addon of `userId` (default: you) can be put on. Admins only for others. */
 export const usableAccountsQuery = (userId?: string) =>
@@ -71,6 +87,16 @@ export const ownedTemplatesQuery = ownedList<Template>(
   [...queryKeys.templates, "owner"],
   "/api/templates",
 );
+
+/** A user change saved, but the Access sign-in list could not follow: say so. */
+function warnIfSyncFailed(body: unknown) {
+  const sync = accessSyncOutcome(body);
+  if (sync && !sync.ok) {
+    toast.warning(
+      `Sign-in list not updated${sync.error ? `: ${sync.error}` : ""}. Fix it in Access.`,
+    );
+  }
+}
 
 /** Rows show owners' labels: refresh every list after a person changes. */
 function refreshPeople(qc: QueryClient) {
@@ -116,6 +142,7 @@ export function useUpdateUser(id: string) {
     onSuccess: (user) => {
       refreshPeople(qc);
       toast.success(`Saved ${userLabel(user)}`);
+      warnIfSyncFailed(user);
     },
   });
 }
@@ -143,8 +170,10 @@ export function useMakeDefaultTemplate() {
 export function useDeleteUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (user: User) => apiRequest<{ ok: true }>("DELETE", `/api/users/${enc(user.id)}`),
-    onSuccess: (_, user) => {
+    mutationFn: (user: User) =>
+      apiRequest<{ ok: true } & Partial<WithAccessSync>>("DELETE", `/api/users/${enc(user.id)}`),
+    onSuccess: (res, user) => {
+      warnIfSyncFailed(res);
       // their addons are gone: drop any cached detail pages
       qc.removeQueries({ queryKey: queryKeys.addons });
       refreshPeople(qc);

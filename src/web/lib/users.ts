@@ -1,5 +1,6 @@
 /** People (users) in the admin UI: labels, invites, grants and delete effects. Pure. */
 import {
+  ROOT_PROTECTED_CODE,
   userLabel,
   type DebridAccount,
   type OwnerRef,
@@ -15,15 +16,24 @@ export function ownerLabel(owner: OwnerRef | null | undefined): string {
   return owner ? userLabel(owner) : "";
 }
 
-/** ApiError.code of the 409 for changing or deleting the root admin. */
-export const ROOT_PROTECTED_CODE = "root_protected";
+/**
+ * The root admin (User.root): nobody else may delete, disable or demote it, and only it may
+ * change its own nickname.
+ */
+export function isRoot(user: Pick<User, "root">): boolean {
+  return user.root === true;
+}
+
+export const ROOT_ONLY_ACCOUNT = "Only the owner manages this account";
+/** The root needs no grants: it may use every debrid account. */
+export const ROOT_USES_EVERY_ACCOUNT = "The owner can use every debrid account";
 
 /**
- * The root admin (the instance's first admin): nobody else may delete, disable or demote it,
- * and only it may change its own nickname. `root` is optional on User (older Workers omit it).
+ * An account of the root admin's that only the root manages (`DebridAccount.rootOwned`,
+ * optional until the Worker sends it): read-only, and not grantable, for everyone else.
  */
-export function isRoot(user: User): boolean {
-  return (user as User & { root?: unknown }).root === true;
+export function rootOnlyAccount(account: DebridAccount, meIsRoot: boolean): boolean {
+  return !meIsRoot && (account as DebridAccount & { rootOwned?: unknown }).rootOwned === true;
 }
 
 /** What the edit dialog lets the signed-in admin change on this user. */
