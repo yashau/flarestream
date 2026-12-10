@@ -87,10 +87,13 @@ describe("users API", () => {
     expect(h.repo.users.get("u-a")?.role).toBe("admin");
     // yourself: refused even though another admin exists
     expect((await patch(ADMIN, BOOTSTRAP_USER_ID, { disabled: true })).status).toBe(409);
-    // Alice may step the bootstrap admin down; then Alice is the last admin
+    // nobody may step the root (bootstrap) admin down (users-root.test.ts); with it stepped
+    // down by hand (as an old database could be), Alice is the last admin
     expect((await patch("alice@example.com", BOOTSTRAP_USER_ID, { role: "user" })).status).toBe(
-      200,
+      409,
     );
+    const boot = must(h.repo.users.get(BOOTSTRAP_USER_ID));
+    h.repo.users.set(BOOTSTRAP_USER_ID, { ...boot, role: "user" });
     expect((await patch(SERVICE, "u-a", { role: "user" })).status).toBe(409);
     expect((await patch(SERVICE, "u-a", { disabled: true })).status).toBe(409);
     expect(h.repo.users.get("u-a")).toMatchObject({ role: "admin", disabled: false });
@@ -134,7 +137,8 @@ describe("users API", () => {
     await h.repo.setGrants("u-a", ["acc-admin"], "2026-12-10T12:00:00.000Z");
     await h.repo.insertEvent({ addonId: "addon-a", kind: "play", at: "2026-12-10T12:00:00.000Z" });
     const res = await h.as(ADMIN, "/api/users/u-a", { method: "DELETE" });
-    expect(await res.json()).toEqual({ ok: true });
+    // Access sync not configured here: nothing to sync (access-sync-routes.test.ts)
+    expect(await res.json()).toEqual({ ok: true, accessSync: { ok: true, skipped: true } });
     expect(h.repo.users.has("u-a")).toBe(false);
     expect(h.repo.addons.has("addon-a")).toBe(false);
     expect(h.repo.templates.has("t-a")).toBe(false);
@@ -177,16 +181,24 @@ describe("users API", () => {
     expect(inUse.status).toBe(409);
     expect(((await inUse.json()) as { error: string }).error).toContain("acc-c");
     expect(h.repo.users.has("u-c")).toBe(true);
-    // the bootstrap admin, now not alone, can be deleted by Carol only once nothing blocks it
+    // the bootstrap admin is the root: not even another admin can delete it
     h.repo.addons.set("addon-b", { ...h.addonB, debridAccountId: "acc-b" });
     const byCarol = await h.as("carol@example.com", `/api/users/${BOOTSTRAP_USER_ID}`, {
       method: "DELETE",
     });
-    expect(byCarol.status).toBe(200);
+    expect(byCarol.status).toBe(409);
+    expect(h.repo.users.has(BOOTSTRAP_USER_ID)).toBe(true);
+  });
+
+  it("refuses deleting the last enabled admin", async () => {
+    const h = await world();
+    await seedUser(h.repo, "u-c", "carol@example.com", "admin");
+    // the root stepped down by hand (as an old database could be): Carol is the last admin
+    const boot = must(h.repo.users.get(BOOTSTRAP_USER_ID));
+    h.repo.users.set(BOOTSTRAP_USER_ID, { ...boot, role: "user" });
     expect(await h.repo.countActiveAdmins()).toBe(1);
-    // Carol is now the last admin: nobody can remove her (not even via another route)
-    expect((await h.as("carol@example.com", "/api/users/u-c", { method: "DELETE" })).status).toBe(
-      409,
-    );
+    // nobody can remove her (a service token acts as her now: "yourself"; the root is no admin)
+    expect((await h.as(SERVICE, "/api/users/u-c", { method: "DELETE" })).status).toBe(409);
+    expect(h.repo.users.has("u-c")).toBe(true);
   });
 });

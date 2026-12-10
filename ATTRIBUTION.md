@@ -92,8 +92,8 @@ reads search results (names, sizes, seeders and info hashes) and hosts no torren
 | [SeaDex](https://seadex.moe)                                                       | hand-picked best anime releases by AniList id                         | keyless                         |
 | [Debrid Media Manager hash lists](https://github.com/debridmediamanager/hashlists) | shared hash lists (`api.github.com`, `raw.githubusercontent.com`)     | keyless (optional GitHub token) |
 
-The owner can also add their own Torznab indexers (Jackett, Prowlarr, BitMagnet and the like),
-Zilean instances, other Stremio addons and a self-hosted torrent database; those are whatever the
+The owner can also add their own Torznab indexers (a Jackett indexer, an indexer app's feed and the like),
+Zilean instances, other Stremio addons and a torrent hash database server; those are whatever the
 owner points them at.
 
 ## Debrid services

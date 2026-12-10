@@ -13,6 +13,7 @@ import { DEVICE_RETENTION_DAYS } from "./routes/devices.ts";
 import { pinSince } from "./pack-pin.ts";
 import { LEARNED_RETENTION_DAYS } from "./sources/learned.ts";
 import type { Warmup } from "./warmup.ts";
+import { syncAccessPolicy, type AccessFetch } from "./auth/access-sync.ts";
 
 /** usage events older than this are deleted */
 export const EVENT_RETENTION_DAYS = 180;
@@ -50,8 +51,9 @@ export const IMPORT_CRON = "*/15 * * * *";
 /**
  * Dispatches a cron event: every one first warms the deploy's caches (`warmup`, warmup.ts);
  * then the frequent one runs source imports, anything else the daily retention and the opt-in
- * library clean-up (library-cleanup.ts). The env is scoped to the deployed version first, like
- * a request's (lib/deploy-cache.ts).
+ * library clean-up (library-cleanup.ts), after reconciling the Access policy with the users
+ * (auth/access-sync.ts: fixes drift and failed syncs). The env is scoped to the deployed
+ * version first, like a request's (lib/deploy-cache.ts).
  */
 export async function runScheduled(
   cron: string,
@@ -62,6 +64,7 @@ export async function runScheduled(
   openLibrary: (accountId: string) => Promise<LibraryAdmin | null> = (id) =>
     openLibraryAdmin(deployScoped(workerEnv), repo, id),
   warmup?: Warmup,
+  accessFetch: AccessFetch = (input, init) => fetch(input, init),
 ): Promise<void> {
   const env = deployScoped(workerEnv);
   // fallback for a deploy nobody warmed (warmup.ts): one KV read when it is warm
@@ -70,6 +73,8 @@ export async function runScheduled(
     await runSourceImports({ env, repo, now: nowMs }, importers);
     return;
   }
+  // never throws (a failure is logged and shown in the users page)
+  await syncAccessPolicy(env, repo, { fetch: accessFetch, now: nowMs });
   await runRetention(repo, nowMs);
   await runAutoCleanup(repo, nowMs, openLibrary);
 }

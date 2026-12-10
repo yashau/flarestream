@@ -395,6 +395,9 @@ export const BROWSE_PREVIEW_LIMIT = 12;
  *   POST   /api/users          CreateUserInput -> User             [admin] (409 email taken)
  *   PATCH  /api/users/:id      UpdateUserInput -> User             [admin]
  *   DELETE /api/users/:id                     -> { ok: true }     [admin] (cascade)
+ *            (POST / PATCH / DELETE /api/users also carry `accessSync`, WithAccessSync)
+ *   GET    /api/users/access-sync             -> AccessSyncStatus [admin]
+ *   POST   /api/users/access-sync             -> AccessSyncStatus [admin] (syncs first)
  *   GET    /api/accounts/usable[?userId=]     -> UsableAccount[]  (userId: admins only)
  *   GET    /api/health                        -> { ok: true }
  *   GET    /api/instance                      -> InstanceInfo     [admin; also /test, sources,

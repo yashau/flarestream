@@ -28,6 +28,15 @@ export interface AppEnv {
    * may claim the bootstrap admin. Unset: the first person to sign in claims it.
    */
   BOOTSTRAP_ADMIN_EMAIL?: string;
+  /**
+   * Optional Access sync (auth/access-sync.ts): a Cloudflare API token that may edit Access
+   * policies (secret; empty = unused), plus the account id and the admin application's
+   * reusable Allow policy id (plain-text variables, see cloudflare.config.ts). The sync is off
+   * unless all three are set.
+   */
+  CF_ACCESS_API_TOKEN?: string;
+  CF_ACCOUNT_ID?: string;
+  ACCESS_POLICY_ID?: string;
   /** the deployed Worker version (version_metadata binding); absent in tests */
   CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
 }
@@ -133,6 +142,7 @@ const SECRET_NAMES = [
   "MAL_CLIENT_ID",
   "FANART_API_KEY",
   "MDBLIST_API_KEY",
+  "CF_ACCESS_API_TOKEN",
 ] as const;
 
 /**
