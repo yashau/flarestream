@@ -19,10 +19,12 @@ export const ANIME_TIMEOUT_MS = 2500;
 export type StoreCtx = Pick<BrowseCtx, "kv" | "now" | "background">;
 type FetchCtx = Pick<BrowseCtx, "fetch" | "signal" | "now">;
 
-interface Entry<T> {
+/** What KV holds under ANIME_KV_PREFIX: a remote answer and when it was fetched. */
+export interface StoredEntry<T> {
   at: number;
   v: T;
 }
+type Entry<T> = StoredEntry<T>;
 
 const inflight = new Map<string, Promise<unknown>>();
 const cooldown = new Map<string, number>();

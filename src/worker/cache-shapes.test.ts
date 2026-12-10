@@ -23,6 +23,9 @@ import {
   type CachedMeta as BrowseCachedMeta,
   type CachedPage as BrowseCachedPage,
 } from "./browse/cache.ts";
+import type { AnilistMedia } from "./browse/anime/anilist.ts";
+import type { KitsuAnime, KitsuEpisode } from "./browse/anime/kitsu.ts";
+import { ANIME_KV_PREFIX, type StoredEntry } from "./browse/anime/store.ts";
 import { MDBLIST_EDGE_NS, type MdblistItem } from "./browse/lists/mdblist.ts";
 import { IMDB_ID_EDGE_NS, type TmdbItem } from "./browse/lists/tmdb-items.ts";
 import { TMDB_LISTS_EDGE_NS } from "./browse/lists/tmdb-lists.ts";
@@ -315,6 +318,65 @@ const BROWSE_META: Full<MetaDetail> = {
   },
 };
 
+const DATE = { year: 2009, month: 4, day: 5 };
+const ANILIST_MEDIA: Full<AnilistMedia> = {
+  id: 1,
+  idMal: 1,
+  title: { romaji: "r", english: "e", native: "n" },
+  format: "TV",
+  status: "FINISHED",
+  description: "d",
+  episodes: 1,
+  duration: 1,
+  seasonYear: 2009,
+  startDate: DATE,
+  endDate: DATE,
+  genres: ["Action"],
+  averageScore: 1,
+  countryOfOrigin: "JP",
+  coverImage: { extraLarge: "x", large: "l" },
+  bannerImage: "b",
+  trailer: { id: "y", site: "youtube" },
+  nextAiringEpisode: { episode: 1, airingAt: 1 },
+  studios: { nodes: [{ name: "s" }] },
+  streamingEpisodes: [{ title: "t", thumbnail: "t" }],
+  characters: {
+    edges: [
+      {
+        role: "MAIN",
+        node: { name: { full: "c" }, image: { large: "i" } },
+        voiceActors: [{ name: { full: "a" } }],
+      },
+    ],
+  },
+};
+const KITSU_IMAGE = { tiny: "t", small: "s", medium: "m", large: "l", original: "o" };
+const KITSU_ANIME: Full<KitsuAnime> = {
+  id: "1",
+  attributes: {
+    canonicalTitle: "c",
+    titles: { en: "e" },
+    synopsis: "s",
+    subtype: "TV",
+    status: "finished",
+    startDate: "2009-04-05",
+    endDate: "2010-07-04",
+    episodeCount: 1,
+    episodeLength: 1,
+    posterImage: KITSU_IMAGE,
+    coverImage: KITSU_IMAGE,
+    youtubeVideoId: "y",
+  },
+};
+const KITSU_EPISODE: Full<KitsuEpisode> = {
+  number: 1,
+  title: "t",
+  overview: "o",
+  airdate: "2009-04-05",
+  thumbnail: "t",
+  length: 1,
+};
+
 const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
   [
     ANIMETOSHO_CACHE_PREFIX,
@@ -505,6 +567,19 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
     { "browse-tmdb-imdb-v1": "ac177d573bc23aad" },
   ],
   [TVMAZE_EDGE_NS, [[PREVIEW]], { "browse-tvmaze-v1": "d8671f89e5c0e1b2" }],
+  // browse anime: catalog pages and AniList / Kitsu answers in KV, kept for weeks (stale-on-error)
+  [
+    ANIME_KV_PREFIX,
+    [
+      { at: 1, v: [PREVIEW] } satisfies Full<StoredEntry<MetaPreview[]>>,
+      { at: 1, v: ANILIST_MEDIA } satisfies Full<StoredEntry<AnilistMedia>>,
+      { at: 1, v: null },
+      { at: 1, v: 1 } satisfies Full<StoredEntry<number>>,
+      { at: 1, v: KITSU_ANIME } satisfies Full<StoredEntry<KitsuAnime>>,
+      { at: 1, v: [KITSU_EPISODE] } satisfies Full<StoredEntry<KitsuEpisode[]>>,
+    ],
+    { "browse:anime:v1:": "32bb0d3d0e6778b2" },
+  ],
   [
     ANIME_IDS_PREFIX,
     [
