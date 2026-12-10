@@ -162,10 +162,22 @@ Add accounts under **Accounts**, then pick one per addon.
 Check each provider's terms before sharing an account between people. Account sharing may not
 be allowed. That decision, and its consequences, are yours.
 
-**Cached-only playback.** A click never starts a real download on the debrid service
-(`ALLOW_UNCACHED_PLAYBACK = false` in `src/worker/routes/play.ts`). If a release isn't
-cached, the player shows a short status video instead. The default filters also put cached
-results first and hide known-uncached ones.
+**Cached and uncached playback.** By default ("Cached only" on in the addon's filters) a
+click never starts a real download: if a release isn't cached, the player shows a short
+status video instead, and known-uncached results are hidden.
+
+On a TorBox account you can turn "Cached only" off (the built-in "Everything (TorBox
+downloads)" template does). Uncached results are then listed after the cached ones, and
+playing one queues the download on TorBox: the player shows the `downloading` video, and the
+same stream plays once TorBox has finished. New downloads are limited three ways, and each
+limit shows the `busy` video:
+
+- 5 new downloads per person per hour (`UNCACHED_ADDS_PER_PERSON_PER_HOUR` in
+  `src/worker/debrid/uncached.ts`). Cached results still play once that is reached.
+- A free TorBox download slot (your plan's concurrent slots).
+- 60 uncached adds per hour for the whole TorBox account.
+
+Queued downloads show up in each addon's stats. Real-Debrid always stays cached-only.
 
 **Status videos.** When a stream can't play, the Worker redirects the player to a short video
 that says why:
