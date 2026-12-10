@@ -5,8 +5,9 @@
  *
  * One row per candidate: per info hash (every source that returned it merged into one row),
  * or per result whose hash was never known. Each stage that lets a candidate go sets its fate:
- * no match -> a filter rule or the pre-filter cut -> no hash -> not cached / a filter rule ->
- * twin of another stream -> pool size -> failed -> the addon's limits -> shown.
+ * no match -> a filter rule or the cache check's budget (check-select.ts) -> no hash -> not
+ * cached / a filter rule -> twin of another stream -> the pool's size -> failed -> the addon's
+ * limits -> shown.
  *
  * Only what the admin UI already shows per stream goes out (names, sizes, hashes, source
  * names): no URLs, keys or tokens. The list is bounded (PREVIEW_EXPLAIN_MAX_ROWS).
@@ -73,9 +74,10 @@ export class SearchExplain {
   }
 
   /**
-   * The cheap first cut (pipeline step 4): `matching` went in, `pre` came out. Dropped kept
-   * items are explained by the rule that dropped them, else by the cap; dropped twins by
-   * their kept item.
+   * The filters and the cache check's share (pipeline step 4): `matching` went in, `pre` came
+   * out. Dropped kept items are explained by the rule that dropped them, else by `budgetCut`
+   * (check-select.ts: its place in its resolution, the budget); dropped twins by their kept
+   * item.
    */
   prefiltered(
     matching: readonly Candidate[],
@@ -83,6 +85,7 @@ export class SearchExplain {
     profile: FilterProfile,
     req: MediaRequest,
     meta: MediaMeta,
+    budgetCut: ReadonlyMap<string, string>,
   ) {
     for (const c of matching) {
       const r = this.row(keyOf(c));
@@ -97,7 +100,7 @@ export class SearchExplain {
       const rule = passed.has(keyOf(kept)) ? null : ruleDropReason(kept, profile, req, meta);
       if (!passed.has(keyOf(kept))) {
         if (rule) this.set(keyOf(kept), "dropped", rule);
-        else this.set(keyOf(kept), "prefilter-cap", `not among the first ${profile.maxResults}`);
+        else this.set(keyOf(kept), "prefilter-cap", budgetCut.get(keyOf(kept)) ?? "not checked");
       }
       for (const t of twins) {
         if (passed.has(keyOf(t))) continue;
@@ -159,6 +162,7 @@ export class SearchExplain {
     profile: FilterProfile,
     req: MediaRequest,
     meta: MediaMeta,
+    poolCut: ReadonlyMap<string, string>,
   ) {
     const inPool = new Set(final.map(keyOf));
     for (const [kept, ...twins] of groups) {
@@ -169,7 +173,11 @@ export class SearchExplain {
       const rule = ruleDropReason(kept, profile, req, meta);
       if (rule === "uncached") this.set(keyOf(kept), "not-cached");
       else if (rule) this.set(keyOf(kept), "dropped", rule);
-      else this.set(keyOf(kept), "pool-cap", `not among the best ${profile.maxResults}`);
+      else {
+        const why = poolCut.get(keyOf(kept));
+        // not in the spread's cut: maxPerLanguage, or the room made for the pinned pack
+        this.set(keyOf(kept), "pool-cap", why ?? "past the per-language limit or the pinned pack");
+      }
     }
   }
 

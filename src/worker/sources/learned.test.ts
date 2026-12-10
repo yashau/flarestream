@@ -6,6 +6,7 @@ import {
   createLearnedLookup,
   freshAfter,
   LEARN_MAX_PER_SEARCH,
+  LEARNED_CACHED_FRESH_HOURS,
   learnedEntries,
   mediaKeys,
 } from "./learned.ts";
@@ -122,6 +123,35 @@ describe("learned lookup", () => {
       50,
     );
     expect(byTvdb).toHaveLength(2);
+  });
+
+  it("says which rows the search's debrid service was seen caching lately", async () => {
+    const store = new MemoryLearnedStore();
+    const e = learnedEntries(
+      [cand(1, "Movie.1994.1080p"), cand(2, "Movie.1994.720p"), cand(3, "Movie.1994.2160p")],
+      MOVIE_REQ,
+      MOVIE_META,
+    );
+    await store.learnHashes(e, iso(NOW), freshAfter(NOW));
+    await store.markLearnedCached("torbox", [hash(1)], iso(NOW), freshAfter(NOW));
+    const old = NOW - (LEARNED_CACHED_FRESH_HOURS + 1) * 3600_000;
+    await store.markLearnedCached("torbox", [hash(2)], iso(old), freshAfter(old));
+    const cachedOf = async (view: Parameters<typeof createLearnedLookup>[1]) => {
+      const out = await createLearnedLookup(store, view).search(MOVIE_META, MOVIE_REQ, 50);
+      return Object.fromEntries(out.map((r) => [r.infoHash, r.cached]));
+    };
+    expect(await cachedOf({ provider: "torbox", now: () => NOW })).toEqual({
+      [hash(1)]: true,
+      [hash(2)]: undefined,
+      [hash(3)]: undefined,
+    });
+    // another service's cache says nothing; no service, nothing either
+    expect(Object.values(await cachedOf({ provider: "premiumize", now: () => NOW }))).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(Object.values(await cachedOf(null)).filter(Boolean)).toEqual([]);
   });
 
   it("does not rewrite hashes seen within the refresh window", async () => {

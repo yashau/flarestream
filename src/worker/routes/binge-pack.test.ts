@@ -9,7 +9,7 @@ import { DEFAULT_FILTERS, type FilterProfile } from "@shared/filters.ts";
 import type { Availability, MediaRequest, SourceResult, StremioStream } from "../core/types.ts";
 import { engine } from "../engine/index.ts";
 import { hashDigest } from "../engine/format.ts";
-import { PREFILTER_MAX_RESULTS } from "../pipeline.ts";
+import { checkBudget } from "../check-select.ts";
 import { createSource } from "../sources/registry.ts";
 import { harness, seedAddon, TEST_ORIGIN } from "./test-fakes.ts";
 
@@ -31,6 +31,10 @@ function singles(episode: number, count: number): SourceResult[] {
     downloadUrl: null,
   }));
 }
+
+/** the same at 720p, the pack's own resolution (they still outrank it: larger per episode) */
+const singles720 = (episode: number, count: number): SourceResult[] =>
+  singles(episode, count).map((r) => ({ ...r, title: r.title.replace("1080p", "720p") }));
 
 const packResult: SourceResult = {
   infoHash: PACK,
@@ -212,17 +216,14 @@ describe("next episode from the pack the person chose", () => {
     expect(hashOf(autoplayNext(list, pack1))).toBe(PACK);
   });
 
-  it("keeps the pack past the pipeline's pre-filter and pool caps", async () => {
-    const many = PREFILTER_MAX_RESULTS + 20;
-    const { streams, play } = await setup(
-      { maxResults: 5, maxPerResolution: 0 },
-      {
-        1: 0,
-        2: many,
-        3: many,
-      },
-    );
-    // without a pin the pre-filter cap drops the lowest-ranked pack
+  it("keeps the pack past the pipeline's cache-check budget and pool caps", async () => {
+    // more 720p singles than one cache-check request holds: the pack's own resolution is full
+    const many = checkBudget("torbox") + 20;
+    const { streams, play } = await setup({ maxResults: 5, maxPerResolution: 0 }, { 1: 0 }, [
+      ...singles720(2, many),
+      ...singles720(3, many),
+    ]);
+    // without a pin the budget drops the lowest-ranked pack
     expect(packOf(await streams(2))).toBeUndefined();
     await play(packOf(await streams(1)) as StremioStream);
     // a fresh search (S01E03, not cached) keeps it through every cap
@@ -233,10 +234,11 @@ describe("next episode from the pack the person chose", () => {
   });
 
   it("recomputes a list cached before the play that cut the pinned pack, once", async () => {
-    const many = PREFILTER_MAX_RESULTS + 20;
+    const many = checkBudget("torbox") + 20;
     const { streams, play, searches } = await setup(
       { maxResults: 5, maxPerResolution: 0 },
-      { 1: 0, 2: many },
+      { 1: 0 },
+      singles720(2, many),
     );
     // S01E02's list is cached while no pack is pinned: the caps cut the pack
     expect(packOf(await streams(2))).toBeUndefined();
