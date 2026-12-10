@@ -38,6 +38,7 @@ const extended = {
       { id: "tt0388629", type: 2, sourceName: "IMDB" },
       { id: "37854", type: 12, sourceName: "TheMovieDB.com" },
     ],
+    originalLanguage: "jpn",
   },
 };
 
@@ -106,6 +107,7 @@ describe("TVDB provider", () => {
       year: 1999,
       seasonEpisodeCounts: { 0: 1, 1: 2, 2: 1 },
       absoluteByEpisode: { "1:1": 1, "1:2": 2, "2:1": 62 },
+      originalLanguage: "ja",
     });
     // token cached in KV under a hash of the key, never the key itself
     const keys = [...kv.store.keys()];

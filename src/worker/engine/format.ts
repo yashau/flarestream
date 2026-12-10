@@ -1,11 +1,13 @@
 /**
  * Stremio stream formatting: compact left column (addon + resolution + cache glyph) and a
- * multi-line description: release, quality, audio/languages, size/seeders/origin, pack note.
+ * multi-line description: release, quality, audio + audio/subtitle languages, size/seeders/
+ * origin, pack note.
  */
-import type { Candidate, FormatContext, StremioStream } from "../core/types.ts";
+import type { Candidate, FormatContext, MediaMeta, StremioStream } from "../core/types.ts";
 import type { AudioTag, Codec, Resolution, Source, VisualTag } from "@shared/filters.ts";
 import { VISUAL_TAGS } from "@shared/filters.ts";
 import { BYTES_PER_GB } from "./rank.ts";
+import { releaseLanguages } from "./release-languages.ts";
 import { basename } from "./text.ts";
 
 export const CACHE_GLYPH = { cached: "⚡", uncached: "⏳", unknown: "⏳" } as const;
@@ -155,6 +157,20 @@ export function bingeGroup(c: Candidate): string {
   return `flarestream|${p.resolution}|${p.source}|${visual}|${p.codec}`;
 }
 
+/**
+ * Resolved audio languages ("JA", "PT / EN / MULTI"; an untagged release shows the title's
+ * original language) and subtitle languages ("EN"), upper-case codes joined with " / ".
+ */
+export function languageLabels(c: Candidate, meta: MediaMeta): { audio: string; subs: string } {
+  const langs = releaseLanguages(c, meta);
+  const label = (codes: string[]) => codes.map((l) => l.toUpperCase()).join(" / ");
+  return {
+    // MULTI only where the name says so; "RUS / EN" already reads as two tracks
+    audio: label([...langs.audio, ...(c.parsed.languages.includes("multi") ? ["multi"] : [])]),
+    subs: label(langs.subtitles),
+  };
+}
+
 export function formatStream(candidate: Candidate, ctx: FormatContext): StremioStream {
   const p = candidate.parsed;
   const file = candidate.file;
@@ -167,8 +183,12 @@ export function formatStream(candidate: Candidate, ctx: FormatContext): StremioS
   ].filter(Boolean);
 
   const audio = [...p.audio.map((a) => AUDIO_LABEL[a]), p.channels ?? ""].filter(Boolean).join(" ");
-  const langs = p.languages.map((l) => l.toUpperCase()).join(" / ");
-  const audioLine = [audio ? `🔊 ${audio}` : "", langs ? `🌐 ${langs}` : ""].filter(Boolean);
+  const { audio: audioLangs, subs } = languageLabels(candidate, ctx.meta);
+  const audioLine = [
+    audio ? `🔊 ${audio}` : "",
+    audioLangs ? `🌐 ${audioLangs}` : "",
+    subs ? `💬 ${subs}` : "",
+  ].filter(Boolean);
 
   const size = file?.sizeBytes ?? candidate.result.sizeBytes;
   const stats = [

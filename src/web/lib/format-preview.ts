@@ -42,6 +42,8 @@ export const DROP_REASON_LABEL: Record<DropReason, string> = {
   seeders: "Too few seeders",
   "excluded-keyword": "Excluded keyword",
   "missing-keyword": "Missing a required keyword",
+  "missing-language": "Not in a required audio language",
+  "excluded-language": "Excluded audio language",
 };
 
 export const DEFAULT_SAMPLES: Record<PreviewType, Omit<SampleRelease, "id">[]> = {

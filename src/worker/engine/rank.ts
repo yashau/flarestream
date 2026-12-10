@@ -3,8 +3,12 @@
 import type { Candidate, MediaMeta, RankHints } from "../core/types.ts";
 import type { AudioTag, FilterProfile, SortKey } from "@shared/filters.ts";
 import { RESOLUTIONS, SOURCES } from "@shared/filters.ts";
+import { originalLanguageScorer, releaseLanguages } from "./release-languages.ts";
 
-/** Releases with no language tag are assumed to be in this language (scene default). */
+/**
+ * Releases whose audio language can't be told (no tag and the original language unknown)
+ * rank as this language (scene default).
+ */
 export const UNTAGGED_LANGUAGE = "en";
 /** Used only for *ranking* packs by size when TMDB episode counts are unknown. */
 export const DEFAULT_EPISODES_PER_SEASON = 10;
@@ -106,6 +110,17 @@ export function languageScore(languages: string[], preferred: string[]): number 
   return multi ? 1 : 0;
 }
 
+/**
+ * Audio languages for the "language" sort key: the resolved audio (see release-languages.ts)
+ * plus "multi" for multi/dual audio; unknown audio counts as UNTAGGED_LANGUAGE.
+ */
+export function rankingLanguages(c: Candidate, meta: MediaMeta): string[] {
+  const langs = releaseLanguages(c, meta);
+  const multi = langs.multi ? ["multi"] : [];
+  if (langs.audio.length > 0) return [...langs.audio, ...multi];
+  return langs.multi ? multi : [UNTAGGED_LANGUAGE];
+}
+
 type Scorer = (c: Candidate) => number;
 
 export function scorers(
@@ -122,7 +137,7 @@ export function scorers(
     audio: audioScore,
     size: (c) => playableSize(c, meta, isMovie, true) ?? -1,
     seeders: (c) => c.result.seeders ?? -1,
-    language: (c) => languageScore(c.parsed.languages, profile.preferredLanguages),
+    language: (c) => languageScore(rankingLanguages(c, meta), profile.preferredLanguages),
   };
 }
 
@@ -142,7 +157,14 @@ export function preferGroupScorer(hints: RankHints | undefined): Scorer | null {
   };
 }
 
-/** The profile's sort keys, plus the preferred-group key above the first quality key. */
+/** Sort keys that tier releases by debrid availability; the original-language rule goes below them. */
+const DEBRID_TIER_KEYS: readonly SortKey[] = ["cached"];
+
+/**
+ * The profile's sort keys, plus the preferred-group key above the first quality key and the
+ * original-language rule key right below the leading debrid-tier keys (so within a tier it
+ * outranks resolution and source).
+ */
 function sortScorers(
   profile: FilterProfile,
   meta: MediaMeta,
@@ -152,9 +174,16 @@ function sortScorers(
   const all = scorers(profile, meta, isMovie);
   const keys = profile.sort.map((k) => all[k]);
   const groups = preferGroupScorer(hints);
-  if (!groups) return keys;
-  const at = profile.sort.findIndex((k) => QUALITY_KEYS.includes(k));
-  keys.splice(at < 0 ? keys.length : at, 0, groups);
+  if (groups) {
+    const at = profile.sort.findIndex((k) => QUALITY_KEYS.includes(k));
+    keys.splice(at < 0 ? keys.length : at, 0, groups);
+  }
+  const rule = originalLanguageScorer(profile, meta);
+  if (rule) {
+    const at = profile.sort.findIndex((k) => !DEBRID_TIER_KEYS.includes(k));
+    // never after the group key's index, so the rule stays above it
+    keys.splice(at < 0 ? keys.length : at, 0, rule);
+  }
   return keys;
 }
 

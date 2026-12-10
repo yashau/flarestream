@@ -15,6 +15,10 @@ export interface MetaFragment {
   absoluteByEpisode?: Record<string, number>;
   /** "ru-RU" → localized title (TMDB translations) */
   localTitles?: Record<string, string>;
+  /** ISO 639-1 original language */
+  originalLanguage?: string | null;
+  /** listed under Animation */
+  animation?: boolean;
 }
 
 /** Cached, request-independent meta (absolute numbers are resolved per request). */
@@ -91,6 +95,9 @@ export function mergeFragments(fragments: MetaFragment[]): ResolvedMeta | null {
     (f) => f.localTitles && Object.keys(f.localTitles).length > 0,
   )?.localTitles;
   if (local) meta.localTitles = local;
+  const original = pick("originalLanguage");
+  if (original) meta.originalLanguage = original;
+  if (all.some((f) => f.animation === true)) meta.animation = true;
   const abs = all.find(
     (f) => f.absoluteByEpisode && Object.keys(f.absoluteByEpisode).length > 0,
   )?.absoluteByEpisode;
