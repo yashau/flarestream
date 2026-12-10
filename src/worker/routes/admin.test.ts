@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type {
   Addon,
   AddonStats,
@@ -265,10 +265,40 @@ describe("instance", () => {
     const h = harness();
     const info = (await (await h.call("/api/instance")).json()) as InstanceInfo;
     expect(info.user).toBe("dev@localhost");
-    expect(Object.keys(info.integrations)).toEqual(["tmdb", "imdb", "tvdb"]);
+    expect(Object.keys(info.integrations)).toEqual([
+      "tmdb",
+      "imdb",
+      "tvdb",
+      "mal",
+      "fanart",
+      "mdblist",
+    ]);
     expect(info.integrations.tmdb).toEqual({ configured: true, ok: null, detail: "configured" });
     expect(info.integrations.imdb.configured).toBe(true);
     expect(info.integrations.tvdb.configured).toBe(false);
+    expect(info.integrations.mal).toEqual({
+      configured: false,
+      ok: null,
+      detail: "not configured (keyless fallback)",
+    });
+  });
+
+  it("flags the optional browse keys as configured without probing them", async () => {
+    const h = harness({
+      env: { MAL_CLIENT_ID: "mal-id-1", FANART_API_KEY: " ", MDBLIST_API_KEY: "mdb-key-1" },
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const res = await h.call("/api/instance/test", { method: "POST" });
+    const info = (await res.json()) as InstanceInfo;
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+    expect(info.integrations.mal).toEqual({ configured: true, ok: null, detail: "configured" });
+    expect(info.integrations.fanart?.configured).toBe(false);
+    expect(info.integrations.mdblist).toEqual({
+      configured: true,
+      ok: null,
+      detail: "configured",
+    });
   });
 
   it("probes integrations without leaking secrets", async () => {
@@ -282,7 +312,14 @@ describe("instance", () => {
       detail: 'resolved "Breaking Bad"',
     });
     expect(ok.integrations.imdb.ok).toBe(true);
-    expect(Object.keys(ok.integrations)).toEqual(["tmdb", "imdb", "tvdb"]);
+    expect(Object.keys(ok.integrations)).toEqual([
+      "tmdb",
+      "imdb",
+      "tvdb",
+      "mal",
+      "fanart",
+      "mdblist",
+    ]);
     h.integ.resolveMeta.mockRejectedValueOnce(new Error("401 for api_key tmdb-secret"));
     const failed = (await (
       await h.call("/api/instance/test", { method: "POST" })
