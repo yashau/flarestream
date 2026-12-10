@@ -40,10 +40,16 @@ async function setup(browse?: BrowseSettings, env: Record<string, string> = {}) 
 
 beforeEach(() => {
   fake.tables = null;
+  vi.unstubAllGlobals();
 });
 
 describe("catalog dispatch", () => {
-  it("answers every not-yet-built catalog with an empty list, never an error", async () => {
+  it("answers every catalog with an empty list when remote services fail, never an error", async () => {
+    // keyless providers (TVmaze, Cinemeta) would otherwise reach the network
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Promise.reject(new TypeError("offline"))),
+    );
     const { get } = await setup();
     for (const def of CATALOGS) {
       if (def.provider === "library") continue;
