@@ -279,6 +279,8 @@ export function formatStream(candidate: Candidate, ctx: FormatContext): StremioS
     filename,
   };
   if (file) behaviorHints.videoSize = file.sizeBytes;
+  // the hash of the very file that plays, so subtitle addons can match subtitles exactly
+  if (file?.videoHash) behaviorHints.videoHash = file.videoHash;
   if (notWebReady(candidate, NOT_WEB_READY_POLICY)) behaviorHints.notWebReady = true;
 
   return {

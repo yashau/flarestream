@@ -203,6 +203,22 @@ describe("formatStream: DV, binge group, filename, notWebReady", () => {
     ).toMatchObject({ filename: "Show.S01E03.mkv", videoSize: 99 });
   });
 
+  it("sends the selected file's OpenSubtitles hash as videoHash, when known", () => {
+    const file = { id: "1", name: "Inception.2010.1080p.mkv", sizeBytes: 7 };
+    const withHash = { ...file, videoHash: "8e245d9679d31e12" };
+    const hinted = formatStream(candidate("Inception.2010.1080p", { file: withHash }), ctx);
+    expect(hinted.behaviorHints).toMatchObject({
+      videoHash: "8e245d9679d31e12",
+      videoSize: 7,
+      filename: "Inception.2010.1080p.mkv",
+    });
+    const plain = formatStream(candidate("Inception.2010.1080p", { file }), ctx);
+    expect(plain.behaviorHints?.videoHash).toBeUndefined();
+    expect(formatStream(candidate("Inception.2010.1080p"), ctx).behaviorHints).not.toHaveProperty(
+      "videoHash",
+    );
+  });
+
   it("leaves notWebReady unset for direct debrid links (default policy)", () => {
     const file = { id: "1", name: "Inception.2010.1080p.x265.DTS.mkv", sizeBytes: 5 };
     const s = formatStream(candidate("Inception.2010.1080p.BluRay.x265.DTS", { file }), ctx);

@@ -265,6 +265,8 @@ export interface DebridFile {
   id: string;
   name: string;
   sizeBytes: number;
+  /** OpenSubtitles hash (16 lower-case hex digits) when the provider lists it (TorBox) */
+  videoHash?: string;
 }
 
 export interface Availability {
@@ -363,6 +365,8 @@ export interface StremioStream {
     bingeGroup?: string;
     filename?: string;
     videoSize?: number;
+    /** OpenSubtitles hash of the file, for subtitle addons */
+    videoHash?: string;
     notWebReady?: boolean;
   };
 }

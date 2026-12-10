@@ -147,5 +147,15 @@ describe("library streams", () => {
       filename: "[Grp] Some Anime - 01 (1080p).mkv",
       videoSize: 1e9,
     });
+    expect(s.behaviorHints).not.toHaveProperty("videoHash");
+    // TorBox lists the file's OpenSubtitles hash: it goes to the subtitle addons
+    const hashed = { ...v!, file: { ...v!.file!, videoHash: "8e245d9679d31e12" } };
+    const h = libraryStream(hashed, {
+      origin: "https://x.example",
+      token: "t",
+      addonName: "F",
+      parse: parseRelease,
+    });
+    expect(h.behaviorHints?.videoHash).toBe("8e245d9679d31e12");
   });
 });
