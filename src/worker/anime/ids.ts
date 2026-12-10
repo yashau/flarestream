@@ -130,14 +130,29 @@ export function anilistForSeason(
   season: number,
   episode: number | null,
 ): number | null {
+  return entryForSeason(entries, season, episode, (e) => e.anilist.length > 0)?.anilist[0] ?? null;
+}
+
+/**
+ * The dataset entry (one AniDB anime) of a TVDB season among a series' entries: the entry of
+ * that season whose episode offset covers `episode` (split cours), else an absolutely
+ * numbered entry (season -1). `usable` limits the choice (e.g. entries with an AniList id).
+ */
+export function entryForSeason(
+  entries: AnimeEntry[],
+  season: number,
+  episode: number | null,
+  usable: (e: AnimeEntry) => boolean = () => true,
+): AnimeEntry | null {
   const inSeason = entries
-    .filter((e) => e.season === season && e.anilist.length > 0)
+    .filter((e) => e.season === season && usable(e))
     .sort((a, b) => b.offset - a.offset);
-  const hit =
+  return (
     inSeason.find((e) => episode === null || e.offset < episode) ??
     inSeason.at(-1) ??
-    entries.find((e) => e.season === -1 && e.anilist.length > 0);
-  return hit?.anilist[0] ?? null;
+    entries.find((e) => e.season === -1 && usable(e)) ??
+    null
+  );
 }
 
 /** FNV-1a, so the bucket of a key is stable across isolates and deploys. */
