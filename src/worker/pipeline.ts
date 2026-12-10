@@ -46,7 +46,7 @@ export const EMPTY_REFRESH_AFTER_S = 60;
 export const STREAM_KV_TTL_S = 24 * 3600;
 /** how long an empty / partial result may be served from KV (KV minimum TTL is 60 s) */
 export const EMPTY_KV_TTL_S = 5 * 60;
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 
 export interface SearchInput {
   addon: AddonRecord;
@@ -63,6 +63,11 @@ export interface SearchInput {
   now?: () => number;
   /** schedules work after the response (waitUntil); without it stale entries are not refreshed */
   background?: (work: () => Promise<unknown>) => void;
+  /**
+   * Which of these info hashes recently failed to play (dead, blocked, ...); those streams are
+   * dropped from the answer. Called once per request, also for cached results.
+   */
+  failedHashes?: (hashes: string[]) => Promise<Set<string>>;
 }
 
 export interface SearchOutput {
@@ -71,6 +76,8 @@ export interface SearchOutput {
   /** source results before any filtering */
   totalFound: number;
   previewRows: PreviewStream[];
+  /** info hash of each stream (same order as streams / previewRows) */
+  hashes: string[];
   /** non-fatal problems, already redacted (recorded as error events by the routes) */
   warnings: string[];
   fromCache: boolean;
@@ -145,7 +152,30 @@ const degraded = (out: CachedOutput) => out.streams.length === 0 || out.warnings
 /** keys being refreshed in this isolate (one background refresh per key at a time) */
 const refreshing = new Set<string>();
 
+/** Drops streams whose hash is marked failed; a failing lookup leaves the list as is. */
+async function withoutFailed(out: SearchOutput, input: SearchInput): Promise<SearchOutput> {
+  if (!input.failedHashes || out.hashes.length === 0) return out;
+  let failed: Set<string>;
+  try {
+    failed = await input.failedHashes(out.hashes);
+  } catch {
+    return out;
+  }
+  if (failed.size === 0) return out;
+  const keep = out.hashes.map((h) => !failed.has(h));
+  return {
+    ...out,
+    streams: out.streams.filter((_, i) => keep[i]),
+    previewRows: out.previewRows.filter((_, i) => keep[i]),
+    hashes: out.hashes.filter((_, i) => keep[i]),
+  };
+}
+
 export async function searchStreams(input: SearchInput): Promise<SearchOutput> {
+  return withoutFailed(await searchStreamsUnfiltered(input), input);
+}
+
+async function searchStreamsUnfiltered(input: SearchInput): Promise<SearchOutput> {
   const { env, useCache = true, background } = input;
   const now = input.now ?? Date.now;
   const key = useCache ? await cacheKey(input) : null;
@@ -205,6 +235,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     streams: [],
     totalFound: 0,
     previewRows: [],
+    hashes: [],
     warnings,
   });
 
@@ -313,6 +344,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
   const final = engine.applyFilters(candidates, addon.filters, req, meta);
   const streams: StremioStream[] = [];
   const previewRows: PreviewStream[] = [];
+  const hashes: string[] = [];
   const m = titleId(req, meta);
   for (const c of final) {
     const url = playUrl(origin, addon.token, c.infoHash, c.result.title, {
@@ -325,6 +357,7 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
     });
     const stream = engine.formatStream(c, { addonName: addon.name, playUrl: url, meta, req });
     streams.push(stream);
+    hashes.push(c.infoHash);
     previewRows.push({
       name: stream.name,
       description: stream.description,
@@ -333,5 +366,5 @@ async function runPipeline(input: SearchInput): Promise<CachedOutput> {
       sizeBytes: c.file?.sizeBytes ?? c.result.sizeBytes,
     });
   }
-  return { meta, streams, totalFound, previewRows, warnings };
+  return { meta, streams, totalFound, previewRows, hashes, warnings };
 }

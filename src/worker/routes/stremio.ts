@@ -137,6 +137,7 @@ export function stremioRoutes(sc: ServerCtx) {
       signal: c.req.raw.signal,
       now: () => sc.now(),
       background: (work) => defer(c, work),
+      failedHashes: (hashes) => repo.failedHashes(hashes, new Date(sc.now()).toISOString()),
     });
     const fields = { ...mediaFields(req), imdbId: req.imdbId ?? out.meta?.imdbId ?? null };
     recordEvent(c, sc, repo, addon, {

@@ -94,6 +94,45 @@ describe("stream route", () => {
     expect(search).toMatchObject({ title: "Breaking Bad", detail: "2", season: 1, episode: 2 });
   });
 
+  it("drops failed hashes from fresh and cached lists with one lookup per request", async () => {
+    const h = harness();
+    const addon = await seedAddon(h.repo);
+    const path = `/u/${addon.token}/stream/series/tt0903747:1:2.json`;
+    const hashesIn = async () => {
+      const body = (await (await h.call(path, {}, O)).json()) as { streams: StremioStream[] };
+      return body.streams.map((s) => /\/play\/([0-9a-f]{40})\//.exec(s.url)?.[1]);
+    };
+    expect(await hashesIn()).toEqual([HASH_A, HASH_B]);
+    expect(h.repo.failedLookups).toBe(1);
+
+    const day = 86_400_000;
+    await h.repo.recordFailedHash({
+      hash: HASH_A,
+      reason: "failed",
+      until: new Date(T0 + 7 * day).toISOString(),
+      at: new Date(T0).toISOString(),
+    });
+    // served from the KV cache, still filtered
+    expect(await hashesIn()).toEqual([HASH_B]);
+    expect(h.integ.search).toHaveBeenCalledTimes(1);
+    expect(h.repo.failedLookups).toBe(2);
+
+    // the mark expires: the stream comes back
+    h.setNow(T0 + 7 * day + 1);
+    expect(await hashesIn()).toContain(HASH_A);
+  });
+
+  it("serves the list unfiltered when the failed-hash lookup fails", async () => {
+    const h = harness();
+    const addon = await seedAddon(h.repo);
+    h.repo.failedHashes = async () => {
+      throw new Error("D1 unavailable");
+    };
+    const res = await h.call(`/u/${addon.token}/stream/series/tt0903747:1:2.json`, {}, O);
+    const body = (await res.json()) as { streams: StremioStream[] };
+    expect(body.streams).toHaveLength(2);
+  });
+
   it("accepts tmdb ids and url-encoded colons", async () => {
     const h = harness();
     const addon = await seedAddon(h.repo);

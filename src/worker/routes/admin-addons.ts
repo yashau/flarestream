@@ -232,6 +232,7 @@ export function addonRoutes(sc: ServerCtx) {
       origin: originOf(c),
       signal: c.req.raw.signal,
       useCache: false,
+      failedHashes: (hashes) => repo.failedHashes(hashes, new Date(sc.now()).toISOString()),
     });
     const res: PreviewResult = {
       id,
