@@ -66,6 +66,8 @@ describe("second cache-check round under the deadline", () => {
     const { h, get } = await setup(2_000);
     const first = await get();
     expect(first.ms).toBeLessThanOrEqual(STREAM_DEADLINE_MS);
+    // not even started: it could not have answered in time
+    expect(h.integ.availability).toHaveBeenCalledTimes(1);
     expect(titles(first.body.streams)).toEqual(FIRST.map((r) => r.title).sort());
     expect(first.body.cacheMaxAge).toBe(PARTIAL_CLIENT_MAX_AGE_S);
 
