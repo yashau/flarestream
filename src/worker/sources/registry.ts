@@ -19,6 +19,7 @@ import { SOURCE_CONFIG_SCHEMAS, type SourceConfigOf, type SourceKind } from "@sh
 import type { SourceContext, SourceProvider, SourceSpec } from "../core/types.ts";
 import { createDebridLibrarySource } from "./debrid-library.ts";
 import { createDmmSource } from "./dmm/source.ts";
+import { createEztvSource } from "./eztv.ts";
 import { createLearnedSource } from "./learned.ts";
 import { createNyaaSource } from "./nyaa.ts";
 import { createConfiguredProwlarrSource } from "./prowlarr.ts";
@@ -26,6 +27,8 @@ import { createSeadexSource } from "./seadex.ts";
 import { createStremioAddonSource } from "./stremio-addon.ts";
 import { createTorboxSearchSource } from "./torbox-search.ts";
 import { createTorznabSource } from "./torznab.ts";
+import { createTpbSource } from "./tpb.ts";
+import { createYtsSource } from "./yts.ts";
 import { createZileanSource } from "./zilean.ts";
 
 export type SourceFactory<K extends SourceKind> = (
@@ -50,6 +53,7 @@ export function defineSource<K extends SourceKind>(kind: K, factory: SourceFacto
 export const SOURCE_FACTORIES: Record<SourceKind, AnyFactory> = {
   "debrid-library": defineSource("debrid-library", createDebridLibrarySource),
   dmm: defineSource("dmm", createDmmSource),
+  eztv: defineSource("eztv", createEztvSource),
   learned: defineSource("learned", createLearnedSource),
   nyaa: defineSource("nyaa", createNyaaSource),
   prowlarr: defineSource("prowlarr", createConfiguredProwlarrSource),
@@ -57,6 +61,8 @@ export const SOURCE_FACTORIES: Record<SourceKind, AnyFactory> = {
   "stremio-addon": defineSource("stremio-addon", createStremioAddonSource),
   "torbox-search": defineSource("torbox-search", createTorboxSearchSource),
   torznab: defineSource("torznab", createTorznabSource),
+  tpb: defineSource("tpb", createTpbSource),
+  yts: defineSource("yts", createYtsSource),
   zilean: defineSource("zilean", createZileanSource),
 };
 

@@ -209,6 +209,19 @@ describe("/api/sources", () => {
     }
   });
 
+  it("tests EZTV with a TV episode instead of the film", async () => {
+    const h = harness();
+    const created = (await (
+      await h.call("/api/sources", h.json("POST", { kind: "eztv", name: "EZTV" }))
+    ).json()) as Source;
+    await h.call(`/api/sources/${created.id}/test`, { method: "POST" });
+    expect(h.integ.search).toHaveBeenLastCalledWith(
+      expect.objectContaining({ imdbId: "tt11280740", title: "Severance" }),
+      expect.objectContaining({ type: "series", season: 1, episode: 1 }),
+      expect.anything(),
+    );
+  });
+
   it("reports test failures redacted, and 404s unknown sources", async () => {
     const h = harness();
     h.integ.search.mockRejectedValueOnce(new Error(`HTTP 401 for key ${JACKETT_KEY}`));
