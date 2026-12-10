@@ -44,6 +44,10 @@ TVDB_API_KEY=
 TVDB_PIN=
 # Optional token for source imports that read GitHub; empty otherwise.
 GITHUB_TOKEN=
+# Optional catalog/metadata keys; empty otherwise.
+MAL_CLIENT_ID=
+FANART_API_KEY=
+MDBLIST_API_KEY=
 ```
 
 Then create the local database and start the dev server:
@@ -226,6 +230,9 @@ licence file. Decide for yourself whether you're comfortable using them.
 - `TVDB_API_KEY` (+ `TVDB_PIN` if your key has one): optional; improves series and anime
   episode mapping.
 - IMDb needs no key. Cinemeta and IMDb suggestions are used as keyless fallbacks.
+- `MAL_CLIENT_ID`, `FANART_API_KEY`, `MDBLIST_API_KEY`: optional (empty string when unused).
+  They improve the anime rows, artwork, and list slots / ratings. A catalog that needs a missing
+  key is empty; it stays in the manifest, so adding the key later needs no reinstall.
 
 ## Anime
 
@@ -318,6 +325,18 @@ Cloudflare. After adding an account, its **Test** button checks the key from you
 
 Each addon has its own overview (installs, plays), filters, a preview of the streams it would
 return, and settings (rename, disable, change account, replace the install link).
+
+### Catalogs
+
+The manifest declares a fixed set of catalogs (`src/shared/browse.ts`), the same for every
+addon: three "My List" slots, TMDB rows (trending, popular, top rated, now playing, upcoming,
+airing today, on the air), anime rows, Airing Tonight and the Debrid library on the home board;
+By Genre, By Year, By Language, Streaming Services and IMDb Top in Discover; and search for
+movies, series, anime and people. An addon's `browse` settings only switch rows off (an off
+row answers an empty list, which every client hides), so a settings change never needs a
+reinstall. Names and order are fixed in Stremio; Nuvio users can reorder and rename rows in
+the app. Rows whose provider is not built yet answer an empty list, and meta for ids other
+than the library's answers 404 so clients fall back to Cinemeta.
 
 ### Debrid library catalog
 

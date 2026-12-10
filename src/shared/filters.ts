@@ -4,6 +4,7 @@
  * This file is the contract — extend it additively; never rename values.
  */
 import { z } from "zod";
+import { browseSettingsSchema } from "./browse.ts";
 import { MAX_PATTERN_LENGTH, MAX_PATTERNS, patternProblem } from "./regex-rules.ts";
 
 export const RESOLUTIONS = ["2160p", "1440p", "1080p", "720p", "576p", "480p", "unknown"] as const;
@@ -260,6 +261,11 @@ export const filterProfileSchema = z.object({
    * Stremio/Nuvio. Absent = on. Off empties the catalog; the manifest never changes.
    */
   libraryCatalog: z.boolean().optional(),
+  /**
+   * Catalogs, search and display metadata (src/shared/browse.ts). Absent = the defaults.
+   * Settings never change the manifest: a switched-off catalog answers an empty list.
+   */
+  browse: browseSettingsSchema.optional(),
 });
 export type FilterProfile = z.infer<typeof filterProfileSchema>;
 
