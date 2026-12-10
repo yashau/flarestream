@@ -167,7 +167,8 @@ export function RankedList<T extends string>({
                 >
                   {index + 1}
                 </span>
-                <div className="min-w-40 flex-1">
+                {/* a title-only entry is short: keep its buttons on the same line on phones */}
+                <div className={cn("flex-1", item.description ? "min-w-40" : "min-w-16")}>
                   <div className="text-sm font-medium">{item.title}</div>
                   {item.description && (
                     <div className="text-xs text-muted-foreground">{item.description}</div>
