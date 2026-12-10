@@ -1,6 +1,6 @@
 /**
  * Every provider check, in report order: metadata and catalog APIs, public torrent sources,
- * then what the admin stored (TorBox search, debrid accounts, configured sources).
+ * then what the admin stored (debrid accounts, configured sources).
  */
 import type { IntegrationFactories } from "../core/types.ts";
 import type { AccountRecord } from "../db/repo.ts";

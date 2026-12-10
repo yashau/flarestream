@@ -161,9 +161,8 @@ export interface SourceResult {
   /** URL that yields a magnet redirect or a .torrent file (used only when infoHash is null) */
   downloadUrl: string | null;
   /**
-   * Cache status the source itself reported (e.g. TorBox search with check_cache), for the
-   * debrid service whose key it used; absent = not reported. The debrid availability check
-   * stays authoritative.
+   * Cache status the source itself reported, for the debrid service whose key it used;
+   * absent = not reported. The debrid availability check stays authoritative.
    */
   cached?: boolean;
   /** names of every source that returned this hash (set when results are merged) */
@@ -364,34 +363,6 @@ export interface DebridProvider {
   test(): Promise<{ ok: boolean; detail: string }>;
 }
 
-/** A Usenet (NZB) result from TorBox's own search (no indexer of the owner's). */
-export interface UsenetResult {
-  /** TorBox's usenet hash (lowercase hex), the id its usenet cache check takes */
-  hash: string;
-  title: string;
-  sizeBytes: number | null;
-  /** NZB link on TorBox's search API: what a usenet download is created from */
-  nzb: string;
-  /** posting age as TorBox reports it ("15d"), when known */
-  age: string | null;
-}
-
-/** A usenet play request: `infoHash` holds the usenet hash. */
-export interface UsenetPlayTarget extends PlayTarget {
-  nzb: string;
-}
-
-/** TorBox Usenet for one account (src/worker/debrid/torbox-usenet.ts). */
-export interface UsenetProvider {
-  /** whether the account may use Usenet (TorBox Pro); false when unknown or on any error */
-  enabled(): Promise<boolean>;
-  search(meta: MediaMeta, req: MediaRequest, signal?: AbortSignal): Promise<UsenetResult[]>;
-  /** files of every cached usenet hash (uncached hashes are absent) */
-  checkCached(hashes: string[]): Promise<Map<string, DebridFile[]>>;
-  /** cached only: never starts a real (slot-using) usenet download */
-  resolve(target: UsenetPlayTarget): Promise<ResolveResult>;
-}
-
 /** Stremio stream object returned by /stream (subset we use). */
 export interface StremioStream {
   /** left column in Stremio, e.g. "[TB⚡] FlareStream\n2160p DV" */
@@ -485,16 +456,4 @@ export interface IntegrationFactories {
       cache?: KVNamespace;
     },
   ): DebridProvider;
-  /**
-   * TorBox Usenet for the account; null for other providers. Absent: no usenet streams
-   * (e.g. test fakes).
-   */
-  createUsenetProvider?(
-    provider: DebridProviderId,
-    apiKey: string,
-    deps: {
-      selectFile: EngineApi["selectFile"];
-      cache?: KVNamespace;
-    },
-  ): UsenetProvider | null;
 }
