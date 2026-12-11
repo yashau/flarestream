@@ -170,3 +170,19 @@ describe("selectFile: preferences and fallbacks", () => {
     expect(pick(fs, target)).toBe("Daily.Show.2024.01.15/video.mkv");
   });
 });
+
+describe("selectFile: a pack of other episodes", () => {
+  const name =
+    "【高清剧集网发布 www.DDHDTV.com】侠探杰克.第四季[第01-03集][简繁英字幕].Reacher.S04.2160p.AMZN.WEB-DL.DDP.5.1.Atmos-ADWeb";
+  const fs = files(
+    ["Reacher.S04/侠探杰克.第四季.第01集.2160p.mkv", 6000],
+    ["Reacher.S04/侠探杰克.第四季.第02集.2160p.mkv", 6500],
+    ["Reacher.S04/侠探杰克.第四季.第03集.2160p.mkv", 7000],
+  );
+  it("finds nothing for E08 rather than another episode", () => {
+    expect(pick(fs, ep(4, 8, name))).toBeNull();
+  });
+  it("picks the episode the CJK file name states", () => {
+    expect(pick(fs, ep(4, 2, name))).toBe("Reacher.S04/侠探杰克.第四季.第02集.2160p.mkv");
+  });
+});
