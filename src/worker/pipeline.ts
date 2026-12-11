@@ -562,6 +562,8 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
 
   // 6. debrid availability + file selection
   let fileMs = 0;
+  /** listed files hold nothing for the request (a pack of other episodes): hash -> file count */
+  const noFile = new Map<string, number>();
   const check = async (list: Candidate[], round: number): Promise<boolean | null> => {
     const checkStep = step(`check:${round}`);
     const fresh = pass.check.unknown(list.map((c) => c.infoHash));
@@ -591,6 +593,7 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
             airDate: meta.airDate ?? null,
           });
           if (file) c.file = file;
+          else noFile.set(c.infoHash, a.files.length);
         }
       }
       fileMs += now() - selecting;
@@ -662,6 +665,12 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
   if (fileMs > 0) input.timings?.add(`${pass.name}/select-files`, now() - fileMs, now(), "CPU");
   if (answered1 === null) settleUnanswered(candidates, addon.filters.cachedOnly);
   explain?.checked(candidates);
+  // a torrent whose listed files hold nothing for the request never plays: not served, not learned
+  if (noFile.size > 0) {
+    explain?.noFile(candidates, noFile, req);
+    const playable = candidates.filter((c) => !noFile.has(c.infoHash));
+    candidates.splice(0, candidates.length, ...playable);
+  }
 
   // 7. final filter + rank into the pool
   const rankStep = step("rank");

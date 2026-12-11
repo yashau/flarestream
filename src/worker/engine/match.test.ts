@@ -239,3 +239,23 @@ describe("matchesRequest: daily shows by air date", () => {
     expect(movie("The.Daily.Show.2024.01.15.1080p.WEB", movieDaily)).toBe(false);
   });
 });
+
+describe("matchesRequest: the episodes a pack states (Reacher S04E08)", () => {
+  const reacher: MediaMeta = { ...showMeta, title: "Reacher", year: 2022 };
+  const site = "【高清剧集网发布 www.DDHDTV.com】侠探杰克.第四季";
+  const tail = "[简繁英字幕].Reacher.S04.2160p.AMZN.WEB-DL.DDP.5.1.Atmos-ADWeb";
+  it("drops a [第01-03集] pack for E08 and keeps it for E02", () => {
+    expect(ep(`${site}[第01-03集]${tail}`, 4, 8, reacher)).toBe(false);
+    expect(ep(`${site}[第01-03集]${tail}`, 4, 2, reacher)).toBe(true);
+  });
+  it("keeps the whole-season [全8集] and the [第06-08集] packs for E08", () => {
+    expect(ep(`${site}[全8集]${tail}`, 4, 8, reacher)).toBe(true);
+    expect(ep(`${site}[第06-08集]${tail}`, 4, 8, reacher)).toBe(true);
+  });
+  it("drops Latin ranges that end before E08", () => {
+    expect(ep("Reacher.S04E01-E03.2160p.WEB-DL", 4, 8, reacher)).toBe(false);
+    expect(ep("Reacher.S04EP01-EP03.2160p.WEB-DL", 4, 8, reacher)).toBe(false);
+    expect(ep("Reacher S04 Episodes 1-3 2160p", 4, 8, reacher)).toBe(false);
+    expect(ep("Reacher.S04E06-E08.2160p.WEB-DL", 4, 8, reacher)).toBe(true);
+  });
+});
