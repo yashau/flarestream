@@ -4,7 +4,7 @@
  * helper that moves the clock until the answer is out. Only imported by *.test.ts files.
  */
 import { vi } from "vite-plus/test";
-import type { Availability, SourceResult } from "../core/types.ts";
+import type { Availability, SourceResult, StremioStream } from "../core/types.ts";
 import type { SourceRecord } from "../db/source-store.ts";
 import {
   harness,
@@ -15,6 +15,13 @@ import {
   T0,
   TEST_ORIGIN,
 } from "./test-fakes.ts";
+
+/** the descriptions of the real streams (status rows left out), sorted */
+export const streamTitles = (streams: StremioStream[]) =>
+  streams
+    .filter((s) => !s.url?.includes("/status/"))
+    .map((s) => s.description)
+    .sort();
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 

@@ -24,6 +24,7 @@ import { buildSourceContext } from "./context.ts";
 import { resolveRankHints } from "./hints.ts";
 import { loadSources } from "./load.ts";
 import { createConnectionPool } from "./pool.ts";
+import type { PreparedSources } from "./prepare.ts";
 import { startSources, type RunningSources, type SourceRun } from "./run.ts";
 import { titleScore } from "./same-release.ts";
 
@@ -56,6 +57,8 @@ export interface SourceSearchOptions {
   resultsMaxAgeS?: number;
   /** the configured sources, when already being read (default: read them here) */
   records?: Promise<SourceRecord[] | null>;
+  /** the built-in sources, already started (prepare.ts): reused instead of created again */
+  prepared?: PreparedSources | null;
   /** the preview's stage timings */
   timings?: SearchTimings;
 }
@@ -125,7 +128,8 @@ export function startSourceSearch(opts: SourceSearchOptions): SourceSearch {
         ...loaded.sources.map((s) => s.spec.secret ?? "").filter(Boolean),
       ];
 
-      const pool = createConnectionPool(MAX_OUTBOUND_CONNECTIONS);
+      const prepared = opts.prepared ?? null;
+      const pool = prepared?.pool ?? createConnectionPool(MAX_OUTBOUND_CONNECTIONS);
       const ctx = buildSourceContext({
         env,
         pool,
@@ -134,9 +138,14 @@ export function startSourceSearch(opts: SourceSearchOptions): SourceSearch {
         now: opts.now,
         resultsMaxAgeS: opts.resultsMaxAgeS,
       });
+      // the built-ins started at the request's arrival (prepare.ts) fill the same hash set
+      if (prepared?.ctx.libraryHashes) ctx.libraryHashes = prepared.ctx.libraryHashes;
       libraryHashes = ctx.libraryHashes ?? libraryHashes;
       running = startSources({
-        sources: loaded.sources,
+        sources: loaded.sources.map((s) => {
+          const provider = prepared?.providers.get(s.spec.id);
+          return provider ? { ...s, create: () => provider } : s;
+        }),
         ctx,
         meta: opts.meta,
         req: opts.req,

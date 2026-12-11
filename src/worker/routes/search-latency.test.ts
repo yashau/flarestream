@@ -83,7 +83,7 @@ describe("cold search latency (fake timers)", () => {
     expect(body.partial).toBe(true);
     expect(body.streams.map((s) => s.release)).toEqual(["Breaking.Bad.S01E02.2160p.WEB-DL"]);
     expect(stage("meta").ms).toBe(META_MS);
-    expect(stage("early/cut").detail).toBe("1 results; still running: torznab:Slow1");
+    expect(stage("early/cut").detail).toMatch(/; 1 results; still running: torznab:Slow1;/);
     expect(stage("early/check:1").ms).toBe(CHECK_MS);
   });
 });

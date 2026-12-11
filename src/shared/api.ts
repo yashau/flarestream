@@ -507,7 +507,8 @@ export const BROWSE_PREVIEW_LIMIT = 12;
  *   DELETE /api/addons/:id                    -> { ok: true }
  *   POST   /api/addons/:id/rotate-token       -> Addon  (old install links stop working)
  *   GET    /api/addons/:id/stats?days=30      -> AddonStats
- *   GET    /api/addons/:id/preview?type=series&id=tt0903747:1:2[&explain=1] -> PreviewResult
+ *   GET    /api/addons/:id/preview?type=series&id=tt0903747:1:2[&explain=1][&timings=1][&deadline=1][&cold=1]
+ *          -> PreviewResult  (all but the type and id: admins only; cold: every KV cache bypassed)
  *   POST   /api/addons/:id/browse-preview BrowsePreviewInput -> BrowsePreviewResult
  *   GET    /api/sources                       -> Source[]  (implicit env/builtin ones included, readOnly)
  *   POST   /api/sources         SourceInput   -> Source

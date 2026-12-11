@@ -174,6 +174,12 @@ export interface SourceResult {
 export interface SourceProvider {
   readonly id: string;
   search(meta: MediaMeta, req: MediaRequest, signal: AbortSignal): Promise<SourceResult[]>;
+  /**
+   * Starts what this source can do from the request alone, before the meta resolves (the
+   * learned lookup by id, the debrid library's listing); `search` then reuses it. Settles
+   * when that work is done, never rejects (a failure surfaces in `search`). Optional.
+   */
+  prepare?(req: MediaRequest, signal?: AbortSignal): Promise<void>;
 }
 
 /** A configured source, loaded and decrypted for one search (see src/worker/sources/registry.ts). */
@@ -202,7 +208,8 @@ export interface SourceCache {
 
 /** Lookup into the learned hash database (D1), used by the "learned" source. */
 export interface LearnedLookup {
-  search(meta: MediaMeta, req: MediaRequest, limit: number): Promise<SourceResult[]>;
+  /** `meta` null: by the request's own ids only (before the meta resolves) */
+  search(meta: MediaMeta | null, req: MediaRequest, limit: number): Promise<SourceResult[]>;
 }
 
 /** Lookup into the imported hash lists (D1); see src/worker/sources/dmm/. */

@@ -191,6 +191,7 @@ export function stremioRoutes(sc: ServerCtx) {
       debridIssue: out.debridIssue,
       provider: opened.account.provider,
       partial: out.partial,
+      movie: req.type === "movie",
     });
     if (notice) {
       const maxAge = out.partial ? PARTIAL_CLIENT_MAX_AGE_S : EMPTY_STREAM_CACHE_MAX_AGE_S;
@@ -201,9 +202,12 @@ export function stremioRoutes(sc: ServerCtx) {
       });
     }
     if (out.partial) {
-      // cut short by the deadline: asked again soon, by when the full list is stored
+      // cut short by the deadline: asked again soon, by when the full list is stored. One info
+      // row says so, last: autoplay takes the first stream (or the last one's binge group,
+      // which a status row never has), so it never picks the row over a real stream
       c.header("Cache-Control", `private, max-age=${PARTIAL_CLIENT_MAX_AGE_S}`);
-      return c.json({ streams: out.streams, cacheMaxAge: PARTIAL_CLIENT_MAX_AGE_S });
+      const more = noticeStream({ kind: "searching", more: true }, originOf(c), addon.name);
+      return c.json({ streams: [...out.streams, more], cacheMaxAge: PARTIAL_CLIENT_MAX_AGE_S });
     }
     const maxAge = FRESHNESS[out.freshness].clientMaxAgeS;
     c.header("Cache-Control", `private, max-age=${maxAge}, stale-if-error=${STREAM_STALE_ERROR_S}`);
