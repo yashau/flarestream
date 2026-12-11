@@ -526,6 +526,8 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
   // is used and the hashes still unanswered settle as unknown (settleUnanswered)
   let fileMs = 0;
   const unanswered = new Set<string>();
+  /** listed files hold nothing for the request (a pack of other episodes): hash -> file count */
+  const noFile = new Map<string, number>();
   /** "all": every hash answered; "some": not all in time; false: the check failed */
   const check = async (list: Candidate[], round: number): Promise<"all" | "some" | false> => {
     const checkStep = step(`check:${round}`);
@@ -554,6 +556,7 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
             airDate: meta.airDate ?? null,
           });
           if (file) c.file = file;
+          else noFile.set(c.infoHash, a.files.length);
         }
       }
       fileMs += now() - selecting;
@@ -618,6 +621,12 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
   if (fileMs > 0) input.timings?.add(`${pass.name}/select-files`, now() - fileMs, now(), "CPU");
   if (unanswered.size > 0) settleUnanswered(candidates, addon.filters.cachedOnly, unanswered);
   explain?.checked(candidates);
+  // a torrent whose listed files hold nothing for the request never plays: not served, not learned
+  if (noFile.size > 0) {
+    explain?.noFile(candidates, noFile, req);
+    const playable = candidates.filter((c) => !noFile.has(c.infoHash));
+    candidates.splice(0, candidates.length, ...playable);
+  }
 
   // 7. final filter + rank into the pool
   const rankStep = step("rank");

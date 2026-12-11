@@ -7,7 +7,8 @@
  * or per result whose hash was never known. Each stage that lets a candidate go sets its fate:
  * no match -> a filter rule or the cache check's budget (check-select.ts) -> no hash -> not
  * cached / a filter rule -> twin of another stream -> the pool's size -> failed -> the addon's
- * limits -> shown.
+ * limits -> shown. A checked torrent whose listed files hold nothing for the request is a no
+ * match again, with the reason.
  *
  * Only what the admin UI already shows per stream goes out (names, sizes, hashes, source
  * names): no URLs, keys or tokens. The list is bounded (PREVIEW_EXPLAIN_MAX_ROWS).
@@ -29,6 +30,7 @@ type Row = PreviewExplainRow;
 
 const keyOf = (c: Pick<Candidate, "infoHash">) => c.infoHash.toLowerCase();
 const pendingKey = (i: number) => `pending:${i}`;
+const pad = (n: number) => String(n).padStart(2, "0");
 
 export class SearchExplain {
   private readonly rows = new Map<string, Row>();
@@ -152,6 +154,26 @@ export class SearchExplain {
       // until the ranking says otherwise
       r.fate = "pool-cap";
       r.detail = null;
+    }
+  }
+
+  /**
+   * Checked torrents whose listed files hold nothing for the request (`noFile`: hash -> how
+   * many files were listed): no match, at file level ("[第01-03集]" packs asked for E08).
+   */
+  noFile(
+    candidates: readonly Candidate[],
+    noFile: ReadonlyMap<string, number>,
+    req: Pick<MediaRequest, "type" | "season" | "episode">,
+  ) {
+    const wanted =
+      req.type === "series" && req.season !== null && req.episode !== null
+        ? `S${pad(req.season)}E${pad(req.episode)}`
+        : "the request";
+    for (const c of candidates) {
+      const files = noFile.get(c.infoHash);
+      if (files === undefined) continue;
+      this.set(keyOf(c), "no-match", `no file for ${wanted} among its ${files} files`);
     }
   }
 

@@ -423,6 +423,40 @@ const decorated: Case[] = [
   ["Movie (2020) {tmdb-12345} 1080p WEB-DL x264-GRP", { title: "Movie", year: 2020, group: "GRP" }],
 ];
 
+/** the episodes a pack holds, stated in a CJK note or a Latin range (Reacher season 4: 8 episodes) */
+const SITE = "【高清剧集网发布 www.DDHDTV.com】侠探杰克.第四季";
+const TAIL = "[简繁英字幕].Reacher.S04.2160p.AMZN.WEB-DL.DDP.5.1.Atmos.H.265-ADWeb";
+const episodeRanges: Case[] = [
+  [
+    `${SITE}[第01-03集]${TAIL}`,
+    { title: "Reacher", seasons: [4], episodes: [1, 2, 3], isPack: false, resolution: "2160p" },
+  ],
+  [`${SITE}[第06-08集]${TAIL}`, { title: "Reacher", seasons: [4], episodes: [6, 7, 8] }],
+  [`${SITE}[第01集-第03集]${TAIL}`, { seasons: [4], episodes: [1, 2, 3] }],
+  // all 8 episodes: the whole season
+  [`${SITE}[全8集]${TAIL}`, { title: "Reacher", seasons: [4], episodes: [], isPack: true }],
+  [`${SITE}[更新至第05集]${TAIL}`, { seasons: [4], episodes: [1, 2, 3, 4, 5] }],
+  // CJK only: the season and episodes come from the CJK markers
+  ["侠探杰克 第四季 第01-03集 2160p", { title: "侠探杰克", seasons: [4], episodes: [1, 2, 3] }],
+  ["侠探杰克.第四季.第08集.2160p.mkv", { title: "侠探杰克", seasons: [4], episodes: [8] }],
+  ["侠探杰克.第四季.全8集.2160p", { title: "侠探杰克", seasons: [4], isPack: true }],
+  ["侠探杰克.全8集.2160p", { title: "侠探杰克", seasons: [], isPack: true, isComplete: true }],
+  ["Show.S02.第十二集.1080p", { title: "Show", seasons: [2], episodes: [12] }],
+  ["리처 시즌4 1-3화 1080p", { title: "리처", seasons: [4], episodes: [1, 2, 3] }],
+  // a CJK note of another season leaves the Latin season pack alone
+  ["Reacher.第三季[第01-03集].S04.2160p.WEB-DL", { seasons: [4], episodes: [], isPack: true }],
+  // Latin ranges
+  ["Reacher.S04E01-E03.2160p.WEB-DL", { seasons: [4], episodes: [1, 2, 3], isPack: false }],
+  ["Reacher.S04E01-03.2160p.WEB-DL", { seasons: [4], episodes: [1, 2, 3] }],
+  ["Reacher.S04EP01-EP03.2160p.WEB-DL", { title: "Reacher", seasons: [4], episodes: [1, 2, 3] }],
+  ["Reacher.S04.EP01-03.2160p.WEB-DL", { seasons: [4], episodes: [1, 2, 3] }],
+  ["Reacher S04 Episodes 1-3 2160p", { title: "Reacher", seasons: [4], episodes: [1, 2, 3] }],
+  ["Reacher S04 Ep 1~3 2160p", { seasons: [4], episodes: [1, 2, 3] }],
+  ["Reacher.E01-E03.2160p.WEB-DL", { seasons: [], episodes: [1, 2, 3] }],
+  ["Reacher Episodes 1-3 2160p", { seasons: [], episodes: [1, 2, 3] }],
+  ["Reacher.S04.COMPLETE.2160p.WEB-DL", { seasons: [4], episodes: [], isPack: true }],
+];
+
 describe("parseRelease corpus", () => {
   const all = [
     ...movies,
@@ -432,6 +466,7 @@ describe("parseRelease corpus", () => {
     ...falsePositives,
     ...daily,
     ...decorated,
+    ...episodeRanges,
   ];
   it("has a large enough corpus", () => {
     expect(all.length).toBeGreaterThanOrEqual(80);

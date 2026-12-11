@@ -6,6 +6,7 @@
  * "Complete series" phrasing is detected independently. Each result carries the index where
  * the series marker starts so the title parser knows where the show name ends.
  */
+import { parseCjkSeries } from "./cjk-episodes.ts";
 import { intRange, uniqueSorted } from "./text.ts";
 
 export interface SeriesInfo {
@@ -40,7 +41,7 @@ function execFrom(re: RegExp, name: string, start: number): RegExpExecArray | nu
 function continuation(first: number, tail: string): number[] {
   const out = [first];
   let prev = first;
-  for (const tok of tail.matchAll(/(-)?\s*(?:s\d{1,3}\s?)?[ex]?(\d{1,4})/gi)) {
+  for (const tok of tail.matchAll(/(-)?\s*(?:s\d{1,3}\s?)?(?:ep?|x)?(\d{1,4})/gi)) {
     const n = Number(tok[2]);
     // "S01E02-2019" style garbage: stop at the first implausible continuation
     if (n < prev || n - prev > 300) break;
@@ -81,9 +82,9 @@ function numberList(first: number, tail: string): number[] {
   return out;
 }
 
-// S01E02, S01E02E03, S01E02-E05, S01E02-05, S01 E02, S01E02-S01E03
+// S01E02, S01E02E03, S01E02-E05, S01E02-05, S01 E02, S01E02-S01E03, S01EP01-EP03
 const SXE =
-  /(?<![A-Za-z0-9])s(\d{1,3}) ?-? ?e(\d{1,4})((?:(?: ?- ?| ?)(?:s\d{1,3} ?)?e\d{1,4}|-\d{1,4}(?![\dpi]))*)(?!\d)/gi;
+  /(?<![A-Za-z0-9])s(\d{1,3}) ?-? ?ep?(\d{1,4})((?:(?: ?- ?| ?)(?:s\d{1,3} ?)?ep?\d{1,4}|-\d{1,4}(?![\dpi]))*)(?!\d)/gi;
 const ruleSxE: Rule = (name, start) => {
   const m = execFrom(SXE, name, start);
   if (!m) return null;
@@ -166,16 +167,23 @@ const ruleSList: Rule = (name, start) => {
   return { index: m.index, seasons: [Number(m[1]), ...rest], episodes: [] };
 };
 
-// S01 (season pack, incl. "S01 Part 2")
-const S_SINGLE = /(?<![A-Za-z0-9])s(\d{1,2})(?![A-Za-z0-9])/gi;
-const ruleSSingle: Rule = (name, start) => {
-  const m = execFrom(S_SINGLE, name, start);
-  return m ? { index: m.index, seasons: [Number(m[1])], episodes: [] } : null;
-};
-
 // E05, Ep 05, Episode 5, E01-E12 (no season)
 const EP_ONLY =
   /(?<![A-Za-z0-9])(?:episodes?|ep|e) ?(\d{1,4})(?: ?(?:-|~|to) ?(?:episodes?|ep|e)? ?(\d{1,4}))?(?![A-Za-z0-9])/gi;
+/** the same right after a season ("S04 Episodes 1-3", "S04 Ep 1~3") */
+const EP_AFTER_SEASON =
+  / ?(?:episodes?|ep|e) ?(\d{1,4})(?: ?(?:-|~|to) ?(?:episodes?|ep|e)? ?(\d{1,4}))?(?![A-Za-z0-9])/iy;
+
+// S01 (season pack, incl. "S01 Part 2"); "S01 Episodes 1-3" holds only those episodes
+const S_SINGLE = /(?<![A-Za-z0-9])s(\d{1,2})(?![A-Za-z0-9])/gi;
+const ruleSSingle: Rule = (name, start) => {
+  const m = execFrom(S_SINGLE, name, start);
+  if (!m) return null;
+  const ep = execFrom(EP_AFTER_SEASON, name, m.index + m[0].length);
+  const first = Number(ep?.[1]);
+  const episodes = !ep ? [] : ep[2] ? intRange(first, Number(ep[2])) : [first];
+  return { index: m.index, seasons: [Number(m[1])], episodes };
+};
 const ruleEpOnly: Rule = (name, start) => {
   const m = execFrom(EP_ONLY, name, start);
   if (!m) return null;
@@ -208,13 +216,6 @@ const ruleAnimeBatch: Rule = (name, start) => {
   const m = execFrom(ANIME_BATCH, name, start);
   if (!m) return null;
   return { index: m.index, seasons: [], episodes: intRange(Number(m[1]), Number(m[2])) };
-};
-
-// Japanese / Chinese episode counters: "第05話", "第 5 话", "第12集"
-const CJK_EPISODE = /第 ?(\d{1,4}) ?[話话集]/g;
-const ruleCjkEpisode: Rule = (name, start) => {
-  const m = execFrom(CJK_EPISODE, name, start);
-  return m ? { index: m.index, seasons: [], episodes: [Number(m[1])] } : null;
 };
 
 // Anime batch without brackets: "[Group] Show 01-12 [1080p]", "Show 01~26". Zero-padded
@@ -270,7 +271,6 @@ const RULES: Rule[] = [
   ruleSList,
   ruleSSingle,
   ruleEpOnly,
-  ruleCjkEpisode,
   ruleAnimeDash,
   ruleAnimeBatch,
   ruleBareRange,
@@ -288,22 +288,53 @@ const COMPLETE_BEFORE_TAGS =
   /(?<![A-Za-z0-9])complete(?= ?(?:$|[[(]|(?:2160|1080|720|576|480)[pi]|4k|uhd|web|webrip|web-dl|bluray|blu-ray|bdrip|brrip|bd|hdtv|dvd|dvdrip|remux)(?![A-Za-z0-9]))/gi;
 const BATCH = /(?<![A-Za-z0-9])batch(?![A-Za-z0-9])/gi;
 
+/**
+ * CJK markers (cjk-episodes.ts) next to what the Latin rules found. They are read from the
+ * whole name, also before `start`: "侠探杰克.第四季[第01-03集].Reacher.S04…" states its
+ * episodes only in the CJK part the title parser skips. A Latin season with stated episodes
+ * wins; a Latin season pack takes the CJK episodes of the same (or an unstated) season;
+ * without a Latin season the CJK markers decide (the season-less rules may have misread
+ * their numbers, "第01-03集" as a bare "01-03").
+ */
+function withCjk(hit: RuleHit | null, name: string, start: number) {
+  let seasons = uniqueSorted(hit?.seasons ?? []);
+  let episodes = uniqueSorted(hit?.episodes ?? []);
+  let index = hit?.index ?? -1;
+  const cjk = parseCjkSeries(name, start);
+  if (hit?.airDate) return { seasons, episodes, index, cjkComplete: false };
+  if (seasons.length === 0) {
+    seasons = cjk.seasons;
+    if (cjk.episodes.length > 0 || cjk.complete) episodes = cjk.episodes;
+  } else if (episodes.length === 0) {
+    const sameSeason = cjk.seasons.length === 0 || cjk.seasons.join() === seasons.join();
+    if (sameSeason) episodes = cjk.episodes;
+  }
+  if (cjk.index >= 0 && (index < 0 || cjk.index < index)) index = cjk.index;
+  // "全8集": the whole stated season, or the whole show when no season is stated
+  const cjkComplete = cjk.complete && episodes.length === 0;
+  return { seasons, episodes, index, cjkComplete };
+}
+
 export function parseSeries(name: string, start = 0): SeriesInfo {
   let hit: RuleHit | null = null;
   for (const rule of RULES) {
     hit = rule(name, start);
     if (hit) break;
   }
-  const seasons = uniqueSorted(hit?.seasons ?? []);
-  const episodes = uniqueSorted(hit?.episodes ?? []);
-  let index = hit?.index ?? -1;
+  const merged = withCjk(hit, name, start);
+  const { seasons, episodes } = merged;
+  let index = merged.index;
 
   const phrase = execFrom(COMPLETE_PHRASE, name, start);
   const bare = execFrom(COMPLETE_BARE, name, start) ?? execFrom(COMPLETE_BEFORE_TAGS, name, start);
   // anime "[Group] Show [Batch]": every episode of that show / cour, numbers not stated
   const batch = execFrom(BATCH, name, start);
   const batchOnly = batch !== null && seasons.length === 0 && episodes.length === 0;
-  const isComplete = phrase !== null || (bare !== null && seasons.length === 0) || batchOnly;
+  const isComplete =
+    phrase !== null ||
+    (bare !== null && seasons.length === 0) ||
+    batchOnly ||
+    (merged.cjkComplete && seasons.length === 0);
   const completeAt =
     phrase?.index ??
     (bare !== null && seasons.length === 0 ? bare.index : batchOnly ? batch.index : -1);
