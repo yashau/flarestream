@@ -75,6 +75,42 @@ describe("debrid library source", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("prepared, reads the listing before the meta, once; the search then reuses it", async () => {
+    let answer: () => void = () => {};
+    const listed = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const calls = mockFetch(async () => {
+      await listed;
+      return json({
+        success: true,
+        data: [
+          {
+            hash: H1,
+            name: "Breaking.Bad.S01.1080p.BluRay",
+            size: 9,
+            download_finished: true,
+            download_present: true,
+          },
+        ],
+      });
+    });
+    const { ctx } = testSourceCtx({
+      debrid: { provider: "torbox", apiKey: KEY },
+      libraryHashes: new Set(),
+    });
+    const source = make(null, ctx);
+    const prepared = source.prepare?.(SERIES_REQ);
+    // the listing is asked for at once, before any meta exists
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    const searched = source.search(SERIES_META, SERIES_REQ, AbortSignal.timeout(5000));
+    answer();
+    await prepared;
+    expect((await searched).map((r) => r.infoHash)).toEqual([H1]);
+    expect(calls).toHaveLength(1);
+    expect([...(ctx.libraryHashes ?? [])]).toEqual([H1]);
+  });
+
   it("reports every finished hash of the account, also from the cached listing", async () => {
     const calls = mockFetch(() =>
       json({

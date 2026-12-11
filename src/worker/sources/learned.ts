@@ -99,11 +99,33 @@ export function createLearnedLookup(
   };
 }
 
-export const createLearnedSource: SourceFactory<"learned"> = (_config, _secret, ctx, spec) => ({
-  id: spec.id,
-  search: async (meta, req) =>
-    ctx.learned ? ctx.learned.search(meta, req, LEARNED_SEARCH_LIMIT) : [],
-});
+/**
+ * Prepared (search-run.ts), the lookup by the request's own ids starts before the meta
+ * resolves; the search then adds what the meta's other ids find (an IMDb request's TMDB id).
+ */
+export const createLearnedSource: SourceFactory<"learned"> = (_config, _secret, ctx, spec) => {
+  let early: { keys: string; rows: Promise<SourceResult[]> } | null = null;
+  return {
+    id: spec.id,
+    async prepare(req) {
+      if (!ctx.learned || early) return;
+      const rows = ctx.learned.search(null, req, LEARNED_SEARCH_LIMIT);
+      early = { keys: mediaKeys(req, null).join(), rows };
+      await rows.catch(() => {});
+    },
+    async search(meta, req) {
+      if (!ctx.learned) return [];
+      if (!early) return ctx.learned.search(meta, req, LEARNED_SEARCH_LIMIT);
+      if (early.keys === mediaKeys(req, meta).join()) return early.rows;
+      const [first, more] = await Promise.all([
+        early.rows,
+        ctx.learned.search(meta, req, LEARNED_SEARCH_LIMIT),
+      ]);
+      const seen = new Set(first.map((r) => r.infoHash));
+      return [...first, ...more.filter((r) => !seen.has(r.infoHash))];
+    },
+  };
+};
 
 /** match rows for a release that matched the request */
 function matchesFor(c: Candidate, req: MediaRequest, keys: string[]): LearnedMatch[] {

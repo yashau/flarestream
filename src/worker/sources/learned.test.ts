@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { Candidate, SourceResult } from "../core/types.ts";
+import type { Candidate, MediaMeta, MediaRequest, SourceResult } from "../core/types.ts";
 import { MemoryLearnedStore } from "../db/learned-store.ts";
 import { engine } from "../engine/index.ts";
 import {
@@ -10,7 +10,8 @@ import {
   learnedEntries,
   mediaKeys,
 } from "./learned.ts";
-import { MOVIE_META, MOVIE_REQ, SERIES_META, SERIES_REQ } from "./test-ctx.ts";
+import { SOURCE_FACTORIES } from "./registry.ts";
+import { MOVIE_META, MOVIE_REQ, SERIES_META, SERIES_REQ, spec, testSourceCtx } from "./test-ctx.ts";
 
 const hash = (i: number) => i.toString(16).padStart(40, "0");
 function cand(
@@ -123,6 +124,40 @@ describe("learned lookup", () => {
       50,
     );
     expect(byTvdb).toHaveLength(2);
+  });
+
+  it("prepared, looks up by the request's ids before the meta, then adds the meta's ids", async () => {
+    const store = new MemoryLearnedStore();
+    await store.learnHashes(
+      learnedEntries([cand(1, "Breaking.Bad.S01E02.1080p")], SERIES_REQ, SERIES_META),
+      iso(NOW),
+      freshAfter(NOW),
+    );
+    // a row known only by the TMDB id (learned from a tmdb: request)
+    const tmdbOnly = { ...SERIES_REQ, imdbId: null, rawId: "tmdb:1396:1:2", tmdbId: 1396 };
+    await store.learnHashes(
+      learnedEntries([cand(2, "Breaking.Bad.S01E02.720p")], tmdbOnly, {
+        ...SERIES_META,
+        imdbId: null,
+      }),
+      iso(NOW),
+      freshAfter(NOW),
+    );
+    const lookup = createLearnedLookup(store);
+    const asked: (string | null)[] = [];
+    const counting = {
+      search: (meta: MediaMeta | null, req: MediaRequest, limit: number) => {
+        asked.push(meta ? "meta" : null);
+        return lookup.search(meta, req, limit);
+      },
+    };
+    const { ctx } = testSourceCtx({ learned: counting });
+    const source = SOURCE_FACTORIES.learned(spec({ kind: "learned" }), ctx);
+    await source.prepare?.(SERIES_REQ);
+    expect(asked).toEqual([null]);
+    const out = await source.search(SERIES_META, SERIES_REQ, AbortSignal.timeout(5000));
+    expect(out.map((r) => r.infoHash)).toEqual([hash(1), hash(2)]);
+    expect(asked).toEqual([null, "meta"]);
   });
 
   it("says which rows the search's debrid service was seen caching lately", async () => {

@@ -88,32 +88,51 @@ export const createDebridLibrarySource: SourceFactory<"debrid-library"> = (
   _secret,
   ctx,
   spec,
-) => ({
-  id: spec.id,
-  async search(meta, _req, signal) {
-    const account = ctx.debrid;
-    if (!account) return [];
-    const items = await loadLibrary(account, ctx.cache, {
+) => {
+  // prepared (search-run.ts), the listing is read while the meta resolves
+  let listing: Promise<LibraryItem[]> | null = null;
+  const load = (account: { provider: DebridProviderId; apiKey: string }, signal?: AbortSignal) =>
+    loadLibrary(account, ctx.cache, {
       fetch: ctx.fetch,
       signal,
       timeoutMs: config.timeoutMs ?? LIBRARY_DEFAULT_TIMEOUT_MS,
     });
-    // every hash the account holds, for the debrid tier (an indexer result whose library
-    // name didn't pass the title pre-match still ranks as in the library)
-    for (const i of items) ctx.libraryHashes?.add(i.hash);
-    return (
-      items
-        // a torrent with no video file (an ISO, a game) is never a stream
-        .filter((i) => i.videos !== 0 && titleMatches(i.name, meta))
-        .map((i): SourceResult => ({
-          infoHash: i.hash,
-          title: i.name,
-          sizeBytes: i.size,
-          seeders: null,
-          origin: LIBRARY_ORIGIN,
-          magnet: null,
-          downloadUrl: null,
-        }))
-    );
-  },
-});
+  return {
+    id: spec.id,
+    async prepare(_req, signal) {
+      if (!ctx.debrid || listing) return;
+      listing = load(ctx.debrid, signal);
+      await listing.catch(() => {});
+    },
+    search: async (meta, _req, signal) => {
+      const account = ctx.debrid;
+      if (!account) return [];
+      return matchLibrary(await (listing ?? load(account, signal)), meta, ctx.libraryHashes);
+    },
+  };
+};
+
+/** the listing's items that may be the title, as results; every hash goes to `libraryHashes` */
+function matchLibrary(
+  items: LibraryItem[],
+  meta: MediaMeta,
+  libraryHashes: Set<string> | undefined,
+): SourceResult[] {
+  // every hash the account holds, for the debrid tier (an indexer result whose library
+  // name didn't pass the title pre-match still ranks as in the library)
+  for (const i of items) libraryHashes?.add(i.hash);
+  return (
+    items
+      // a torrent with no video file (an ISO, a game) is never a stream
+      .filter((i) => i.videos !== 0 && titleMatches(i.name, meta))
+      .map((i): SourceResult => ({
+        infoHash: i.hash,
+        title: i.name,
+        sizeBytes: i.size,
+        seeders: null,
+        origin: LIBRARY_ORIGIN,
+        magnet: null,
+        downloadUrl: null,
+      }))
+  );
+}

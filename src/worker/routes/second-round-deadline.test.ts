@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { PreviewResult } from "@shared/api.ts";
 import type { Candidate, StremioStream } from "../core/types.ts";
 import { PARTIAL_CLIENT_MAX_AGE_S, STREAM_DEADLINE_MS } from "../deadline.ts";
-import { release, seedOwnAddon, slowHarness, timedGet } from "./deadline-fakes.ts";
+import { release, seedOwnAddon, slowHarness, streamTitles, timedGet } from "./deadline-fakes.ts";
 import { fakeEngine, INDEXER_SOURCE_ID, T0 } from "./test-fakes.ts";
 
 const round = vi.hoisted(() => ({ extra: [] as Candidate[] }));
@@ -26,7 +26,7 @@ const EXTRA = ["2160p", "1080p"].map((res, i) =>
     sizeBytes: 9_000_000_000 + i,
   }),
 );
-const titles = (streams: StremioStream[]) => streams.map((s) => s.description).sort();
+const titles = streamTitles;
 
 async function setup(checkMs: number) {
   round.extra = EXTRA.map((result) => ({

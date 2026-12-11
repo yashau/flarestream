@@ -84,6 +84,7 @@ import { TORZNAB_CAPS_CACHE_PREFIX } from "./sources/torznab.ts";
 import { YTS_CACHE_PREFIX } from "./sources/yts.ts";
 import { LINK_CACHE_PREFIX, type CachedLink } from "./debrid/common.ts";
 import { BUDGET_KV_PREFIX } from "./debrid/budget.ts";
+import { CHECK_ESTIMATE_PREFIX, type CheckTimeEntry } from "./check-estimate.ts";
 import { TORBOX_AVAILABILITY_PREFIX } from "./debrid/torbox.ts";
 import { sha256Hex } from "./lib/crypto.ts";
 import { META_CACHE_VERSION, type MetaCacheEntry } from "./meta/provider.ts";
@@ -548,6 +549,12 @@ const SOURCE_DATA: [string, unknown[], Record<string, string>][] = [
   [PAUSE_KEY, [{ until: 1 }], { "browse:mdblist:pause": "2f737c338d7b513f" }],
   // state kept across deploys (lib/deploy-cache.ts): TorBox uncached adds in the last hour
   [BUDGET_KV_PREFIX, [[1]], { "budget:v1:": "ecbc77bc88d616cd" }],
+  // the cache check's average request time per provider (check-estimate.ts)
+  [
+    CHECK_ESTIMATE_PREFIX,
+    [{ avgMs: 1, at: 1 } satisfies Full<CheckTimeEntry>],
+    { "check-ms:v1:": "78ada15f04312070" },
+  ],
   [
     FANART_CACHE_PREFIX,
     [

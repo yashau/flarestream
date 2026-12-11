@@ -8,7 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { StremioStream } from "../core/types.ts";
 import { PARTIAL_CLIENT_MAX_AGE_S, STREAM_DEADLINE_MS } from "../deadline.ts";
 import { FRESHNESS } from "../freshness.ts";
-import { release, seedOwnAddon, slowHarness, timedGet, type Slowness } from "./deadline-fakes.ts";
+import {
+  release,
+  seedOwnAddon,
+  slowHarness,
+  streamTitles,
+  timedGet,
+  type Slowness,
+} from "./deadline-fakes.ts";
 import { INDEXER_SOURCE_ID, T0 } from "./test-fakes.ts";
 
 const HASH_A = "a".repeat(40);
@@ -32,7 +39,7 @@ async function setup(s: Slowness) {
   return { h, get };
 }
 
-const titles = (b: Body) => b.streams.map((s) => s.description).sort();
+const titles = (b: Body) => streamTitles(b.streams);
 
 beforeEach(() => {
   vi.useFakeTimers({ now: T0 });
@@ -54,6 +61,13 @@ describe("stream route deadline", () => {
     const first = await get();
     expect(first.ms).toBeLessThanOrEqual(STREAM_DEADLINE_MS);
     expect(titles(first.body)).toEqual([FAST_A.title]);
+    // one info row says more may come: last, so autoplay never takes it over a stream
+    expect(first.body.streams).toHaveLength(2);
+    expect(first.body.streams[0]?.description).toBe(FAST_A.title);
+    expect(first.body.streams[1]?.description).toBe(
+      "More results are still loading\nReopen in about 15 s for the full list.",
+    );
+    expect(first.body.streams[1]?.behaviorHints?.bingeGroup).toBeUndefined();
     expect(first.body.cacheMaxAge).toBe(PARTIAL_CLIENT_MAX_AGE_S);
     expect(first.res.headers.get("cache-control")).toBe(
       `private, max-age=${PARTIAL_CLIENT_MAX_AGE_S}`,
@@ -104,7 +118,7 @@ describe("stream route deadline", () => {
     const first = await get();
     expect(first.ms).toBeLessThanOrEqual(STREAM_DEADLINE_MS);
     expect(first.body.streams).toHaveLength(1);
-    expect(first.body.streams[0]?.description).toMatch(/^Still searching\n/);
+    expect(first.body.streams[0]?.description).toMatch(/^First search for this episode\n/);
     expect(first.body.cacheMaxAge).toBe(PARTIAL_CLIENT_MAX_AGE_S);
 
     await first.background();

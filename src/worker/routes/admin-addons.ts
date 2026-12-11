@@ -12,6 +12,7 @@ import {
 } from "@shared/api.ts";
 import { DEFAULT_FILTERS, type FilterProfile } from "@shared/filters.ts";
 import { EMPTY_SUMMARY, type AccountRecord, type AddonRecord, type Repo } from "../db/repo.ts";
+import { coldKv } from "../lib/cold-kv.ts";
 import { EncryptionKeyError, newId, newToken } from "../lib/crypto.ts";
 import type { HonoEnv } from "../lib/env.ts";
 import { STREAM_DEADLINE_MS } from "../deadline.ts";
@@ -308,8 +309,10 @@ export function addonRoutes(sc: ServerCtx) {
     // per-stage timings (timings.ts) and the stream route's deadline (deadline.ts): admins only
     const timed = c.req.query("timings") === "1" || explain !== undefined;
     const deadline = c.req.query("deadline") === "1";
-    if ((explain || timed || deadline) && !isAdmin(c)) {
-      return apiError(c, 403, "explain, timings and deadline are for admins only");
+    // every KV cache bypassed (lib/cold-kv.ts): the stage times of a cold request
+    const cold = c.req.query("cold") === "1";
+    if ((explain || timed || deadline || cold) && !isAdmin(c)) {
+      return apiError(c, 403, "explain, timings, deadline and cold are for admins only");
     }
     const started = sc.now();
     const timings = timed ? new SearchTimings(() => sc.now(), started) : undefined;
@@ -320,7 +323,7 @@ export function addonRoutes(sc: ServerCtx) {
       addon,
       account: opened.account,
       req,
-      env: c.env,
+      env: cold ? { ...c.env, CACHE: coldKv() } : c.env,
       deps: sc.deps,
       origin: originOf(c),
       signal: c.req.raw.signal,

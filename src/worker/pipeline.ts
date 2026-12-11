@@ -31,37 +31,29 @@ import type {
   DebridFile,
   MediaMeta,
   MediaRequest,
-  ParsedRelease,
   RankHints,
   ResolveErrorCode,
   SourceResult,
   StremioStream,
 } from "./core/types.ts";
-import {
-  checkBatch,
-  checkBudget,
-  checkSpread,
-  likelyCached,
-  poolByRank,
-  secondRound,
-  type LanguageOf,
-} from "./check-select.ts";
+import { checkBatch, likelyCached, poolByRank, secondRound } from "./check-select.ts";
 import type { AddonRecord, Repo } from "./db/repo.ts";
 import { DebridError } from "./debrid/common.ts";
 import type { AppDeps } from "./deps.ts";
-import { limitLanguage } from "./engine/preferences.ts";
-import { debridTier, rankingLanguages } from "./engine/rank.ts";
-import { HASH_RESERVE_MS, RANK_MARGIN_MS, SECOND_ROUND_FACTOR, until } from "./deadline.ts";
+import { debridTier } from "./engine/rank.ts";
+import { checkStartBy, RANK_MARGIN_MS, SECOND_ROUND_FACTOR } from "./deadline.ts";
 import type { SearchExplain } from "./explain.ts";
 import { FRESHNESS, freshnessOf, type Freshness } from "./freshness.ts";
-import { keepPinned, pinnedFirst, withPinned } from "./pack-pin.ts";
+import { keepPinned, pinnedFirst } from "./pack-pin.ts";
+import { firstRound, knownFillsCaps, selectForCheck } from "./pass-select.ts";
 import { errorMessage, redact, type AppEnv } from "./lib/env.ts";
 import { cachedPool, poolCacheKey, type ServedPool } from "./pool-cache.ts";
 import { mergeDuplicates } from "./sources/merge.ts";
 import { collapseGroups, titleScore } from "./sources/same-release.ts";
-import { poolWithTwins, preCollapse } from "./sources/twins.ts";
+import { poolWithTwins } from "./sources/twins.ts";
 import type { SourceRun } from "./sources/run.ts";
-import { startSearch, type Pass, type PassResult } from "./search-run.ts";
+import { startSearch, type EarlyLook, type Pass, type PassResult } from "./search-run.ts";
+import type { SourcesStage } from "./sources/search.ts";
 import { approxSize, type SearchTimings } from "./timings.ts";
 import { REFILL_POOL_MAX, withLimits, withoutFailed, type StreamPool } from "./stream-pool.ts";
 
@@ -286,10 +278,36 @@ async function pinnedHash(input: SearchInput, meta: MediaMeta | null): Promise<s
   }
 }
 
+/**
+ * Steps 3-4 over the results found so far, before the cut (search-run.ts): whether what is
+ * known to play at once fills the addon's caps, and the hashes the first check round takes.
+ */
+async function lookEarly(
+  input: SearchInput,
+  meta: MediaMeta,
+  stage: SourcesStage,
+): Promise<EarlyLook> {
+  if (stage.results.length === 0) return { fills: false, hashes: [] };
+  const pinned = await pinnedHash(input, meta);
+  const sel = selectForCheck(input, meta, stage, pinned);
+  const known = new Map<string, Candidate>();
+  for (const c of sel.pre) {
+    const hash = c.result.infoHash?.toLowerCase();
+    if (hash && /^[0-9a-f]{40}$/.test(hash) && !known.has(hash)) {
+      known.set(hash, { ...c, infoHash: hash });
+    }
+  }
+  const first = firstRound([...known.values()], sel.spread, pinned, sel.budget);
+  return {
+    fills: knownFillsCaps(sel, input.addon.filters),
+    hashes: first.map((c) => c.infoHash),
+  };
+}
+
 async function searchPool(input: SearchInput): Promise<ServedPool> {
   const { env, useCache = true } = input;
   if (!useCache) {
-    const { pool, partial } = await startSearch(input, finishPass).early;
+    const { pool, partial } = await startSearch(input, finishPass, lookEarly).early;
     return { ...pool, fromCache: false, refreshing: false, partial };
   }
   const now = input.now ?? Date.now;
@@ -300,7 +318,7 @@ async function searchPool(input: SearchInput): Promise<ServedPool> {
     background: input.background,
     deadlineAt: input.deadlineAt,
     // shared by every request waiting on it, and may outlive this one: no caller signal
-    search: () => startSearch({ ...input, signal: undefined }, finishPass),
+    search: () => startSearch({ ...input, signal: undefined }, finishPass, lookEarly),
     bounds: (pool) => FRESHNESS[freshnessOf(pool.meta, now())],
     pinned: (meta) => pinnedHash(input, meta),
     merge: (fresh, previous) => mergePools(input, fresh, previous),
@@ -454,77 +472,21 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
     complete,
     checked: [],
   });
-  const results = stage.results;
-  // any result whose hash the account already holds, whichever source returned it
-  const inLibrary = (hash: string | null) =>
-    hash !== null && stage.libraryHashes.has(hash.toLowerCase());
-  const totalFound = results.length;
-  explain?.found(results);
+  const totalFound = stage.results.length;
+  explain?.found(stage.results);
   if (totalFound === 0) return empty();
 
-  // 3. parse + match (parsed releases are reused after hash resolution, keyed by title)
-  const matchStep = step("match");
-  const parsedByTitle = new Map<string, ParsedRelease>();
-  const parse = (title: string): ParsedRelease => {
-    let p = parsedByTitle.get(title);
-    if (!p) {
-      p = engine.parseRelease(title);
-      parsedByTitle.set(title, p);
-    }
-    return p;
-  };
-  const matching: Candidate[] = [];
-  results.forEach((result, i) => {
-    const parsed = parse(result.title);
-    if (!engine.matchesRequest(parsed, meta, req)) return;
-    // placeholder hash keeps candidates distinct until the real hash is known
-    const c: Candidate = {
-      infoHash: result.infoHash ?? `pending:${i}`,
-      result,
-      parsed,
-      cached: null,
-    };
-    if (inLibrary(result.infoHash)) c.inLibrary = true;
-    matching.push(c);
-  });
-  matchStep?.(`${totalFound} results, ${matching.length} match`);
-
-  // 4. the addon's filters (all but cachedOnly) and the same-release collapse, then what the
-  // cache check takes, best first by the addon's sort, skipping what its own caps could not
-  // show (check-select.ts); duplicates of one release count once (sources/twins.ts)
-  const preStep = step("prefilter");
-  const preProfile: FilterProfile = {
-    ...addon.filters,
-    cachedOnly: false,
-    maxPerResolution: 0,
-    maxPerSource: 0,
-    maxPerLanguage: 0,
-  };
-  const budget = checkBudget(account.provider);
-  const languageOf: LanguageOf = (c) =>
-    limitLanguage(rankingLanguages(c, meta), addon.filters.preferredLanguages);
-  let ranked: Candidate[] = [];
-  let spread = checkSpread([], budget, addon.filters, languageOf);
-  const share = (kept: Candidate[]) => {
-    ranked = engine.applyFilters(
-      kept,
-      { ...preProfile, maxResults: kept.length },
-      req,
-      meta,
-      stage.hints,
-    );
-    spread = checkSpread(ranked, budget, addon.filters, languageOf);
-    return [...spread.taken, ...spread.riding];
-  };
-  // the pack this person last played for the show rides past the caps (pack-pin.ts)
+  // 3-4. parse + match, the addon's filters, what the cache check takes (pass-select.ts)
   const pinned = await pinnedHash(input, meta);
-  const pre = withPinned(preCollapse(matching, share, budget), matching, pinned);
-  explain?.prefiltered(matching, pre, preProfile, req, meta, spread.cut);
-  preStep?.(`${pre.length} to check`);
+  const sel = selectForCheck(input, meta, stage, pinned, { explain, step });
+  const { matching, pre, ranked, spread, budget, languageOf, parse, inLibrary } = sel;
 
-  // 5. info hashes (by the deadline: what time is left before the cache check's share)
+  // 5. info hashes (by the deadline: what time is left before the cache check must start)
+  const answerBy = pass.answerBy ?? (dueAt === null ? null : dueAt - RANK_MARGIN_MS);
   const hashMs =
-    dueAt === null ? HASH_BUDGET_MS : Math.min(HASH_BUDGET_MS, dueAt - now() - HASH_RESERVE_MS);
+    answerBy === null
+      ? HASH_BUDGET_MS
+      : Math.min(HASH_BUDGET_MS, checkStartBy(answerBy, pass.checkMs) - now());
   const unhashed = pre.filter((c) => !c.result.infoHash).length;
   if (hashMs < HASH_BUDGET_MS && unhashed > 0) complete = false;
   let resolved: SourceResult[];
@@ -560,26 +522,27 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
     return { ...out, pool: { ...out.pool, totalFound, matched } };
   }
 
-  // 6. debrid availability + file selection
+  // 6. debrid availability + file selection; by the deadline, every answer in by `answerBy`
+  // is used and the hashes still unanswered settle as unknown (settleUnanswered)
   let fileMs = 0;
+  const unanswered = new Set<string>();
   /** listed files hold nothing for the request (a pack of other episodes): hash -> file count */
   const noFile = new Map<string, number>();
-  const check = async (list: Candidate[], round: number): Promise<boolean | null> => {
+  /** "all": every hash answered; "some": not all in time; false: the check failed */
+  const check = async (list: Candidate[], round: number): Promise<"all" | "some" | false> => {
     const checkStep = step(`check:${round}`);
-    const fresh = pass.check.unknown(list.map((c) => c.infoHash));
+    const hashes = list.map((c) => c.infoHash);
+    const fresh = pass.check.unknown(hashes);
     try {
-      const asked = pass.check.ask(list.map((c) => c.infoHash));
-      const avail =
-        dueAt === null ? await asked : await until(asked, dueAt - RANK_MARGIN_MS, now, null);
-      if (!avail) {
-        checkStep?.(`${list.length} hashes (${fresh} new), no answer in time`);
-        return null;
-      }
+      const { answers: avail, complete: all } = await pass.check.ask(hashes, answerBy);
       const selecting = now();
       let files = 0;
       for (const c of list) {
         const a = avail.get(c.infoHash);
-        if (!a) continue;
+        if (!a) {
+          if (!all) unanswered.add(c.infoHash);
+          continue;
+        }
         c.cached = a.cached;
         if (a.files && a.files.length > 0) {
           files += a.files.length;
@@ -597,15 +560,10 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
         }
       }
       fileMs += now() - selecting;
-      checkStep?.(
-        checkDetail(
-          list,
-          fresh,
-          files,
-          input.timings ? approxSize(JSON.stringify([...avail]).length) : "",
-        ),
-      );
-      return true;
+      const size = input.timings ? approxSize(JSON.stringify([...avail]).length) : "";
+      const late = all ? "" : `, ${list.length - avail.size} not answered in time`;
+      checkStep?.(`${checkDetail(list, fresh, files, size)}${late}`);
+      return all ? "all" : "some";
     } catch (err) {
       checkStep?.("failed");
       warn("debrid availability check failed", err);
@@ -614,15 +572,13 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
     }
   };
   // within the budget: the pinned pack, the picks best first, then the likely-cached ones
-  const riding = new Set(spread.riding.map((c) => c.infoHash.toLowerCase()));
-  const place = (c: Candidate) => (c.infoHash === pinned ? 0 : riding.has(c.infoHash) ? 2 : 1);
-  const first = [...candidates].sort((a, b) => place(a) - place(b)).slice(0, budget);
+  const first = firstRound(candidates, spread, pinned, budget);
   const batch = checkBatch(account.provider);
   const firstAt = now();
   const answered1 = await check(first, 1);
   const firstMs = now() - firstAt;
-  if (answered1 === null) complete = false;
-  if (answered1 && batch !== null) {
+  if (answered1 === "some") complete = false;
+  if (answered1 === "all" && batch !== null) {
     // places the uncached left open under the caps: one more request, best first
     const extra = secondRound(
       ranked,
@@ -642,8 +598,8 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
     });
     // by the deadline it runs only when it fits (it is no bigger than the first round)
     const fits =
-      dueAt === null ||
-      dueAt - now() - RANK_MARGIN_MS >= firstMs * SECOND_ROUND_FACTOR ||
+      answerBy === null ||
+      answerBy - now() >= firstMs * SECOND_ROUND_FACTOR ||
       pass.check.unknown(extra.map((c) => c.infoHash)) === 0;
     if (extra.length > 0 && !fits) {
       complete = false;
@@ -659,11 +615,11 @@ export async function finishPass(input: SearchInput, pass: Pass): Promise<PassRe
       const ok = await check(extra, 2);
       if (ok) candidates.push(...extra);
       else debridIssue = answered;
-      if (ok === null) complete = false;
+      if (ok === "some") complete = false;
     }
   }
   if (fileMs > 0) input.timings?.add(`${pass.name}/select-files`, now() - fileMs, now(), "CPU");
-  if (answered1 === null) settleUnanswered(candidates, addon.filters.cachedOnly);
+  if (unanswered.size > 0) settleUnanswered(candidates, addon.filters.cachedOnly, unanswered);
   explain?.checked(candidates);
   // a torrent whose listed files hold nothing for the request never plays: not served, not learned
   if (noFile.size > 0) {
@@ -695,14 +651,15 @@ function checkDetail(list: Candidate[], fresh: number, files: number, size: stri
 }
 
 /**
- * The cache check did not answer before the deadline: a release a source or the learned
- * database said is cached counts as cached; with cachedOnly the unknown rest is left out
- * (the full search, still running, checks them for the next request).
+ * The cache check did not answer `unanswered` before the deadline: a release in the account's
+ * library (a finished download: it plays at once) or one a source or the learned database
+ * said is cached counts as cached; with cachedOnly the unknown rest is left out (the full
+ * search, still running, checks them for the next request).
  */
-function settleUnanswered(candidates: Candidate[], cachedOnly: boolean) {
+function settleUnanswered(candidates: Candidate[], cachedOnly: boolean, unanswered: Set<string>) {
   for (let i = candidates.length - 1; i >= 0; i--) {
     const c = candidates[i] as Candidate;
-    if (c.cached !== null || c.inLibrary === true) continue;
+    if (!unanswered.has(c.infoHash) || c.cached !== null) continue;
     if (likelyCached(c)) c.cached = true;
     else if (cachedOnly) candidates.splice(i, 1);
   }

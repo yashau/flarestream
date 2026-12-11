@@ -71,8 +71,12 @@ export type StreamNotice =
   | { kind: "debrid"; code: ResolveErrorCode; provider: DebridProviderId }
   | { kind: "filtered"; found: number }
   | { kind: "not-found" }
-  /** the search was cut short by the deadline before anything was found; it goes on */
-  | { kind: "searching" }
+  /**
+   * the search was cut short by the deadline (the title's first search); it goes on. Alone:
+   * nothing found yet. `more`: the row after a cut-short list (more may come). `movie`: the
+   * request was a movie, not an episode.
+   */
+  | { kind: "searching"; more?: boolean; movie?: boolean }
   | { kind: "no-account" }
   | { kind: "disabled" };
 
@@ -90,13 +94,15 @@ export function searchNotice(out: {
   provider: DebridProviderId;
   /** cut short by the deadline: an empty list means "not yet", not "nothing" */
   partial?: boolean;
+  /** the request was a movie (the texts say "movie", not "episode") */
+  movie?: boolean;
 }): StreamNotice | null {
   const { debridIssue: code, provider } = out;
   if (code && (out.streams === 0 || BLOCKING_CODES.has(code))) {
     return { kind: "debrid", code, provider };
   }
   if (out.streams > 0) return null;
-  if (out.partial) return { kind: "searching" };
+  if (out.partial) return { kind: "searching", ...(out.movie ? { movie: true } : {}) };
   return out.found > 0 ? { kind: "filtered", found: out.found } : { kind: "not-found" };
 }
 
@@ -124,11 +130,13 @@ function noticeText(n: StreamNotice): [string, string, StatusVideo] {
         "notFound",
       ];
     case "searching":
-      return [
-        "Still searching",
-        "The sources are slow right now. Reopen this title in a few seconds.",
-        "busy",
-      ];
+      return n.more
+        ? ["More results are still loading", "Reopen in about 15 s for the full list.", "busy"]
+        : [
+            `First search for this ${n.movie ? "movie" : "episode"}`,
+            "It keeps running in the background. Go back and reopen it in about 15 s for the full list.",
+            "busy",
+          ];
     case "filtered":
       return [
         "All streams filtered out",

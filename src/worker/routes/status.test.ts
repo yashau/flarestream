@@ -77,6 +77,15 @@ describe("searchNotice", () => {
     expect(searchNotice({ ...base, found: 37 })).toEqual({ kind: "filtered", found: 37 });
   });
 
+  it("says a cut-short search is still going (for movies too), only when it found nothing yet", () => {
+    expect(searchNotice({ ...base, partial: true })).toEqual({ kind: "searching" });
+    expect(searchNotice({ ...base, partial: true, movie: true })).toEqual({
+      kind: "searching",
+      movie: true,
+    });
+    expect(searchNotice({ ...base, streams: 2, partial: true })).toBeNull();
+  });
+
   it("stays quiet when there are streams and the account is fine", () => {
     expect(searchNotice({ ...base, streams: 3, found: 10 })).toBeNull();
     // a passing availability hiccup with streams left is not worth a row
@@ -129,6 +138,22 @@ describe("noticeStream", () => {
       expect(s.name.startsWith("FlareStream\n")).toBe(true);
       // never a binge group: autoplay of the next episode must not pick a status row
       expect(s.behaviorHints?.bingeGroup).toBeUndefined();
+    }
+  });
+
+  it("says a cut-short first search goes on, and when to reopen", () => {
+    expect(row({ kind: "searching" }).description).toBe(
+      "First search for this episode\nIt keeps running in the background. Go back and reopen it in about 15 s for the full list.",
+    );
+    expect(row({ kind: "searching", movie: true }).description).toMatch(
+      /^First search for this movie\n/,
+    );
+    expect(row({ kind: "searching", more: true }).description).toBe(
+      "More results are still loading\nReopen in about 15 s for the full list.",
+    );
+    for (const n of [{ kind: "searching" }, { kind: "searching", more: true }] as const) {
+      expect(row(n).name).toBe("FlareStream\nℹ️ Info");
+      expect(row(n).url).toBe(`${O}${STATUS_VIDEOS.busy}`);
     }
   });
 

@@ -4,7 +4,8 @@
  * helper that moves the clock until the answer is out. Only imported by *.test.ts files.
  */
 import { vi } from "vite-plus/test";
-import type { Availability, SourceResult } from "../core/types.ts";
+import { LIBRARY_SOURCE_ID } from "@shared/sources.ts";
+import type { Availability, SourceResult, StremioStream } from "../core/types.ts";
 import type { SourceRecord } from "../db/source-store.ts";
 import {
   harness,
@@ -15,6 +16,13 @@ import {
   T0,
   TEST_ORIGIN,
 } from "./test-fakes.ts";
+
+/** the descriptions of the real streams (status rows left out), sorted */
+export const streamTitles = (streams: StremioStream[]) =>
+  streams
+    .filter((s) => !s.url?.includes("/status/"))
+    .map((s) => s.description)
+    .sort();
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -32,6 +40,11 @@ export interface Slowness {
   checkMs?: number;
   /** which hashes are cached (default: all) */
   cached?: (hash: string) => boolean;
+  /**
+   * The account's debrid library: its listing takes `ms` from when it is started (by
+   * `prepare` at the request's arrival, else by the search) and holds `results`.
+   */
+  library?: { ms: number; results: SourceResult[] };
 }
 
 export function sourceRecord(id: string, name: string, position: number): SourceRecord {
@@ -126,6 +139,25 @@ export function slowHarness(s: Slowness) {
   });
   const original = h.integ.factories.createSource.bind(h.integ.factories);
   h.integ.factories.createSource = (spec, ctx) => {
+    const library = s.library;
+    if (spec.id === LIBRARY_SOURCE_ID && library) {
+      let listing: Promise<SourceResult[]> | null = null;
+      const list = () => {
+        listing ??= sleep(library.ms).then(() => library.results.map((r) => ({ ...r })));
+        return listing;
+      };
+      return {
+        id: spec.id,
+        prepare: async () => {
+          await list();
+        },
+        search: async () => {
+          const items = await list();
+          for (const r of items) if (r.infoHash) ctx.libraryHashes?.add(r.infoHash);
+          return items;
+        },
+      };
+    }
     const src = s.sources.find((x) => x.id === spec.id);
     if (!src) return original(spec, ctx);
     return {
