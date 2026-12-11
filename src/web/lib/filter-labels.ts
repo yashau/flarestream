@@ -126,8 +126,9 @@ export const SEASON_PACK_INFO: Record<SeasonPackMode, Explained> = {
  */
 export const DEBRID_TIERS_NOTE =
   "Whatever the order, streams the person's debrid account can play now always come first: " +
-  `torrents already in their ${LIBRARY_SERVICES} library, then cached ones, then the rest. ` +
-  "This order applies within each of those groups.";
+  `cached torrents and those already in their ${LIBRARY_SERVICES} library, then the rest. ` +
+  'This order applies within each of those groups; add "In your library" to rank library ' +
+  "torrents above other cached ones.";
 
 /** What each sort key does when it is ranked. */
 export const SORT_KEY_INFO: Record<SortKey, Explained> = {
@@ -155,6 +156,10 @@ export const SORT_KEY_INFO: Record<SortKey, Explained> = {
   channels: {
     title: "Audio channels",
     description: "More channels first (7.1 → 5.1 → 2.0), or the preferred channels' order.",
+  },
+  library: {
+    title: "In your library",
+    description: `Torrents already in the person's ${LIBRARY_SERVICES} library first.`,
   },
   bitrate: {
     title: "Bitrate",

@@ -385,7 +385,7 @@ function slim(c: Candidate): Candidate {
 
 /**
  * Final filter + rank into the pool (the addon's limits are applied when serving); the
- * engine ranks by debrid tier first (in the library, cached, unknown, not cached), then by
+ * engine ranks by debrid tier first (cached or in the library, unknown, not cached), then by
  * the addon's sort (engine/rank.ts DEBRID_TIERS_FIRST). Second dedupe pass: the same file /
  * release under different hashes (same-release.ts); the other torrents of a release stay in
  * the pool as hidden backups (sources/twins.ts).

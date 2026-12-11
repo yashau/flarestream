@@ -143,13 +143,13 @@ inside an overall budget). A failing source is a warning, never a failed search.
 merged by info hash, and releases with the same title and size are collapsed. Manage sources
 under **Sources**; a template or addon can limit which ones it uses.
 
-| Kind                    | Sources                                                                                                                                                                                                        |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 🧠 Built in, always on  | **Learned hashes** (releases matched in earlier searches and plays, kept in D1, forgotten after 180 days unseen); **Debrid library** (what is already in the playing addon's own debrid account, listed first) |
-| 🏠 Self-hosted or yours | **Torznab**, **Stremio addon**, **Zilean**, **Shared torrent database**                                                                                                                                        |
-| 🌐 Public, no account   | **YTS**, **EZTV**, **Knaben**, **Torrents-CSV**, **Rutor**                                                                                                                                                     |
-| 🎌 Anime                | **AnimeTosho**, **nekoBT**, **TokyoTosho**, **SeaDex**                                                                                                                                                         |
-| 📋 Hash lists           | **DMM hash lists** (needs the Workers Paid plan)                                                                                                                                                               |
+| Kind                    | Sources                                                                                                                                                                                                              |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 🧠 Built in, always on  | **Learned hashes** (releases matched in earlier searches and plays, kept in D1, forgotten after 180 days unseen); **Debrid library** (what is already in the playing addon's own debrid account, ranked like cached) |
+| 🏠 Self-hosted or yours | **Torznab**, **Stremio addon**, **Zilean**, **Shared torrent database**                                                                                                                                              |
+| 🌐 Public, no account   | **YTS**, **EZTV**, **Knaben**, **Torrents-CSV**, **Rutor**                                                                                                                                                           |
+| 🎌 Anime                | **AnimeTosho**, **nekoBT**, **TokyoTosho**, **SeaDex**                                                                                                                                                               |
+| 📋 Hash lists           | **DMM hash lists** (needs the Workers Paid plan)                                                                                                                                                                     |
 
 <details>
 <summary><b>Source details</b>: what each one reads, and what it needs</summary>
