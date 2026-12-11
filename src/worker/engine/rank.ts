@@ -1,6 +1,6 @@
 /**
  * Ranking: one numeric score per sort key (higher = better), compared in `profile.sort` order,
- * behind the fixed debrid tier (in the library, cached, unknown, not cached). */
+ * behind the fixed debrid tier (cached or in the library, unknown, not cached). */
 import type { Candidate, MediaMeta, RankHints } from "../core/types.ts";
 import type { AudioTag, FilterProfile, SortKey } from "@shared/filters.ts";
 import { RESOLUTIONS, SOURCES } from "@shared/filters.ts";
@@ -33,23 +33,32 @@ const AUDIO_SCORE: Record<AudioTag, number> = {
   mp3: 1,
 };
 
+/** a release in the person's library plays at once: it scores as cached, never above */
 function cachedScore(c: Candidate): number {
-  return c.cached === true ? 2 : c.cached === null ? 1 : 0;
+  return debridTier(c);
+}
+
+/** the opt-in "library" sort key: already in the person's debrid account first */
+function libraryScore(c: Candidate): number {
+  return c.inLibrary === true ? 1 : 0;
 }
 
 /**
  * Owner rule: what the person's debrid account can play now always comes first, whatever the
  * profile's sort says. The tier is a fixed key ahead of the profile's keys (stored templates
  * are not changed), so the profile's own order applies within each tier.
+ *
+ * Library releases share the cached tier (owner: ranking follows the sort): they rank above
+ * other cached releases only when the profile's sort names the "library" key.
  */
 export const DEBRID_TIERS_FIRST = true;
 
 /**
- * 3 already in the account's library, 2 cached on the debrid service, 1 unknown (e.g.
+ * 2 cached on the debrid service or already in the account's library, 1 unknown (e.g.
  * Real-Debrid, which can't tell before playing), 0 not cached.
  */
 export function debridTier(c: Pick<Candidate, "cached" | "inLibrary">): number {
-  if (c.inLibrary === true) return 3;
+  if (c.inLibrary === true) return 2;
   return c.cached === true ? 2 : c.cached === null ? 1 : 0;
 }
 
@@ -166,6 +175,7 @@ export function scorers(
 ): Record<SortKey, Scorer> {
   return {
     cached: cachedScore,
+    library: libraryScore,
     resolution: (c) => RESOLUTIONS.length - RESOLUTIONS.indexOf(c.parsed.resolution),
     source: (c) =>
       withPreference(
@@ -229,7 +239,7 @@ export function automaticKeys(profile: FilterProfile): SortKey[] {
  * Profile sort keys that tier releases by debrid availability; the original-language rule goes
  * below them (and below the fixed debrid tier).
  */
-const DEBRID_TIER_KEYS: readonly SortKey[] = ["cached"];
+const DEBRID_TIER_KEYS: readonly SortKey[] = ["cached", "library"];
 
 /**
  * The debrid tier (DEBRID_TIERS_FIRST), then the profile's sort keys, plus the preferred-group

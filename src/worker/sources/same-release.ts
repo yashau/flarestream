@@ -129,7 +129,11 @@ function fileKey(c: Collapsible): string | null {
   return name ? `${name}|${f.sizeBytes}` : null;
 }
 
-/** in the account's library, then cached, unknown, not cached (engine/rank.ts debridTier) */
+/**
+ * Which twin of one release is kept: in the account's library (plays without adding a torrent),
+ * then cached, unknown, not cached. Picks among copies of the same release only; ranking
+ * against other releases follows the addon's sort (engine/rank.ts).
+ */
 const rank = (c: Collapsible) =>
   c.inLibrary ? 3 : c.cached === true ? 2 : c.cached === null ? 1 : 0;
 

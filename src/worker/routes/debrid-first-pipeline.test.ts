@@ -1,7 +1,8 @@
 /**
  * End to end through the stream route: what the person's debrid account can play now comes
- * first (in the library, then cached, then the rest) whatever the addon's sort, and one
- * release from the debrid library, an indexer and the learned database is one stream.
+ * first (cached or in the library, then the rest) whatever the addon's sort, library torrents
+ * rank above other cached ones only when the sort names "library", and one release from the
+ * debrid library, an indexer and the learned database is one stream.
  */
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { DEFAULT_FILTERS, type FilterProfile } from "@shared/filters.ts";
@@ -130,15 +131,26 @@ async function setup(provider: "torbox" | "realdebrid", filters: FilterProfile) 
 const hashOf = (s: StremioStream) => s.url.split("/play/")[1]?.slice(0, 40);
 
 describe("debrid tiers first, one stream per release", () => {
-  // the sort never names "cached": resolution, then size
+  // the sort never names "cached": resolution, then source, then size
   const filters: FilterProfile = {
     ...DEFAULT_FILTERS,
     cachedOnly: false,
-    sort: ["resolution", "size"],
+    sort: ["resolution", "source", "size"],
   };
+  // the opt-in key: library torrents first among those the account plays now
+  const libraryFirst: FilterProfile = { ...filters, sort: ["library", ...filters.sort] };
 
-  it("TorBox: library, then cached, then uncached; the library release once, marked", async () => {
-    const { body, calls } = await setup("torbox", filters);
+  it("TorBox: library torrents follow the sort among cached ones, still marked", async () => {
+    const { body } = await setup("torbox", filters);
+    // 1080p WEB-DL (cached), 1080p HDTV (library), 720p (library), then uncached
+    expect(body.streams.map(hashOf)).toEqual([CACHED, LIB_ODD, LIB, UNCACHED]);
+    expect(body.streams[0]?.description).not.toContain(LIBRARY_NOTE);
+    expect(body.streams[1]?.description).toContain(LIBRARY_NOTE);
+    expect(body.streams[2]?.description).toContain(LIBRARY_NOTE);
+  });
+
+  it("TorBox, library key: library, then cached, then uncached; the library release once", async () => {
+    const { body, calls } = await setup("torbox", libraryFirst);
     expect(body.streams.map(hashOf)).toEqual([LIB_ODD, LIB, CACHED, UNCACHED]);
 
     // the library release: one stream from three sources (and its learned twin hidden)
@@ -162,7 +174,7 @@ describe("debrid tiers first, one stream per release", () => {
 
   it("TorBox cached-only: a library torrent the service reports uncached still shows", async () => {
     const { body } = await setup("torbox", { ...filters, cachedOnly: true });
-    expect(body.streams.map(hashOf)).toEqual([LIB_ODD, LIB, CACHED]);
+    expect(body.streams.map(hashOf)).toEqual([CACHED, LIB_ODD, LIB]);
   });
 
   it("Real-Debrid (no availability API): library torrents first, then the rest", async () => {
@@ -173,8 +185,8 @@ describe("debrid tiers first, one stream per release", () => {
     expect(calls.map((c) => c.url.pathname)).toEqual(["/rest/1.0/torrents"]);
   });
 
-  it("is built in: a template that picks only the indexer still gets the library tier", async () => {
-    const { body } = await setup("torbox", { ...filters, sources: [INDEXER_SOURCE_ID] });
+  it("is built in: a template that picks only the indexer still knows the library", async () => {
+    const { body } = await setup("torbox", { ...libraryFirst, sources: [INDEXER_SOURCE_ID] });
     expect(body.streams.map(hashOf)).toEqual([LIB_ODD, LIB, CACHED, UNCACHED]);
     expect(body.streams[1]?.description).toContain(LIBRARY_SOURCE_NAME);
   });

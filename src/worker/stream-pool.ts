@@ -35,7 +35,7 @@ export interface StreamPool {
    * best first, and at most one of them is served
    */
   groups: number[];
-  /** debrid tier of each candidate (same order; engine/rank.ts debridTier: 3 library … 0) */
+  /** debrid tier of each candidate (same order; engine/rank.ts debridTier: 2 cached or library … 0) */
   tiers: number[];
   /** source results before any filtering */
   totalFound: number;

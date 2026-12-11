@@ -1,6 +1,6 @@
 /**
- * The debrid tier ahead of every profile's sort: in the account's library, then cached, then
- * unknown, then not cached; the profile's own keys order each tier.
+ * The debrid tier ahead of every profile's sort: cached or in the account's library, then
+ * unknown, then not cached; the profile's own keys order each tier ("library" is opt-in).
  */
 import { describe, expect, it } from "vite-plus/test";
 import type { Candidate, FormatContext } from "../core/types.ts";
@@ -14,29 +14,68 @@ const M = "Inception.2010";
 const inLibrary = (c: Candidate): Candidate => ({ ...c, inLibrary: true });
 
 describe("debrid tier", () => {
-  it("scores library, cached, unknown, not cached", () => {
-    expect(debridTier({ cached: false, inLibrary: true })).toBe(3);
+  it("scores cached or in the library, unknown, not cached", () => {
+    expect(debridTier({ cached: false, inLibrary: true })).toBe(2);
     expect(debridTier({ cached: true })).toBe(2);
     expect(debridTier({ cached: null })).toBe(1);
     expect(debridTier({ cached: false })).toBe(0);
   });
 
-  it("puts library, then cached, then the rest first whatever the sort, sorted within", () => {
-    const pool = [
-      candidate(`${M}.2160p.BluRay-UNCACHED`, { cached: false }),
-      candidate(`${M}.2160p.BluRay-UNKNOWN`, { cached: null }),
-      candidate(`${M}.720p.BluRay-CACHED720`, { cached: true }),
-      candidate(`${M}.1080p.BluRay-CACHED1080`, { cached: true }),
-      inLibrary(candidate(`${M}.720p.BluRay-LIB`, { cached: null })),
-    ];
-    // the sort doesn't name "cached" at all
+  const pool = () => [
+    candidate(`${M}.2160p.BluRay-UNCACHED`, { cached: false }),
+    candidate(`${M}.2160p.BluRay-UNKNOWN`, { cached: null }),
+    candidate(`${M}.720p.BluRay-CACHED720`, { cached: true }),
+    candidate(`${M}.1080p.BluRay-CACHED1080`, { cached: true }),
+    inLibrary(candidate(`${M}.720p.BluRay-LIB`, { cached: null })),
+  ];
+
+  it("puts cached and library, then the rest first whatever the sort, sorted within", () => {
+    // the sort doesn't name "cached" at all; being in the library ranks nothing first
     const p = profile({ cachedOnly: false, sort: ["resolution"] });
-    expect(titles(applyFilters(pool, p, movieReq, movieMeta))).toEqual([
+    expect(titles(applyFilters(pool(), p, movieReq, movieMeta))).toEqual([
+      `${M}.1080p.BluRay-CACHED1080`,
+      `${M}.720p.BluRay-CACHED720`,
+      `${M}.720p.BluRay-LIB`,
+      `${M}.2160p.BluRay-UNKNOWN`,
+      `${M}.2160p.BluRay-UNCACHED`,
+    ]);
+  });
+
+  it("follows the sort: a better cached release outranks a library one", () => {
+    const p = profile({ cachedOnly: false, sort: ["cached", "resolution", "source", "size"] });
+    const lib = inLibrary(candidate(`${M}.1080p.WEB-DL-LIB`, { cached: true }));
+    const uhd = candidate(`${M}.2160p.WEB-DL-UHD`, { cached: true });
+    expect(titles(applyFilters([lib, uhd], p, movieReq, movieMeta))).toEqual([
+      `${M}.2160p.WEB-DL-UHD`,
+      `${M}.1080p.WEB-DL-LIB`,
+    ]);
+  });
+
+  it("ranks library releases first among cached ones when the sort names library", () => {
+    const p = profile({ cachedOnly: false, sort: ["library", "resolution"] });
+    expect(titles(applyFilters(pool(), p, movieReq, movieMeta))).toEqual([
       `${M}.720p.BluRay-LIB`,
       `${M}.1080p.BluRay-CACHED1080`,
       `${M}.720p.BluRay-CACHED720`,
       `${M}.2160p.BluRay-UNKNOWN`,
       `${M}.2160p.BluRay-UNCACHED`,
+    ]);
+    // where the person places it: below resolution, it only breaks resolution ties
+    const below = profile({ cachedOnly: false, sort: ["resolution", "library"] });
+    expect(titles(applyFilters(pool(), below, movieReq, movieMeta)).slice(0, 3)).toEqual([
+      `${M}.1080p.BluRay-CACHED1080`,
+      `${M}.720p.BluRay-LIB`,
+      `${M}.720p.BluRay-CACHED720`,
+    ]);
+  });
+
+  it("scores a library torrent the service reports uncached as cached on the cached key", () => {
+    const p = profile({ cachedOnly: false, sort: ["cached", "resolution"] });
+    const lib = inLibrary(candidate(`${M}.2160p.BluRay-LIB`, { cached: false }));
+    const cached = candidate(`${M}.1080p.BluRay-CACHED`, { cached: true });
+    expect(titles(applyFilters([cached, lib], p, movieReq, movieMeta))).toEqual([
+      `${M}.2160p.BluRay-LIB`,
+      `${M}.1080p.BluRay-CACHED`,
     ]);
   });
 
