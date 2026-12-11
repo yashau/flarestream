@@ -19,6 +19,8 @@
  * Deadline (deadline.ts): a request with one never waits past it. A miss answers with the
  * search's early pool (search-run.ts); when that was cut short it is served as partial and
  * the full search goes on in the background, storing the complete pool for the next request.
+ * (Until the deadline it may still be the complete pool, unless the early one is meant to go
+ * at once: what is known cached already fills the addon's caps.)
  * A degraded refresh (empty, or with warnings: a source failed) never wipes a good list: its
  * new results are merged into the previous ones, or the previous list is kept.
  */
@@ -26,7 +28,7 @@ import type { FilterProfile } from "@shared/filters.ts";
 import { msLeft, SERVE_MARGIN_MS } from "./deadline.ts";
 import { FRESH_WAIT_MS, type FreshnessBounds } from "./freshness.ts";
 import { sha256Hex } from "./lib/crypto.ts";
-import type { SearchRun } from "./search-run.ts";
+import type { EarlyPool, SearchRun } from "./search-run.ts";
 import { poolHashes, type StreamPool } from "./stream-pool.ts";
 
 /**
@@ -180,7 +182,7 @@ export type ServedPool = StreamPool & {
 /** A refresh under way: the pool it stores, and the one to answer with by the deadline. */
 interface Refresh {
   stored: Promise<StreamPool>;
-  early: Promise<{ pool: StreamPool; partial: boolean }>;
+  early: Promise<EarlyPool>;
 }
 
 /** searches running in this isolate, by key (concurrent requests share one) */
@@ -255,7 +257,7 @@ async function answerMiss(ctx: PoolCacheContext, running: Refresh): Promise<Serv
     return { ...(await running.stored), fromCache: false, refreshing: false };
   }
   // another request may have started this search earlier: it may be done by now
-  const done = await within(running.stored, waitLeft(ctx));
+  const done = await within(running.stored, early.now ? 0 : waitLeft(ctx));
   if (done) return { ...done.value, fromCache: false, refreshing: false };
   ctx.background?.(() => running.stored);
   return { ...early.pool, fromCache: false, refreshing: true, partial: true };

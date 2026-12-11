@@ -110,7 +110,14 @@ export interface SearchRun {
   /** the complete pool (all sources, all checks): the one to store */
   full: Promise<StreamPool>;
   /** the pool to answer with, by the deadline when there is one */
-  early: Promise<{ pool: StreamPool; partial: boolean }>;
+  early: Promise<EarlyPool>;
+}
+
+export interface EarlyPool {
+  pool: StreamPool;
+  partial: boolean;
+  /** answer with it at once (what is known cached fills the caps): no wait for the full pool */
+  now?: boolean;
 }
 
 /**
@@ -305,7 +312,13 @@ export function startSearch(input: SearchInput, finish: FinishPass, look?: LookE
         complete: cut.complete,
         explain: input.explain,
       });
-      if (!res.complete) return { pool: res.pool, partial: true };
+      if (!res.complete) {
+        return {
+          pool: res.pool,
+          partial: true,
+          ...(cut.answerBy !== undefined ? { now: true } : {}),
+        };
+      }
       learnFrom(input, res.checked, m.meta, now);
       setFull(Promise.resolve(res.pool));
       return { pool: res.pool, partial: false };

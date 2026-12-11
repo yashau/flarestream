@@ -651,14 +651,15 @@ function checkDetail(list: Candidate[], fresh: number, files: number, size: stri
 }
 
 /**
- * The cache check did not answer `unanswered` before the deadline: a release a source or the
- * learned database said is cached counts as cached; with cachedOnly the unknown rest is left
- * out (the full search, still running, checks them for the next request).
+ * The cache check did not answer `unanswered` before the deadline: a release in the account's
+ * library (a finished download: it plays at once) or one a source or the learned database
+ * said is cached counts as cached; with cachedOnly the unknown rest is left out (the full
+ * search, still running, checks them for the next request).
  */
 function settleUnanswered(candidates: Candidate[], cachedOnly: boolean, unanswered: Set<string>) {
   for (let i = candidates.length - 1; i >= 0; i--) {
     const c = candidates[i] as Candidate;
-    if (!unanswered.has(c.infoHash) || c.cached !== null || c.inLibrary === true) continue;
+    if (!unanswered.has(c.infoHash) || c.cached !== null) continue;
     if (likelyCached(c)) c.cached = true;
     else if (cachedOnly) candidates.splice(i, 1);
   }
