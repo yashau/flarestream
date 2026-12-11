@@ -99,6 +99,8 @@ export const SORT_KEYS = [
   "bitrate",
   /** audio channels (preferChannels order, else more channels first) */
   "channels",
+  /** already in the person's debrid library first (opt-in: in no default or preset) */
+  "library",
 ] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 

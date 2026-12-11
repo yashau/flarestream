@@ -163,6 +163,11 @@ describe("pool cache key", () => {
     expect(key).not.toContain("key-1");
     const changed = [
       { ...base, filters: { ...DEFAULT_FILTERS, cachedOnly: !DEFAULT_FILTERS.cachedOnly } },
+      // the opt-in library key re-ranks: a new pool
+      {
+        ...base,
+        filters: { ...DEFAULT_FILTERS, sort: [...DEFAULT_FILTERS.sort, "library" as const] },
+      },
       { ...base, account: { ...base.account, apiKey: "key-2" } },
       { ...base, account: { ...base.account, id: "acc2" } },
       { ...base, sourcesStamp: "1|2026-12-10T12:00:01.000Z" },

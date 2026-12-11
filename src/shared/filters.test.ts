@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { DEFAULT_FILTERS, filterProfileSchema, SOURCES } from "./filters.ts";
+import { BUILTIN_TEMPLATES } from "./presets.ts";
 
 describe("filterProfileSchema", () => {
   it("accepts the default profile", () => {
@@ -34,6 +35,18 @@ describe("filterProfileSchema", () => {
     expect(
       filterProfileSchema.safeParse({ ...DEFAULT_FILTERS, libraryCatalog: "no" }).success,
     ).toBe(false);
+  });
+
+  it("parses stored sorts without the library key unchanged; library is opt-in", () => {
+    const stored = {
+      ...DEFAULT_FILTERS,
+      sort: ["cached", "resolution", "source", "codec", "size"],
+    };
+    expect(filterProfileSchema.parse(stored)).toEqual(stored);
+    const opted = { ...DEFAULT_FILTERS, sort: ["library", "cached", "resolution"] };
+    expect(filterProfileSchema.parse(opted).sort).toEqual(["library", "cached", "resolution"]);
+    expect(DEFAULT_FILTERS.sort).not.toContain("library");
+    for (const t of BUILTIN_TEMPLATES) expect(t.filters.sort).not.toContain("library");
   });
 
   it("rejects malformed language values", () => {
